@@ -6,7 +6,8 @@ const API_BASE_URL =
     ? 'http://localhost:5000'
     : 'https://shadow-backend-kucw.onrender.com'
 
-const CACHE_TTL_MS = 10 * 60 * 1000
+const CACHE_TTL_MS = 2 * 60 * 1000
+const EMPTY_CACHE_TTL_MS = 30 * 1000
 const CACHE_LIMIT = 50
 const worksCache = new Map()
 const firstPageRequests = new Map()
@@ -128,7 +129,7 @@ export default function AuthorWorksTab({ author, renderWork, renderEmpty, onTota
     if (cached) {
       setSnapshot(cached)
       onTotalCountChange?.(cached.totalCount)
-      if (Date.now() - cached.cachedAt < CACHE_TTL_MS) {
+      if (Date.now() - cached.cachedAt < (cached.works?.length ? CACHE_TTL_MS : EMPTY_CACHE_TTL_MS)) {
         setLoading(false)
         return () => { active = false }
       }
