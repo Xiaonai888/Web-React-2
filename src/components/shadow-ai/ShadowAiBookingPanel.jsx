@@ -40,7 +40,8 @@ function Review({ result, tr }) {
 }
 export default function ShadowAiBookingPanel({ conversationId, campaigns, onClose }) {
   const tr = useShadowAiText()
-  const [campaignId,setCampaignId] = useState(() => campaigns.length === 1 ? campaigns[0].id : '')
+  const [selectedCampaignId,setCampaignId] = useState(() => campaigns.length === 1 ? campaigns[0].id : '')
+  const campaignId = campaigns.some(c => c.id === selectedCampaignId) ? selectedCampaignId : ''
   const [session,setSession] = useState(null)
   const [message,setMessage] = useState('')
   const [turns,setTurns] = useState([])
@@ -53,7 +54,10 @@ export default function ShadowAiBookingPanel({ conversationId, campaigns, onClos
   const lock = useRef(false)
   useEffect(() => {
     current.current?.abort(); lock.current = false; setSession(null); setResult(null); setTurns([]); setMessage(''); setError(''); setBusy(false)
-    if (!campaignId) return
+    if (!campaignId) {
+  setCampaignId('')
+  return
+}
     const controller = new AbortController(); current.current = controller; lock.current = true; setBusy(true)
     openShadowAiSession(conversationId,campaignId,controller.signal).then(data => { if (!controller.signal.aborted) setSession(data) }).catch(() => { if (!controller.signal.aborted) setError('error') }).finally(() => { if (!controller.signal.aborted) { lock.current = false; setBusy(false) } })
     return () => controller.abort()
@@ -61,7 +65,7 @@ export default function ShadowAiBookingPanel({ conversationId, campaigns, onClos
   useEffect(() => () => current.current?.abort(), [])
   useEffect(() => { bottom.current?.scrollIntoView({ block:'nearest' }) }, [turns,result])
   async function action(review = false) {
-    if (lock.current || !session || (!review && !message.trim())) return
+    if (!campaignId || lock.current || !session || (!review && !message.trim())) return
     lock.current = true; setBusy(true); setError(''); setResult(null)
     const controller = new AbortController(); current.current = controller
     const sent = message.trim()
