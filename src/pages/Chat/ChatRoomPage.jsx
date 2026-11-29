@@ -2933,10 +2933,87 @@ const aiAllowed = conversation?.id === conversationId && conversation?.conversat
 useEffect(() => {
   setAiEligibility(null)
   if (!aiAllowed) return
-  const controller = new AbortController()
-  getShadowAiCampaigns(conversationId, { signal: controller.signal }).then(data => { if (!controller.signal.aborted) setAiEligibility(data) }).catch(() => {})
-  return () => controller.abort()
+
+  let disposed = false
+  let request = null
+  let refreshTimer = null
+  let expiryTimer = null
+
+  const visible = () => !disposed && document.visibilityState === 'visible'
+  const clearTimers = () => {
+    window.clearTimeout(refreshTimer)
+    window.clearTimeout(expiryTimer)
+    refreshTimer = null
+    expiryTimer = null
+  }
+
+  const publish = data => {
+    window.clearTimeout(expiryTimer)
+    expiryTimer = null
+    const now = Date.now()
+    const campaigns = visible() && data?.conversation_id === conversationId && data.enabled === true && data.stock_verified === true && Array.isArray(data.campaigns)
+      ? data.campaigns.filter(c => c?.can_book === true && c.id && Date.parse(c.close_at) > now)
+      : []
+
+    setAiEligibility(campaigns.length ? { ...data, campaigns } : null)
+    if (campaigns.length) {
+      const nextExpiry = Math.min(...campaigns.map(c => Date.parse(c.close_at)))
+      expiryTimer = window.setTimeout(() => publish(data), Math.max(1, Math.min(nextExpiry - now, 2147483647)))
+    }
+    return campaigns.length > 0
+  }
+
+  const refresh = async () => {
+    if (!visible() || request) return
+    window.clearTimeout(refreshTimer)
+    refreshTimer = null
+    const controller = new AbortController()
+    request = controller
+    let active = false
+    const timeout = window.setTimeout(() => controller.abort(), 10000)
+
+    try {
+      const data = await getShadowAiCampaigns(conversationId, { signal: controller.signal })
+      if (request === controller && visible() && !controller.signal.aborted) active = publish(data)
+    } catch {
+      if (request === controller && visible()) publish(null)
+    } finally {
+      window.clearTimeout(timeout)
+      if (request === controller) {
+        request = null
+        if (visible()) {
+          if (controller.signal.aborted) publish(null)
+          refreshTimer = window.setTimeout(refresh, active ? 60000 : 120000)
+        }
+      }
+    }
+  }
+
+  const handleVisibility = () => {
+    clearTimers()
+    if (!visible()) {
+      const previous = request
+      request = null
+      previous?.abort()
+      setAiEligibility(null)
+      return
+    }
+    void refresh()
+  }
+
+  document.addEventListener('visibilitychange', handleVisibility)
+  void refresh()
+
+  return () => {
+    disposed = true
+    clearTimers()
+    const previous = request
+    request = null
+    previous?.abort()
+    document.removeEventListener('visibilitychange', handleVisibility)
+  }
 }, [conversationId, aiAllowed])
+
   
   const readTimeValue =
     
