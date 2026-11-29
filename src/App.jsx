@@ -57,6 +57,8 @@ import AuthorDiamondPage from './pages/Author/AuthorDiamondPage'
 import AuthorGiftPage from './pages/Author/AuthorGiftPage'
 import AuthorPaymentMethodPage from './pages/Author/AuthorPaymentMethodPage'
 import AuthorBenefitsPage from './pages/Author/AuthorBenefitsPage'
+import AuthorAutoPostPage from './components/author-posts/AuthorAutoPostPage'
+import AuthorAutoPostFacebookCallback from './components/author-posts/AuthorAutoPostFacebookCallback'
 import AuthorQuestPage from './pages/Author/AuthorQuestPage'
 import AuthorPublicPage from './pages/Author/AuthorPublicPage'
 import RankingPage from './pages/RankingPage'
@@ -650,6 +652,8 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
 
   const shouldHideFooter =
   hideFooterPaths.includes(location.pathname) ||
+  location.pathname === '/author/auto-post' ||
+  location.pathname.startsWith('/author/auto-post/') ||
   location.pathname.startsWith('/story/') ||
 /^\/genre\/[^/]+\/(latest|updates|completed)$/.test(location.pathname) ||
   location.pathname.startsWith('/report/') ||
@@ -1984,6 +1988,8 @@ const shouldShowOpeningAds =
         <Route path="/author/gifts" element={<AuthorGiftPage />} />
         <Route path="/author/payment-method" element={<AuthorPaymentMethodPage />} />
         <Route path="/author/benefits" element={<AuthorBenefitsPage />} />
+        <Route path="/author/auto-post" element={<AuthorAutoPostPage />} />
+        <Route path="/author/auto-post/:platform/callback" element={<AuthorAutoPostFacebookCallback />} />
         <Route path="/author/quest" element={<AuthorQuestPage />} />
         <Route path="/author/page/photo-library" element={<LazyPage><AuthorProfilePhotoLibraryPage /></LazyPage>} />
         <Route path="/author/page/covers" element={<LazyPage><AuthorCoverLibraryPage /></LazyPage>} />
