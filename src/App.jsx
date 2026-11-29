@@ -72,6 +72,7 @@ import PublishBlockedWarningPage from './pages/Author/PublishBlockedWarningPage'
 import InboxPage from './pages/InboxPage'
 import AuthorCommentProtectionPage from './pages/Author/AuthorCommentProtectionPage'
 import TermsPoliciesPage from './pages/Auth/TermsPoliciesPage'
+import PrivacyPolicyPage from './pages/Auth/PrivacyPolicyPage'
 import VisitorTracker from './components/VisitorTracker'
 import AuthorPageEditDetailsPage from './pages/Author/AuthorPageEditDetailsPage'
 import PremiumPage from './pages/Me/PremiumPage'
@@ -547,6 +548,7 @@ useEffect(() => {
 const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   const hideFooterPaths = [
     '/terms',
+    '/privacy-policy',
     '/author/agreement',
     '/login',
     '/register',
@@ -1938,6 +1940,7 @@ const shouldShowOpeningAds =
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/terms" element={<TermsPoliciesPage />} />
+        <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
         <Route path="/author/agreement" element={<TermsPoliciesPage />} />
         <Route path="/author/create" element={<CreateAuthorPage />} />
         <Route path="/author/dashboard" element={<AuthorDashboardPage />} />
