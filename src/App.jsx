@@ -203,6 +203,7 @@ const ShadowMallPurchasePage = lazy(() => import('./pages/Shop/ShadowMallPurchas
 const BinancePayPage = lazy(() => import('./pages/BinancePayPage'))
 const ReaderAdminMailPage = lazy(() => import('./pages/Shop/ReaderAdminMailPage'))
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage'))
+const ShadowAcademyPage = lazy(() => import('./pages/ShadowAcademyPage'))
 const AuthorAdsPostEditorPage = lazy(() => import('./pages/Author/AuthorAdsPostEditorPage'))
 const ReaderPostCreatePage = lazy(() =>
   import('./pages/ReaderPosts/ReaderPostCreatePage')
@@ -584,6 +585,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
     '/authors/top',
     '/search',
     '/discover/search',
+    '/shadow-ai',
     '/notifications',
     '/update-today',
     '/daily-picks',
@@ -1969,6 +1971,7 @@ const shouldShowOpeningAds =
         <Route path="/authors/top" element={<TopAuthorsPage />} />
         <Route path="/search" element={<Search />} />
         <Route path="/discover/search" element={<DiscoverSearchPage />} />
+        <Route path="/shadow-ai" element={import.meta.env.VITE_SHADOW_ACADEMY_READER_ENABLED === 'true' ? <LazyPage><ShadowAcademyPage /></LazyPage> : <Navigate to="/discover/search" replace />} />
         <Route path="/author/income" element={<AuthorIncomeOldPage />} />
         <Route path="/author/payout-status" element={<AuthorStoryPayoutStatusPage />} />
         <Route path="/author/recent-earnings" element={<AuthorRecentEarningsPage />} />
