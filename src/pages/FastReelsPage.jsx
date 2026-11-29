@@ -1,5 +1,5 @@
 import Footer from '../components/Footer'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import {
@@ -69,6 +69,7 @@ function formatActionCount(value) {
 
 
 const AUTO_SCROLL_KEY = 'shadow_fast_auto_scroll_v1'
+let reelNavigationCache = null
 
 function getToken() {
   try {
@@ -142,7 +143,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
   onOpenSettings, onAuthorOpen, onFollow, isFollowing, onNavigate,
   onSaveAuthRequired, onSaveError, onSaveSuccess,
   onLikeAuthRequired, onLikeError, onEcho, onComment, commentCount, echoCount,
-  clearDisplay, onRestoreDisplay, onEnded, t }) {
+  clearDisplay, onRestoreDisplay, onEnded, resumeState, t }) {
 
   const id = useMemo(() => youtubeId(video.video_url), [video.video_url])
   const frameRef = useRef(null)
@@ -213,7 +214,12 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       }
     })()
   }, [viewDebugEnabled, video.id, traceView])
-  const videoPositionRef = useRef(0)
+  const resumeStartRef = useRef(active ? Math.max(0, Number(resumeState?.position) || 0) : 0)
+  const resumeSeekRef = useRef(resumeStartRef.current)
+  const resumeInitiallyPausedRef = useRef(active && resumeState?.wasPlaying === false)
+  const resumePausedRef = useRef(resumeInitiallyPausedRef.current)
+  const resumeTrackerRef = useRef(active ? resumeState?.tracker || null : null)
+  const videoPositionRef = useRef(resumeStartRef.current)
   const videoDurationRef = useRef(0)
   const tapTimerRef = useRef(null)
   const lastTapRef = useRef(null)
@@ -221,7 +227,9 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
 
   // Separate state for each Reel/playback visit. Never transfer a view to another video.
   useEffect(() => {
-    const tracker = active && id ? {
+    const savedTracker = resumeTrackerRef.current
+    const canResume = savedTracker?.videoId === video.id && savedTracker.day === fastViewCambodiaDay()
+    const tracker = active && id ? (canResume ? savedTracker : {
       videoId: video.id,
       day: fastViewCambodiaDay(),
       createdAt: Date.now(),
@@ -247,18 +255,47 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       coverage: [],
       lastMediaTime: null,
       lastMediaAt: 0,
-    } : null
+    }) : null
+    if (tracker) {
+      Object.assign(tracker, {
+        suspended: false,
+        playing: false,
+        ended: false,
+        lastMediaTime: null,
+        lastMediaAt: 0,
+        createdAt: Date.now(),
+        iframeLoadedAt: 0,
+        playRequestedAt: 0,
+        playConfirmedAt: 0,
+        sawYoutubeEvent: false,
+        timeoutReported: false,
+      })
+    }
+    resumeTrackerRef.current = tracker
     viewTrackerRef.current = tracker
     if (active) traceView(id ? 'IFRAME_WAIT' : 'ERROR', id ? 'WAITING_LOAD' : 'INVALID_YOUTUBE_URL',
       id ? 'Reel selected; waiting for YouTube iframe' : 'Video URL has no valid YouTube ID')
     return () => {
+      if (tracker) {
+        tracker.suspended = true
+        tracker.playing = false
+        tracker.lastMediaTime = null
+        tracker.lastMediaAt = 0
+      }
       if (viewTrackerRef.current === tracker) viewTrackerRef.current = null
     }
   }, [active, id, video.id, traceView])
 
   useEffect(() => {
     endedRef.current = false
-    videoPositionRef.current = 0
+    if (!active) {
+      resumeTrackerRef.current = null
+      resumeStartRef.current = 0
+      resumeSeekRef.current = 0
+      resumeInitiallyPausedRef.current = false
+      resumePausedRef.current = false
+    }
+    videoPositionRef.current = active ? resumeStartRef.current : 0
     videoDurationRef.current = 0
     window.clearTimeout(tapTimerRef.current)
     tapTimerRef.current = null
@@ -319,7 +356,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
 
   const resumeAfterCaptionRef = useRef(false)
   const iframeUrl = id
-    ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=${encodeURIComponent(window.location.origin)}`
+    ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=${resumeInitiallyPausedRef.current ? 0 : 1}&mute=1&playsinline=1&controls=0&enablejsapi=1&rel=0&start=${Math.floor(resumeStartRef.current)}&origin=${encodeURIComponent(window.location.origin)}`
     : ''
 
   const sendCommand = useCallback((name, args = []) => {
@@ -400,7 +437,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
     }
 
     const submitQualifiedView = tracker => {
-      if (!tracker || !tracker.needsQualified || tracker.qualifiedSent ||
+      if (!tracker || tracker.suspended || !tracker.needsQualified || tracker.qualifiedSent ||
           tracker.qualifiedInFlight || !(tracker.duration > 0) ||
           Date.now() < tracker.qualifiedRetryAt ||
           (!tracker.ended && document.visibilityState !== 'visible')) return
@@ -457,7 +494,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
     }
 
     const submitFastView = tracker => {
-      if (!tracker || !tracker.playing || tracker.fastSent || tracker.fastInFlight ||
+      if (!tracker || tracker.suspended || !tracker.playing || tracker.fastSent || tracker.fastInFlight ||
           Date.now() < tracker.fastRetryAt) return
       // Book views also require a reader account. Do not spam the API for guests.
       let token = ''
@@ -534,7 +571,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       if (!data || typeof data !== 'object') return
 
       const tracker = viewTrackerRef.current
-      if (!tracker || tracker.videoId !== video.id) return
+      if (!tracker || tracker.suspended || tracker.videoId !== video.id) return
       checkDay(tracker)
       if (['onReady', 'onStateChange', 'infoDelivery', 'onError'].includes(data.event)) {
         if (!tracker.sawYoutubeEvent) traceView('YOUTUBE_MESSAGE', 'PLAYER_MESSAGE_RECEIVED', String(data.event))
@@ -548,7 +585,13 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       if (data.event === 'onReady') {
         traceView('PLAYER_READY', 'YOUTUBE_READY', 'YouTube iframe API is ready')
         sendCommand(soundEnabled ? 'unMute' : 'mute')
-        sendCommand(captionExpandedRef.current ? 'pauseVideo' : 'playVideo')
+        if (resumeSeekRef.current > 0) {
+          sendCommand('seekTo', [resumeSeekRef.current, true])
+          resumeSeekRef.current = 0
+          tracker.lastMediaTime = null
+          tracker.lastMediaAt = 0
+        }
+        sendCommand(captionExpandedRef.current || resumePausedRef.current ? 'pauseVideo' : 'playVideo')
         sendCommand('getDuration')
         if (playbackSpeed !== 1) sendCommand('setPlaybackRate', [playbackSpeed])
       }
@@ -570,7 +613,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       const state = data.event === 'onStateChange'
         ? data.info
         : data.event === 'infoDelivery' ? data.info?.playerState : null
-      if (state === 1 && captionExpandedRef.current) {
+      if (state === 1 && (captionExpandedRef.current || resumePausedRef.current)) {
         tracker.playing = false
         setPlaying(false)
         sendCommand('pauseVideo')
@@ -605,7 +648,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
 
     const timer = window.setInterval(() => {
       const tracker = viewTrackerRef.current
-      if (!tracker || tracker.videoId !== video.id) return
+      if (!tracker || tracker.suspended || tracker.videoId !== video.id) return
       checkDay(tracker)
       const now = Date.now()
       if (viewDebugEnabled && !tracker.timeoutReported) {
@@ -662,7 +705,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       JSON.stringify({ event: 'listening', id }), 'https://www.youtube-nocookie.com'
     )
     sendCommand(soundEnabled ? 'unMute' : 'mute')
-    sendCommand(captionExpandedRef.current ? 'pauseVideo' : 'playVideo')
+    sendCommand(captionExpandedRef.current || resumePausedRef.current ? 'pauseVideo' : 'playVideo')
     if (playbackSpeed !== 1) sendCommand('setPlaybackRate', [playbackSpeed])
   }
   const togglePlayback = () => {
@@ -676,7 +719,30 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
     } else if (playing) {
       traceView('PLAY_COMMAND', 'PAUSE_REQUESTED', 'Waiting for YouTube pause response')
     }
+    resumePausedRef.current = false
     sendCommand(playing ? 'pauseVideo' : 'playVideo')
+  }
+
+  const openCreator = username => {
+    if (!username) return
+    if (!active) { onAuthorOpen(username); return }
+    const tracker = viewTrackerRef.current
+    const wasPlaying = playing || (captionExpandedRef.current && resumeAfterCaptionRef.current) ||
+      (!tracker?.playConfirmedAt && !resumePausedRef.current)
+    if (tracker) {
+      tracker.suspended = true
+      tracker.playing = false
+      tracker.lastMediaTime = null
+      tracker.lastMediaAt = 0
+    }
+    sendCommand('pauseVideo')
+    studioPause()
+    onAuthorOpen(username, {
+      videoId: String(video.id),
+      position: videoPositionRef.current,
+      wasPlaying,
+      tracker,
+    })
   }
 
   const seekBySeconds = seconds => {
@@ -895,7 +961,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
       <div className="pointer-events-none absolute bottom-[72px] left-3 right-16 z-20 flex min-h-0 flex-col"
         style={captionExpanded ? { maxHeight: '50%' } : undefined}>
         {creator?.page_username ? (
-          <button type="button" onClick={() => onAuthorOpen(creator.page_username)}
+          <button type="button" onClick={() => openCreator(creator.page_username)}
             className="pointer-events-auto mb-2 flex max-w-full shrink-0 items-center gap-2 text-left">
             {creator.avatar_url ? (
               <img src={creator.avatar_url} alt="" loading="lazy" className="h-8 w-8 rounded-full object-cover ring-1 ring-white/80" />
@@ -957,7 +1023,7 @@ function VideoSlide({ video, active, soundEnabled, onSoundToggle, playbackSpeed,
         <div className="absolute bottom-[72px] right-2 z-30 flex w-12 flex-col items-center gap-3 text-white">
           {creator?.page_username ? (
             <div className="relative mb-1">
-              <button type="button" onClick={() => onAuthorOpen(creator.page_username)} aria-label={t('fastReels.creatorProfile')}
+              <button type="button" onClick={() => openCreator(creator.page_username)} aria-label={t('fastReels.creatorProfile')}
                 className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-gray-700">
                 {creator.avatar_url ? <img src={creator.avatar_url} alt="" className="h-full w-full object-cover" /> : <span className="text-xs font-bold">{String(creator.page_name || 'A')[0]}</span>}
               </button>
@@ -1046,8 +1112,15 @@ export default function FastReelsPage({ embedded = false }) {
   /^\/author\/(?:reel\/studio(?:\/[^?#]*)?|page(?:\/[^?#]*)?)(?:[?#].*)?$/.test(location.state.returnTo)
     ? location.state.returnTo
     : ''
-  const initialCacheRef = useRef(null)
-  const initialCache = initialCacheRef.current
+  const [initialCache] = useState(() => {
+    const saved = reelNavigationCache
+    return saved?.key === location.key && saved.token === getToken() &&
+      saved.embedded === embedded && saved.requestedReelId === requestedReelId ? saved : null
+  })
+  const initialCacheRef = useRef(initialCache)
+  useEffect(() => {
+    if (initialCache && reelNavigationCache === initialCache) reelNavigationCache = null
+  }, [initialCache])
   const viewportRef = useRef(null)
   const loadingRef = useRef(false)
   const nextOffset = useRef(initialCache?.offset || 0)
@@ -1055,22 +1128,22 @@ export default function FastReelsPage({ embedded = false }) {
   const activeIndexRef = useRef(initialCache?.index || 0)
   const navigationLockUntilRef = useRef(0)
   const [videos, setVideos] = useState(initialCache?.videos || [])
-  const [feedTab, setFeedTab] = useState('forYou')
+  const [feedTab, setFeedTab] = useState(initialCache?.feedTab || 'forYou')
   const [activeIndex, setActiveIndex] = useState(initialCache?.index || 0)
-  const [soundEnabled, setSoundEnabled] = useState(false)
-  const [playbackSpeed, setPlaybackSpeed] = useState(1)
+  const [soundEnabled, setSoundEnabled] = useState(initialCache?.soundEnabled ?? false)
+  const [playbackSpeed, setPlaybackSpeed] = useState(initialCache?.playbackSpeed || 1)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [dismissedLinkReelId, setDismissedLinkReelId] = useState('')
+  const [dismissedLinkReelId, setDismissedLinkReelId] = useState(initialCache?.dismissedLinkReelId || '')
 
 useEffect(() => {
-  setDismissedLinkReelId('')
-}, [requestedReelId])
+  if (initialCache?.key !== location.key) setDismissedLinkReelId('')
+}, [requestedReelId, location.key, initialCache])
 
   const [echoVideo, setEchoVideo] = useState(null)
-  const [echoCounts, setEchoCounts] = useState({})
+  const [echoCounts, setEchoCounts] = useState(initialCache?.echoCounts || {})
   const [commentVideo, setCommentVideo] = useState(null)
-  const openedLinkedCommentsRef = useRef('')
-  const [commentCounts, setCommentCounts] = useState({})
+  const openedLinkedCommentsRef = useRef(initialCache?.openedLinkedComments || '')
+  const [commentCounts, setCommentCounts] = useState(initialCache?.commentCounts || {})
   const [clearDisplay, setClearDisplay] = useState(false)
 
 const [autoScroll, setAutoScroll] = useState(() => {
@@ -1109,9 +1182,9 @@ useEffect(() => {
   const [loading, setLoading] = useState(!initialCache?.videos?.length)
   const [error, setError] = useState('')
   const [hasMore, setHasMore] = useState(initialCache?.hasMore ?? true)
-  const [followedIds, setFollowedIds] = useState(new Set())
-  const [followingReady, setFollowingReady] = useState(false)
-  const [followingError, setFollowingError] = useState('')
+  const [followedIds, setFollowedIds] = useState(() => new Set(initialCache?.followedIds || []))
+  const [followingReady, setFollowingReady] = useState(initialCache?.followingReady ?? false)
+  const [followingError, setFollowingError] = useState(initialCache?.followingError || '')
   
   const [notice, setNotice] = useState('')
   const toastTimerRef = useRef(null)
@@ -1165,7 +1238,7 @@ const {
   }, [])
 
   useEffect(() => {
-    if (requestedReelId) return undefined
+    if (requestedReelId || videos.length) return undefined
     let lastCheck = Date.now()
     const recheck = () => {
       const now = Date.now()
@@ -1185,7 +1258,7 @@ const {
       window.removeEventListener('focus', recheck)
       document.removeEventListener('visibilitychange', recheck)
     }
-  }, [requestedReelId, loadMore])
+  }, [requestedReelId, videos.length, loadMore])
 
   const loadFollowing = useCallback(async () => {
     const token = getToken()
@@ -1218,7 +1291,7 @@ const {
 // rather than opening the generic For You feed. The existing Share sheet,
 // Save button, and feed pagination are unchanged.
 useEffect(() => {
-  if (!requestedReelId) return undefined
+  if (!requestedReelId || (initialCache?.key === location.key && initialCache.requestedReelId === requestedReelId)) return undefined
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestedReelId)) {
     showNotice('Invalid Reel link')
     return undefined
@@ -1264,9 +1337,9 @@ useEffect(() => {
     disposed = true
     controller.abort()
   }
-}, [requestedReelId, showNotice])
+}, [requestedReelId, showNotice, location.key, initialCache])
 
-  useEffect(() => { if (!initialCacheRef.current?.videos?.length) loadMore() }, [loadMore])
+  useEffect(() => { if (!initialCache?.videos?.length) loadMore() }, [loadMore, initialCache])
   useEffect(() => { if (feedTab === 'following' && !followingReady) loadFollowing() }, [feedTab, followingReady, loadFollowing])
 
   
@@ -1438,13 +1511,23 @@ const undoLastHiddenReel = useCallback(() => {
     viewportRef.current?.scrollTo({ top: 0, behavior: 'instant' })
   }
 
+  useLayoutEffect(() => {
+    const root = viewportRef.current
+    if (!root || !visibleVideos.length) return
+    if (initialCacheRef.current?.videos?.length) {
+      const saved = initialCacheRef.current
+      const found = visibleVideos.findIndex(item => String(item.id) === saved.resumeState?.videoId)
+      const index = found >= 0 ? found : Math.max(0, Math.min(saved.index, visibleVideos.length - 1))
+      activeIndexRef.current = index
+      setActiveIndex(index)
+      root.scrollTo({ top: index * root.clientHeight, behavior: 'instant' })
+      initialCacheRef.current = null
+    }
+  }, [visibleVideos, feedTab])
+
   useEffect(() => {
     const root = viewportRef.current
     if (!root || !visibleVideos.length) return undefined
-    if (initialCacheRef.current?.videos?.length && feedTab === 'forYou') {
-      root.scrollTo({ top: activeIndexRef.current * root.clientHeight, behavior: 'instant' })
-      initialCacheRef.current = null
-    }
     const slides = Array.from(root.querySelectorAll('[data-fast-slide]'))
     const observer = new IntersectionObserver(entries => {
       if (Date.now() < navigationLockUntilRef.current) return
@@ -1491,9 +1574,35 @@ const undoLastHiddenReel = useCallback(() => {
     if (feedTab === 'forYou' && !loading && hasMore && visibleVideos.length > 0 && activeIndex >= Math.max(0, visibleVideos.length - 3)) loadMore()
   }, [activeIndex, feedTab, hasMore, visibleVideos.length, loading, loadMore])
 
-  const openAuthorProfile = useCallback(username => {
-    if (username) navigate(`/author/page/${encodeURIComponent(username)}`)
-  }, [navigate])
+  const openAuthorProfile = useCallback((username, resumeState) => {
+    if (!username) return
+    const found = visibleVideos.findIndex(item => String(item.id) === resumeState?.videoId)
+    const index = found >= 0 ? found : Math.max(0, Math.min(activeIndexRef.current, visibleVideos.length - 1))
+    const bookmark = resumeState || { videoId: String(visibleVideos[index]?.id || '') }
+    reelNavigationCache = {
+      key: location.key,
+      embedded,
+      token: getToken(),
+      requestedReelId,
+      videos,
+      offset: nextOffset.current,
+      hasMore: hasMoreRef.current,
+      index,
+      feedTab,
+      soundEnabled,
+      playbackSpeed,
+      followedIds: [...followedIds],
+      followingReady,
+      followingError,
+      echoCounts,
+      commentCounts,
+      dismissedLinkReelId,
+      openedLinkedComments: openedLinkedCommentsRef.current,
+      resumeState: bookmark,
+    }
+    navigate(`/author/page/${encodeURIComponent(username)}`)
+  }, [navigate, location.key, embedded, requestedReelId, videos, visibleVideos, feedTab,
+    soundEnabled, playbackSpeed, followedIds, followingReady, followingError, echoCounts, commentCounts, dismissedLinkReelId])
   const followAuthor = async video => {
     const username = video.creator?.page_username
     if (!username) return
@@ -1536,7 +1645,10 @@ const openEcho = video => {
     })
   }, [visibleVideos, navigate])
 
-  const activeVideoIndex = Math.min(activeIndex, Math.max(0, visibleVideos.length - 1))
+  const restoredIndex = initialCacheRef.current
+    ? visibleVideos.findIndex(item => String(item.id) === initialCacheRef.current.resumeState?.videoId)
+    : -1
+  const activeVideoIndex = restoredIndex >= 0 ? restoredIndex : Math.min(activeIndex, Math.max(0, visibleVideos.length - 1))
   return (
     <div className={`${clearDisplay ? 'fixed inset-0 z-[9990]' : embedded ? 'relative w-full' : 'fixed inset-0'} flex flex-col overflow-hidden bg-black text-white`}
       style={embedded && !clearDisplay ? { height: 'calc(100dvh - 114px - env(safe-area-inset-bottom))' } : undefined}>
@@ -1600,6 +1712,7 @@ const openEcho = video => {
             {visibleVideos.map((video, index) => (
               <div key={video.id} className="h-full snap-start">
                 <VideoSlide video={video} active={index === activeVideoIndex} soundEnabled={soundEnabled}
+                  resumeState={initialCacheRef.current && String(video.id) === initialCacheRef.current.resumeState?.videoId ? initialCacheRef.current.resumeState : null}
                   onSoundToggle={setSoundEnabled} playbackSpeed={playbackSpeed}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onAuthorOpen={openAuthorProfile} onFollow={followAuthor}
