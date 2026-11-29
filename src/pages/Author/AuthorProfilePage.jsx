@@ -73,9 +73,9 @@ const MENU_ITEMS = [
   path: '/author/benefits',
 },
 {
-  icon: 'fa-solid fa-share-nodes',
-  titleKey: 'autoPost',
-  subtitleKey: 'autoPostSubtitle',
+  icon: 'fa-solid fa-robot',
+  title: 'Auto Post',
+  subtitle: 'Automatic social media publishing',
   path: '/author/auto-post',
 },
   {
@@ -144,9 +144,13 @@ function MenuRow({ item, divider, onClick }) {
         </div>
 
         <div className="min-w-0">
-          <div className="line-clamp-1 text-[13.5px] font-normal text-[var(--shadow-text-primary)]">{t(`authorProfile.${item.titleKey}`)}</div>
-          <div className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--shadow-text-tertiary)]">{t(`authorProfile.${item.subtitleKey}`)}</div>
-        </div>
+  <div className="line-clamp-1 text-[13.5px] font-normal text-[var(--shadow-text-primary)]">
+    {item.title || t(`authorProfile.${item.titleKey}`)}
+  </div>
+  {(item.subtitle || item.subtitleKey) && (
+    <div className="mt-0.5 line-clamp-1 text-[11.5px] text-[var(--shadow-text-tertiary)]">{item.subtitle || t(`authorProfile.${item.subtitleKey}`)}</div>
+)}
+</div>
       </div>
 
       <i className="fa-solid fa-chevron-right shrink-0 text-[11px] text-[var(--shadow-text-disabled)]" />
