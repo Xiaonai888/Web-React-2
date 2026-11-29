@@ -60,7 +60,21 @@ export function useAuthorAutoPost() {
       return value
     } finally { locked.current = false; if (mounted.current) setBusy(false) }
   }
+  async function consentChange(operation) {
+    return mutate(async () => {
+      const result = await operation()
+      if (['published', 'failed', 'cancelled', 'needs_review'].includes(result.status) && mounted.current) {
+        try { await load() } catch { setError('Action completed. Refresh to load the latest information.') }
+        setTabRefreshKey(x => x + 1)
+      }
+      return result
+    }, { reload: false })
+  }
   const actions = {
+    readConsent: (groupId, signal) => api.readTikTokConsent(groupId, signal),
+    submitConsent: value => consentChange(() => api.submitTikTokConsent(value)),
+    pollConsent: id => consentChange(() => api.pollTikTokConsent(id)),
+    cancelConsent: id => consentChange(() => api.cancelTikTokConsent(id)),
     save: (settings, revision) => mutate(() => api.save(settings, revision)),
     connect: (platform, credentials) => mutate(async () => {
       if (platform === 'telegram') { await api.connectTelegram(credentials); return }
