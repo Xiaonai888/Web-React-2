@@ -67,11 +67,17 @@ const MENU_ITEMS = [
     path: '/author/quest',
   },
   {
-    icon: 'fa-solid fa-crown',
-    titleKey: 'authorBenefits',
-    subtitleKey: 'benefitsSubtitle',
-    path: '/author/benefits',
-  },
+  icon: 'fa-solid fa-crown',
+  titleKey: 'authorBenefits',
+  subtitleKey: 'benefitsSubtitle',
+  path: '/author/benefits',
+},
+{
+  icon: 'fa-solid fa-share-nodes',
+  titleKey: 'autoPost',
+  subtitleKey: 'autoPostSubtitle',
+  path: '/author/auto-post',
+},
   {
     icon: 'fa-solid fa-shield-halved',
     titleKey: 'commentProtection',
