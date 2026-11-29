@@ -1,4 +1,5 @@
 import { recordAuthorHashtagInterest } from '../services/authorHashtagsApi'
+import '../components/shadow-ai/shadowAcademyReaderText'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -1300,6 +1301,11 @@ export default function DiscoverSearchPage() {
       </header>
 
       <main className="mx-auto w-full max-w-[620px]">
+        {import.meta.env.VITE_SHADOW_ACADEMY_READER_ENABLED === 'true' && (
+  <button type="button" onClick={() => navigate('/shadow-ai', { state: { fromDiscoverSearch: true } })} className="app-card app-accent app-border m-3 rounded-xl border px-4 py-3 font-bold">
+    ✦ {t('shadowAcademyReader.title')}
+  </button>
+)}
         {activeQuery ? (
           <div className="flex items-center justify-between gap-3 px-4 py-3 text-[11px] font-bold text-[#7b828e] dark:text-[var(--shadow-text-secondary)]">
             <span className="truncate">
