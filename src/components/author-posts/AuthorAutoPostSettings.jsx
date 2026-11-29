@@ -1,0 +1,34 @@
+import { useState } from 'react'
+import { Eye } from 'lucide-react'
+const box='space-y-3 rounded-2xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-card,var(--shadow-bg-soft))] p-4'
+const field='w-full rounded-xl border border-[var(--shadow-border)] bg-transparent p-3 text-sm'
+const primary='w-full rounded-xl bg-[var(--author-theme-primary,#7c3aed)] px-4 py-3 font-semibold text-white disabled:opacity-50'
+function fromSettings(s){return {enabled:s.enabled,header_text:s.header_text,footer_text:s.footer_text,content_percent:s.content_percent,episode_filter:s.episode_filter,selection_mode:s.selection_mode,story_ids:[...s.story_ids],posting_mode:s.posting_mode,include_cover:s.include_cover,locked_content_confirmed:s.locked_content_confirmed}}
+export default function AuthorAutoPostSettings({settings,stories=[],storyPage=1,storyTotal=0,onStoryPage,onSave,busy=false}){
+  const [draft,setDraft]=useState(()=>fromSettings(settings))
+  const [preview,setPreview]=useState(false)
+  const [error,setError]=useState('')
+  const change=(key,value)=>setDraft(d=>({...d,[key]:value,...(['content_percent','episode_filter'].includes(key)?{locked_content_confirmed:false}:{})}))
+  const warning=draft.content_percent>30&&draft.episode_filter!=='free'
+  const invalid=(draft.selection_mode==='selected'&&!draft.story_ids.length)||(warning&&!draft.locked_content_confirmed)
+  async function save(e){e.preventDefault();setError('');try{await onSave(draft,settings.updated_at??null)}catch(e){setError(e.message||'Unable to save settings.')}}
+  const toggleStory=id=>setDraft(d=>({...d,story_ids:d.story_ids.includes(id)?d.story_ids.filter(x=>x!==id):[...d.story_ids,id]}))
+  return <form onSubmit={save} className="space-y-3">
+    <section className={box}><label className="flex items-center justify-between gap-3 font-semibold">Auto Post <input type="checkbox" checked={draft.enabled} onChange={e=>change('enabled',e.target.checked)} disabled={busy||settings.suspended} className="h-5 w-5 accent-[var(--author-theme-primary,#7c3aed)]"/></label>
+      <label className="block text-sm font-medium">Header Text<textarea className={field} rows={3} maxLength={300} value={draft.header_text} onChange={e=>change('header_text',e.target.value)}/><span className="block text-right text-xs opacity-60">{draft.header_text.length}/300</span></label>
+      <div><div className="flex items-center justify-between"><label htmlFor="auto-post-percent" className="font-semibold">Story Content</label><strong className="text-xl text-[var(--author-theme-primary,#7c3aed)]">{draft.content_percent}%</strong></div><input id="auto-post-percent" className="mt-3 w-full accent-[var(--author-theme-primary,#7c3aed)]" type="range" min={10} max={100} step={10} value={draft.content_percent} onChange={e=>change('content_percent',Number(e.target.value))}/><div className="flex justify-between text-xs"><span>10%</span><span>50%</span><span>100%</span></div><p className="mt-2 text-xs opacity-70">{draft.content_percent===100?'Full Content':`${draft.content_percent}% Preview Content`} · Actual content may be limited by platform.</p></div>
+      <fieldset><legend className="mb-2 font-semibold">Episode Filter</legend><div className="grid grid-cols-3 gap-2">{['all','locked','free'].map(v=><button type="button" key={v} aria-pressed={draft.episode_filter===v} onClick={()=>change('episode_filter',v)} className={`rounded-xl border px-2 py-2 text-sm capitalize ${draft.episode_filter===v?'border-transparent bg-[var(--author-theme-primary,#7c3aed)] text-white':'border-[var(--shadow-border)]'}`}>{v}</button>)}</div></fieldset>
+      {warning&&<label className="flex items-start gap-2 rounded-xl border border-amber-500/40 p-3 text-sm"><input type="checkbox" checked={draft.locked_content_confirmed} onChange={e=>change('locked_content_confirmed',e.target.checked)}/><span>I understand sharing more than 30% of locked episodes may reduce paid unlock revenue.</span></label>}
+    </section>
+    <section className={box}><label className="block font-semibold">Selected Stories<select className={field} value={draft.selection_mode} onChange={e=>setDraft(d=>({...d,selection_mode:e.target.value,story_ids:e.target.value==='all'?[]:d.story_ids}))}><option value="all">All my stories</option><option value="selected">Select specific stories</option></select></label>
+      {draft.selection_mode==='selected'&&<div className="space-y-2"><p className="text-xs">{draft.story_ids.length} selected</p>{stories.map(s=><label key={s.id} className="flex items-center gap-2 rounded-lg border border-[var(--shadow-border)] p-2 text-sm"><input type="checkbox" checked={draft.story_ids.includes(s.id)} onChange={()=>toggleStory(s.id)}/><span className="min-w-0 break-words">{s.title}</span></label>)}<div className="flex justify-between text-sm"><button type="button" disabled={storyPage<=1||busy} onClick={()=>onStoryPage?.(storyPage-1)}>Previous</button><span>{storyPage}</span><button type="button" disabled={storyPage*10>=storyTotal||busy} onClick={()=>onStoryPage?.(storyPage+1)}>Next</button></div></div>}
+      <label className="block font-semibold">Posting Mode<select className={field} value={draft.posting_mode} onChange={e=>change('posting_mode',e.target.value)}><option value="update">Update Today</option><option value="promotion">Auto Promotion</option><option value="both">Both</option></select></label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.include_cover} onChange={e=>change('include_cover',e.target.checked)}/> Include Story Cover</label>
+      <label className="block text-sm font-medium">Footer Text<textarea className={field} rows={3} maxLength={300} value={draft.footer_text} onChange={e=>change('footer_text',e.target.value)}/><span className="block text-right text-xs opacity-60">{draft.footer_text.length}/300</span></label><p className="text-xs opacity-70">Shadow story link is included automatically. Uses system schedule.</p>
+    </section>
+    <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3" onClick={()=>setPreview(x=>!x)}><Eye size={17}/>{preview?'Hide Preview':'Preview Post'}</button>
+    {preview&&<section className={`${box} whitespace-pre-wrap break-words`}><p className="text-xs opacity-70">Layout preview (not actual story content)</p>{draft.include_cover&&<div className="rounded-lg border border-[var(--shadow-border)] p-6 text-center text-sm">Story cover</div>}<p>{draft.header_text}</p><strong>Story Title — Episode Title</strong><p>Story content ({draft.content_percent}%)</p><p>{draft.footer_text}</p><p className="text-sm text-blue-500">Read on Shadow</p></section>}
+    {error&&<p role="alert" className="break-words text-sm text-red-500">{error}</p>}
+    <button className={primary} disabled={busy||invalid} type="submit">{busy?'Saving…':'Save Settings'}</button>
+  </form>
+}
