@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, RefreshCw } from 'lucide-react'
-import { useAuthorPageFooterVisibility } from '../../AuthorPageFooterShell'
+import { useAuthorPageFooterVisibility } from '../AuthorPageFooterShell'
 import { useAuthorAutoPost } from './useAuthorAutoPost.js'
 import AuthorAutoPostOverview from './AuthorAutoPostOverview.jsx'
 import AuthorAutoPostSettings from './AuthorAutoPostSettings.jsx'
