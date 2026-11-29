@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { authorAutoPostApi as api } from './authorAutoPostApi.js'
+import { connectAuthorFacebook } from './authorAutoPostOAuth.js'
+
+export function useAuthorAutoPost() {
+  const [tab, setTab] = useState('overview')
+  const [overview, setOverview] = useState(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [selection, setSelection] = useState(null)
+  const [storyPage, setStoryPage] = useState(1)
+  const [stories, setStories] = useState(null)
+  const [historyPage, setHistoryPage] = useState(1)
+  const [filter, setFilter] = useState('all')
+  const [history, setHistory] = useState(null)
+  const [creditPage, setCreditPage] = useState(1)
+  const [creditKind, setCreditKind] = useState('purchases')
+  const [creditHistory, setCreditHistory] = useState(null)
+  const [tabLoading, setTabLoading] = useState(false)
+  const [tabError, setTabError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [tabRefreshKey, setTabRefreshKey] = useState(0)
+  const locked = useRef(false)
+  const mounted = useRef(false)
+  const load = useCallback(async signal => {
+    const result = await api.overview(signal)
+    if (!result.snapshot?.settings || !result.snapshot?.credits || !result.snapshot?.system || !result.membership?.premium_offer || !result.membership?.credit_offer || !Array.isArray(result.membership.connections) || !Array.isArray(result.membership.allowed_platforms) || result.snapshot.author_id !== result.membership.author_id) throw new Error('Invalid Auto Post overview.')
+    if (mounted.current && !signal?.aborted) setOverview(result)
+    return result
+  }, [])
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true); setError('')
+    load(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [load, refreshKey])
+  useEffect(() => {
+    if (!overview || !['settings', 'history', 'credit'].includes(tab)) return
+    const controller = new AbortController()
+    const operation = tab === 'settings' ? api.stories(storyPage, controller.signal) : tab === 'history' ? api.history(historyPage, filter, controller.signal) : api.creditHistory(creditPage, creditKind, controller.signal)
+    const setter = tab === 'settings' ? setStories : tab === 'history' ? setHistory : setCreditHistory
+    setter(null); setTabLoading(true); setTabError('')
+    operation.then(data => {
+      if (!Array.isArray(data.items) || !Number.isSafeInteger(data.total) || data.total < 0 || !Number.isSafeInteger(data.page) || data.page < 1 || data.items.length > 10) throw new Error('Invalid page response.')
+      if (!controller.signal.aborted) setter(data)
+    }).catch(e => { if (!controller.signal.aborted) setTabError(e.message) }).finally(() => { if (!controller.signal.aborted) setTabLoading(false) })
+    return () => controller.abort()
+  }, [tab, overview?.snapshot?.author_id, storyPage, historyPage, filter, creditPage, creditKind, tabRefreshKey])
+  async function mutate(operation, { reload = true, refreshTab = false } = {}) {
+    if (locked.current) throw new Error('Another operation is in progress.')
+    locked.current = true; setBusy(true)
+    try {
+      const value = await operation()
+      if (reload && mounted.current) {
+        try { await load() } catch { setError('Action completed. Refresh to load the latest information.') }
+      }
+      if (refreshTab && mounted.current) setTabRefreshKey(x => x + 1)
+      return value
+    } finally { locked.current = false; if (mounted.current) setBusy(false) }
+  }
+  const actions = {
+    save: (settings, revision) => mutate(() => api.save(settings, revision)),
+    connect: platform => mutate(async () => { if (platform !== 'facebook') throw new Error('Platform is not available yet.'); const result = await connectAuthorFacebook(); if (mounted.current) setSelection(result) }, { reload: false }),
+    select: value => mutate(async () => { await api.selectFacebook(value); if (mounted.current) setSelection(null) }),
+    action: (id, action) => mutate(() => api.connectionAction(id, action)),
+    primary: id => mutate(() => api.primary(id)),
+    purchase: value => mutate(() => api.purchase(value), { refreshTab: true }),
+  }
+  return { tab, navigate: next => { if (!locked.current) { setTabError(''); setTab(next) } }, overview, error, loading, busy, selection, cancelSelection: () => setSelection(null), storyPage, stories, setStoryPage, history, filter, setFilter: v => { setFilter(v); setHistoryPage(1) }, setHistoryPage, creditHistory, creditKind, setCreditKind: v => { setCreditKind(v); setCreditPage(1) }, setCreditPage, tabLoading, tabError, retryTab: () => setTabRefreshKey(x => x + 1), refresh: () => { if (!locked.current) setRefreshKey(x => x + 1) }, actions }
+}
