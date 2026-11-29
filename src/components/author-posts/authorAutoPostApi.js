@@ -1,4 +1,4 @@
-import { API_BASE_URL, getAuthToken } from '../../../config/api'
+import { API_BASE_URL, getAuthToken } from '../../config/api'
 
 const base = `${API_BASE_URL}/api/author/auto-post`
 export async function autoPostRequest(path, { method = 'GET', body, signal } = {}) {
