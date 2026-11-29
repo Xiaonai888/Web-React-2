@@ -36,5 +36,9 @@ export const authorAutoPostApi = {
   connectTelegram: value => post('/platforms/telegram/connect', value),
   connectionAction: (id, action) => post(`/connections/${encodeURIComponent(id)}/action`, { action }),
   primary: id => post('/connections/primary', { connectionId: id }),
+  readTikTokConsent: (groupId, signal) => get(`/platforms/tiktok/consent/group/${encodeURIComponent(groupId)}`, signal),
+  submitTikTokConsent: value => post('/platforms/tiktok/consent/submit', value),
+  pollTikTokConsent: id => post(`/platforms/tiktok/consent/${encodeURIComponent(id)}/poll`, {}),
+  cancelTikTokConsent: id => post(`/platforms/tiktok/consent/${encodeURIComponent(id)}/cancel`, {}),
   purchase: purchase => post('/purchase', purchase),
 }
