@@ -465,19 +465,20 @@ return order
 function getPaymentQrImage(order) {
   const raw = String(order?.qr_image || '').trim()
   if (!raw) return ''
-  if (/^data:image\/png;base64,/i.test(raw) || /^https:\/\//i.test(raw)) return raw
-  if (/^[A-Za-z0-9+/=\s]+$/.test(raw)) return `data:image/png;base64,${raw.replace(/\s/g, '')}`
-  return ''
-}
-function getPaywayOpenUrl(order) {
-  const deeplink = String(order?.deeplink || '').trim()
-  const checkoutUrl = String(order?.checkout_url || '').trim()
 
-  if (/^abamobilebank:\/\//i.test(deeplink)) return deeplink
-  if (/^https:\/\//i.test(deeplink)) return deeplink
-  if (/^https:\/\//i.test(checkoutUrl)) return checkoutUrl
+  if (/^https:\/\//i.test(raw)) {
+    try {
+      const url = new URL(raw)
+      if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return ''
+      return `https://${url.host}${url.pathname}${url.search}${url.hash}`
+    } catch {
+      return ''
+    }
+  }
 
-  return ''
+  const base64 = raw.replace(/^data:image\/png;base64,/i, '').replace(/\s/g, '')
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return ''
+  return `data:image/png;base64,${base64}`
 }
 
 function getReaderToken() {
@@ -1723,6 +1724,7 @@ if (!needsDelivery) {
 
   const modalExpiresAt = Date.parse(paymentModal?.expires_at || '')
   const paymentWindowActive = Number.isFinite(modalExpiresAt) && modalExpiresAt > paymentClock
+  const paymentQrImage = paymentWindowActive ? getPaymentQrImage(paymentModal) : ''
 
   return (
     <div className="min-h-screen bg-[var(--shadow-bg-page)] pb-[92px]">
@@ -2019,9 +2021,9 @@ if (!needsDelivery) {
                 {paymentModal.receiver?.uid ? <div>Binance UID: {paymentModal.receiver.uid} ({paymentModal.receiver.name})</div> : null}
               </div>
             ) : null}
-            {paymentWindowActive && getPaymentQrImage(paymentModal) ? (
+            {paymentQrImage ? (
               <div className="mx-auto mt-4 flex w-fit max-w-full justify-center rounded-2xl bg-white p-3">
-                <img src={getPaymentQrImage(paymentModal)} alt={t('authorCheckout.paymentTitle')} className="max-h-[260px] max-w-[260px] object-contain" />
+                <img src={paymentQrImage} alt={t('authorCheckout.paymentTitle')} className="max-h-[260px] max-w-[260px] object-contain" />
               </div>
             ) : null}
             <p className="mt-3 break-all text-[11px] font-semibold text-[var(--shadow-text-secondary)]">
@@ -2039,25 +2041,6 @@ if (!needsDelivery) {
             ) : null}
             {paymentMessage ? <p role="status" className="mt-3 rounded-xl bg-[var(--shadow-bg-soft)] px-3 py-2 text-left text-[12px] text-[var(--shadow-text-primary)]">{paymentMessage}</p> : null}
             <div className="mt-5 flex flex-col gap-2.5">
-              {paymentModal.payment_method !== 'binance_personal_pay' &&
-                getPaywayOpenUrl(paymentModal) ? (
-                <button
-                  type="button"
-                  disabled={!paymentWindowActive}
-                  onClick={() => {
-                    if (!paymentWindowActive) return
-                    const link = getPaywayOpenUrl(paymentModal)
-                    if (/^https:\/\//i.test(link)) {
-                      window.open(link, '_blank', 'noopener,noreferrer')
-                    } else if (/^abamobilebank:\/\//i.test(link)) {
-                      window.location.assign(link)
-                    }
-                  }}
-                  className="h-12 w-full rounded-full bg-[#FE526E] text-[13px] font-black text-white disabled:opacity-40"
-                >
-                  {t('authorCheckout.openABA')}
-                </button>
-              ) : null}
               <button
                 type="button"
                 disabled={checkingPayment}
