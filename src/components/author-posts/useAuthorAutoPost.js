@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authorAutoPostApi as api } from './authorAutoPostApi.js'
-import { connectAuthorFacebook } from './authorAutoPostOAuth.js'
+import { connectAuthorPlatform } from './authorAutoPostOAuth.js'
 
 export function useAuthorAutoPost() {
   const [tab, setTab] = useState('overview')
@@ -62,8 +62,17 @@ export function useAuthorAutoPost() {
   }
   const actions = {
     save: (settings, revision) => mutate(() => api.save(settings, revision)),
-    connect: platform => mutate(async () => { if (platform !== 'facebook') throw new Error('Platform is not available yet.'); const result = await connectAuthorFacebook(); if (mounted.current) setSelection(result) }, { reload: false }),
-    select: value => mutate(async () => { await api.selectFacebook(value); if (mounted.current) setSelection(null) }),
+    connect: (platform, credentials) => mutate(async () => {
+      if (platform === 'telegram') { await api.connectTelegram(credentials); return }
+      const result = await connectAuthorPlatform(platform)
+      if (mounted.current) setSelection(result)
+    }, { reload: !['facebook','instagram'].includes(platform) }),
+    select: value => mutate(async () => {
+      if (!selection || value.selectionId !== selection.selectionId) throw new Error('Account selection expired. Try again.')
+      if (selection.platform === 'instagram') await api.selectInstagram({selectionId:value.selectionId,externalId:value.pageIds[0]})
+      else await api.selectFacebook(value)
+      if (mounted.current) setSelection(null)
+    }),
     action: (id, action) => mutate(() => api.connectionAction(id, action)),
     primary: id => mutate(() => api.primary(id)),
     purchase: value => mutate(() => api.purchase(value), { refreshTab: true }),
