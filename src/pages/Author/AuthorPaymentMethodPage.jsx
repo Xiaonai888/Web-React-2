@@ -875,17 +875,15 @@ function ImageUpload({ value, onChange, onError, onBusyChange, disabled }) {
         )}
 
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} disabled={disabled || progress !== null} className="hidden" />
-        disabled={disabled || progress !== null}
-      </label>
+</label>
 
       {value ? (
-        <button
-          type="button"
-          onClick={() => {
-            onChange('')
-                }}
-          className="mt-2 inline-flex items-center gap-1.5 text-[10.5px] font-black text-[#d25882]"
-        >
+  <button
+    type="button"
+    disabled={disabled || progress !== null}
+    onClick={() => onChange('')}
+    className="mt-2 inline-flex items-center gap-1.5 text-[10.5px] font-black text-[#d25882]"
+  >
           <i className="fa-solid fa-trash-can text-[9px]" />
           {t('authorPaymentMethod.removeImage')}
         </button>
