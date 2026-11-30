@@ -13,6 +13,7 @@ const DIRECT_IMAGE_LIMITS = Object.freeze({
   chat_story_character: 2 * MB,
   chat_story_episode: 5 * MB,
   author_post_image: 5 * MB,
+  author_payment_qr: 2 * MB,
   author_store_cover: 5 * MB,
   author_store_gallery: 5 * MB,
   author_store_delivery_logo: 2 * MB,
@@ -37,7 +38,7 @@ const LEGACY_STORY_MEDIA_CATEGORIES = new Set([
   'author_page_avatar',
 ])
 
-const DIRECT_ONLY_IMAGE_CATEGORIES = new Set(['author_store_delivery_logo'])
+const DIRECT_ONLY_IMAGE_CATEGORIES = new Set(['author_store_delivery_logo', 'author_payment_qr'])
 const DIRECT_ONLY_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/webp'])
 const DIRECT_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const DEFAULT_API_URL = API_BASE_URL
@@ -254,7 +255,7 @@ export async function uploadMediaWithFallback({
   }
   if (!token) throw uploadError('Please sign in before uploading', 401)
   if (signal?.aborted) throw uploadError('Upload was canceled', 0, 'DIRECT_UPLOAD_CANCELED')
-  if (DIRECT_ONLY_IMAGE_CATEGORIES.has(category) && !DIRECT_ONLY_IMAGE_MIME_TYPES.has(file.type)) {
+  if (category === 'author_store_delivery_logo' && !DIRECT_ONLY_IMAGE_MIME_TYPES.has(file.type)) {
     throw uploadError('Company logo supports JPEG or WebP only.', 415, 'DIRECT_UPLOAD_UNSUPPORTED')
   }
 
