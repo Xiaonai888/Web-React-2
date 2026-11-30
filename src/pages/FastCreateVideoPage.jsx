@@ -1,3 +1,4 @@
+import { mergeReelTags, countReelTagCharacters, MAX_REEL_TAG_CHARACTERS } from '../components/author/ReelTagsField'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useFastThumbnailUpload from '../hooks/useFastThumbnailUpload'
@@ -397,23 +398,18 @@ export default function FastCreateVideoPage() {
   }
 
   const addTag = (rawValue = tagInput) => {
-    const nextTag = String(rawValue || '')
-      .trim()
-      .replace(/^#+/, '')
-      .replace(/\s+/g, '-')
-      .slice(0, 24)
-
-    if (!nextTag || tags.includes(nextTag) || tags.length >= 10) {
-      setTagInput('')
-      return
-    }
-
-    setTags((current) => [...current, nextTag])
-    setTagInput('')
+  const next = mergeReelTags(tags, rawValue)
+  if (countReelTagCharacters(next) > MAX_REEL_TAG_CHARACTERS) {
+    setMessage(t('fastCreateVideoPage.tagsHelp'))
+    return
   }
+  setTags(next)
+  setTagInput('')
+}
 
   const handleTagKeyDown = (event) => {
-    if (event.key === 'Enter' || event.key === ',') {
+  if (event.nativeEvent.isComposing) return
+  if (event.key === 'Enter' || event.key === ',') {
       event.preventDefault()
       addTag()
     }
@@ -424,7 +420,12 @@ export default function FastCreateVideoPage() {
   }
 
   const saveVideo = async (status) => {
-    setMessage('')
+  setMessage('')
+  const committedTags = mergeReelTags(tags, tagInput)
+  if (countReelTagCharacters(committedTags) > MAX_REEL_TAG_CHARACTERS) {
+    setMessage(t('fastCreateVideoPage.tagsHelp'))
+    return
+  }
 
     if (!link.trim() || !title.trim()) {
       setMessage(t('fastCreateVideoPage.requiredVideoTitle'))
@@ -456,7 +457,7 @@ export default function FastCreateVideoPage() {
         title: title.trim(),
         description: description.trim(),
         thumbnail_url: thumbnailUrl,
-        tags,
+        tags: committedTags,
         access_type: access,
         unlock_price_diamonds: access === 'paid' ? Number(diamonds) : 0,
         status,
@@ -645,9 +646,12 @@ export default function FastCreateVideoPage() {
               className="h-8 min-w-[150px] flex-1 bg-transparent text-[12px] text-[#171329] outline-none placeholder:text-[#aaa3b4] dark:text-[var(--shadow-text-primary)] dark:placeholder:text-[var(--shadow-placeholder)]"
             />
           </div>
-          <p className="mb-4 text-[10px] font-medium text-[#918a9e] dark:text-[var(--shadow-text-secondary)]">
-            {t('fastCreateVideoPage.tagsHelp')}
-          </p>
+         <div className="mb-4 flex justify-between gap-2 text-[10px] font-medium text-[#918a9e] dark:text-[var(--shadow-text-secondary)]">
+  <span>{t('fastCreateVideoPage.tagsHelp')}</span>
+  <span className={`shrink-0 tabular-nums ${countReelTagCharacters(mergeReelTags(tags, tagInput)) > MAX_REEL_TAG_CHARACTERS ? 'text-[var(--shadow-danger)]' : ''}`}>
+    {countReelTagCharacters(mergeReelTags(tags, tagInput))}/{MAX_REEL_TAG_CHARACTERS}
+  </span>
+</div>
 
           <label className="mb-2 block text-[12px] font-extrabold text-[#302943] dark:text-[var(--shadow-text-primary)]">
             {t('fastCreateVideoPage.access')}
