@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Globe, Smartphone, Copy, ChevronRight, X } from 'lucide-react'
+import { Globe, Copy, ChevronRight } from 'lucide-react'
 import { connectionPolicy } from './authorAutoPostConnectionPolicy.js'
 
 export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = false, onClose, onChoose }) {
@@ -12,7 +12,36 @@ export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = f
   const policy = connectionPolicy(platform)
   const [setupLink, setSetupLink] = useState('')
   const [notice, setNotice] = useState('')
-  const linkInput = useRef(null)
+  const gesture = useRef(null)
+  const [dragY, setDragY] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  function beginDrag(event) {
+    if (locked.current || !event.isPrimary || event.button !== 0 || gesture.current) return
+    gesture.current = { id: event.pointerId, startY: event.clientY, startX: event.clientX }
+    event.currentTarget.setPointerCapture(event.pointerId)
+    setDragging(true)
+  }
+  function moveDrag(event) {
+    const current = gesture.current
+    if (!current || current.id !== event.pointerId) return
+    setDragY(Math.max(0, event.clientY - current.startY))
+  }
+  function endDrag(event) {
+    const current = gesture.current
+    if (!current || current.id !== event.pointerId) return
+    gesture.current = null
+    const dy = event.clientY - current.startY
+    const dx = event.clientX - current.startX
+    setDragging(false)
+    setDragY(0)
+    if (!locked.current && (dy >= 80 || (Math.abs(dy) <= 5 && Math.abs(dx) <= 5))) close.current?.()
+  }
+  function cancelDrag(event) {
+    if (gesture.current?.id !== event.pointerId) return
+    gesture.current = null
+    setDragging(false)
+    setDragY(0)
+  }
   async function copySetupLink() {
     if (busy || !policy.oauth) return
     const url = new URL('/author/auto-post', window.location.origin)
@@ -47,16 +76,15 @@ export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = f
     }
   }, [])
   const option = 'flex w-full items-center gap-3 rounded-xl border border-[var(--shadow-border)] p-3 text-left disabled:opacity-50'
-  return createPortal(<div className="author-profile-theme fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 sm:items-center" onClick={()=>{if(!busy)onClose()}}>
-    <section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="author-auto-post-method-title" onClick={e=>e.stopPropagation()} className="max-h-[85dvh] w-full max-w-[480px] overflow-y-auto rounded-t-2xl bg-[var(--shadow-bg-card,#fff)] p-4 pb-[max(20px,env(safe-area-inset-bottom))] text-[var(--shadow-text-primary)] outline-none sm:rounded-2xl">
-      <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-[var(--shadow-border)] sm:hidden"/>
-      <div className="flex items-center gap-3"><i aria-hidden="true" className={`${policy.icon} text-xl`}/><h2 id="author-auto-post-method-title" className="flex-1 font-semibold">Connect {policy.label}</h2><button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="grid h-9 w-9 place-items-center"><X size={20}/></button></div>
+  return createPortal(<div className="author-profile-theme fixed inset-0 z-[1000] flex items-end justify-center bg-black/50 sm:items-center" onClick={()=>{if(!locked.current)close.current?.()}}>
+    <section ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="author-auto-post-method-title" onClick={e=>e.stopPropagation()} style={{ transform: `translateY(${dragY}px)`, transition: dragging ? 'none' : 'transform 180ms ease-out' }} className="max-h-[85dvh] w-full max-w-[480px] overflow-y-auto rounded-t-2xl bg-[var(--shadow-bg-card,#fff)] p-4 pb-[max(20px,env(safe-area-inset-bottom))] text-[var(--shadow-text-primary)] outline-none sm:rounded-2xl">
+      <button type="button" aria-label="Drag down or press to close" disabled={busy} onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={endDrag} onPointerCancel={cancelDrag} onLostPointerCapture={cancelDrag} onClick={event=>{if(event.detail===0&&!locked.current)close.current?.()}} className="-mt-2 mb-1 flex h-8 w-full touch-none select-none items-center justify-center cursor-grab active:cursor-grabbing disabled:cursor-default"><span aria-hidden="true" className="h-1 w-9 rounded-full bg-[var(--shadow-border)]"/></button>
+      <div className="flex items-center gap-3"><i aria-hidden="true" className={`${policy.icon} text-xl`}/><h2 id="author-auto-post-method-title" className="flex-1 font-semibold">Connect {policy.label}</h2></div>
       <p className="mb-4 mt-2 text-sm text-[var(--shadow-text-tertiary)]">Choose how you want to connect your account.</p>
       <div className="space-y-2">
         <button type="button" className={option} disabled={busy} onClick={()=>onChoose('web')}><Globe size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">Continue with Web</strong><span className="block text-xs opacity-70">Connect using your browser</span></span><ChevronRight size={17}/></button>
         {policy.oauth && <button type="button" className={option} disabled={busy} onClick={copySetupLink}><Copy size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">Copy setup link</strong><span className="block text-xs opacity-70">Connect on another browser or device</span></span><ChevronRight size={17}/></button>}
-        {setupLink && <div className="space-y-2"><input ref={linkInput} aria-label="Connection setup link" readOnly value={setupLink} onFocus={e=>e.target.select()} className="w-full rounded-lg border border-[var(--shadow-border)] bg-transparent p-2 text-xs"/><p role="status" className="text-xs">{notice}</p></div>}
-        <div className="flex items-start gap-3 rounded-xl border border-[var(--shadow-border)] p-3"><Smartphone size={21} className="shrink-0 opacity-60"/><span><strong className="block text-sm">Native app authorization</strong><span className="block text-xs opacity-70">Not available in this web version. Use Web or the setup link.</span></span></div>
+        {setupLink && <div className="space-y-2"><input aria-label="Connection setup link" readOnly value={setupLink} onFocus={e=>e.target.select()} className="w-full rounded-lg border border-[var(--shadow-border)] bg-transparent p-2 text-xs"/><p role="status" className="text-xs">{notice}</p></div>}
       </div>
       <p className="mt-4 text-xs text-[var(--shadow-text-tertiary)]">{platform==='instagram'?'Connect through a linked Facebook Page. ':''}The setup link does not contain a token or authorize an account. Sign in to the same Shadow account and start the connection on your chosen device.</p>
     </section>
