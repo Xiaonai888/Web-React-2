@@ -16,6 +16,7 @@ registerTranslationNamespace('authorPageOptions', {
     "share": "Share",
     "sharePage": "Share Page",
     "copyPageLink": "Copy Page link",
+    "pageQrCode": "Page QR Code",
     "view": "View",
     "viewAsReader": "View as reader",
     "trash": "Trash",
@@ -36,6 +37,7 @@ registerTranslationNamespace('authorPageOptions', {
     "share": "ចែករំលែក",
     "sharePage": "ចែករំលែកទំព័រ",
     "copyPageLink": "ចម្លងតំណទំព័រ",
+    "pageQrCode": "QR Code ទំព័រ",
     "view": "មើល",
     "viewAsReader": "មើលជាអ្នកអាន",
     "trash": "ធុងសំរាម",
@@ -56,6 +58,7 @@ registerTranslationNamespace('authorPageOptions', {
     "share": "分享",
     "sharePage": "分享主页",
     "copyPageLink": "复制主页链接",
+    "pageQrCode": "主页二维码",
     "view": "查看",
     "viewAsReader": "以读者身份查看",
     "trash": "回收站",
@@ -76,6 +79,7 @@ registerTranslationNamespace('authorPageOptions', {
     "share": "共有",
     "sharePage": "ページを共有",
     "copyPageLink": "ページリンクをコピー",
+    "pageQrCode": "ページQRコード",
     "view": "表示",
     "viewAsReader": "読者として表示",
     "trash": "ゴミ箱",
@@ -96,6 +100,7 @@ registerTranslationNamespace('authorPageOptions', {
     "share": "공유",
     "sharePage": "페이지 공유",
     "copyPageLink": "페이지 링크 복사",
+    "pageQrCode": "페이지 QR 코드",
     "view": "보기",
     "viewAsReader": "독자로 보기",
     "trash": "휴지통",
@@ -216,6 +221,7 @@ export default function AuthorPageOptionsPage() {
         <div className="mt-3 space-y-1">
           <ToolRow icon="fa-regular fa-paper-plane" label={t('authorPageOptions.sharePage')} onClick={sharePage} />
           <ToolRow icon="fa-regular fa-copy" label={t('authorPageOptions.copyPageLink')} onClick={copyPageLink} />
+          <ToolRow icon="fa-solid fa-qrcode" label={t('authorPageOptions.pageQrCode')} onClick={() => navigate('/author/page-qr')} />
         </div>
 
         <SectionTitle>{t('authorPageOptions.view')}</SectionTitle>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import QRCode from 'qrcode'
+import { parseProfileQr } from '../../utils/profileQrIdentity'
+import { getActiveReaderToken } from '../../utils/readerActiveAccount'
 import ReaderQrScannerSheet from '../../components/reader-profile/ReaderQrScannerSheet'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
@@ -39,6 +41,7 @@ registerTranslationNamespace('readerShareProfilePage', {
     qrNotReady: 'QR code is not ready',
     canvasUnavailable: 'Canvas is unavailable',
     profileArtworkLabel: 'Shadow Reader Profile',
+    authorArtworkLabel: 'Shadow Author Page',
     preparingImage: 'Preparing image...',
     profileImageDownloaded: 'Profile image downloaded.',
     downloadFailed: 'Failed to download image.',
@@ -91,6 +94,7 @@ registerTranslationNamespace('readerShareProfilePage', {
     qrNotReady: 'QR code មិនទាន់រួចរាល់ទេ',
     canvasUnavailable: 'Canvas មិនអាចប្រើបានទេ',
     profileArtworkLabel: 'ប្រវត្តិរូបអ្នកអាន Shadow',
+    authorArtworkLabel: 'ទំព័រអ្នកនិពន្ធ Shadow',
     preparingImage: 'កំពុងរៀបចំរូបភាព...',
     profileImageDownloaded: 'បានទាញយករូបភាពប្រវត្តិរូប។',
     downloadFailed: 'មិនអាចទាញយករូបភាពបានទេ។',
@@ -143,6 +147,7 @@ registerTranslationNamespace('readerShareProfilePage', {
     qrNotReady: '二维码尚未准备好',
     canvasUnavailable: 'Canvas 不可用',
     profileArtworkLabel: 'Shadow 读者主页',
+    authorArtworkLabel: 'Shadow 作者主页',
     preparingImage: '正在准备图片...',
     profileImageDownloaded: '主页图片已下载。',
     downloadFailed: '无法下载图片。',
@@ -195,6 +200,7 @@ registerTranslationNamespace('readerShareProfilePage', {
     qrNotReady: 'QRコードの準備ができていません',
     canvasUnavailable: 'Canvasを利用できません',
     profileArtworkLabel: 'Shadow 読者プロフィール',
+    authorArtworkLabel: 'Shadow 著者ページ',
     preparingImage: '画像を準備中...',
     profileImageDownloaded: 'プロフィール画像をダウンロードしました。',
     downloadFailed: '画像をダウンロードできませんでした。',
@@ -247,6 +253,7 @@ registerTranslationNamespace('readerShareProfilePage', {
     qrNotReady: 'QR 코드가 아직 준비되지 않았습니다',
     canvasUnavailable: 'Canvas를 사용할 수 없습니다',
     profileArtworkLabel: 'Shadow 독자 프로필',
+    authorArtworkLabel: 'Shadow 작가 페이지',
     preparingImage: '이미지 준비 중...',
     profileImageDownloaded: '프로필 이미지를 다운로드했습니다.',
     downloadFailed: '이미지를 다운로드하지 못했습니다.',
@@ -307,30 +314,6 @@ const IMAGE_QR_COLORS = ['#374151', '#111827']
 
 const CUSTOM_IMAGE_STORAGE_PREFIX = 'shadow-share-profile-custom:'
 const SHARE_SETTINGS_STORAGE_PREFIX = 'shadow-share-profile-settings:'
-
-function getAuthToken() {
-  return (
-    localStorage.getItem('shadow_reader_token') ||
-    sessionStorage.getItem('shadow_reader_token') ||
-    ''
-  )
-}
-
-function getStoredUser() {
-  try {
-    return JSON.parse(
-      localStorage.getItem('shadow_reader_user') ||
-        sessionStorage.getItem('shadow_reader_user') ||
-        'null'
-    )
-  } catch {
-    return null
-  }
-}
-
-function getStorageKey(prefix, user) {
-  return `${prefix}${user?.id || user?.username || 'reader'}`
-}
 
 function readJsonStorage(key, fallback) {
   try {
@@ -410,19 +393,14 @@ function drawThemedQr(ctx, qrImage, x, y, size, colors) {
   ctx.drawImage(qrCanvas, x, y, size, size)
 }
 
-export default function ReaderShareProfilePage() {
+export default function SharedProfileQrPage({ identity, authToken, onClose }) {
   const navigate = useNavigate()
   const { t } = useDisplayTranslation()
   const uploadInputRef = useRef(null)
-  const user = useMemo(() => getStoredUser(), [])
-  const settingsKey = useMemo(
-    () => getStorageKey(SHARE_SETTINGS_STORAGE_PREFIX, user),
-    [user]
-  )
-  const customImageKey = useMemo(
-    () => getStorageKey(CUSTOM_IMAGE_STORAGE_PREFIX, user),
-    [user]
-  )
+  const { username, shareUrl: profileUrl, storageId, imagePath, type } = identity
+  const settingsKey = SHARE_SETTINGS_STORAGE_PREFIX + storageId
+  const customImageKey = CUSTOM_IMAGE_STORAGE_PREFIX + storageId
+  const isCurrentSession = () => Boolean(authToken && getActiveReaderToken() === authToken)
   const savedSettings = useMemo(
     () => readJsonStorage(settingsKey, {}),
     [settingsKey]
@@ -447,8 +425,6 @@ export default function ReaderShareProfilePage() {
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
 
-  const username = String(user?.username || 'reader').replace(/^@+/, '')
-  const profileUrl = `${window.location.origin}/profile?username=${encodeURIComponent(username)}`
   const selectedEmoji =
     EMOJI_BACKGROUNDS.find((item) => item.key === emojiKey) || EMOJI_BACKGROUNDS[0]
   const selectedColor =
@@ -496,12 +472,6 @@ export default function ReaderShareProfilePage() {
   }, [customImage, mode, selectedColor, selectedEmoji])
 
   useEffect(() => {
-    if (!getAuthToken() || !user?.username) {
-      navigate('/login', { replace: true })
-    }
-  }, [navigate, user?.username])
-
-  useEffect(() => {
     let cancelled = false
 
     QRCode.toDataURL(profileUrl, {
@@ -528,10 +498,9 @@ export default function ReaderShareProfilePage() {
   }, [profileUrl])
 
   useEffect(() => {
-    localStorage.setItem(
-      settingsKey,
-      JSON.stringify({ mode, emojiKey, colorKey })
-    )
+    try {
+      localStorage.setItem(settingsKey, JSON.stringify({ mode, emojiKey, colorKey }))
+    } catch {}
   }, [colorKey, emojiKey, mode, settingsKey])
 
   useEffect(() => {
@@ -539,18 +508,18 @@ export default function ReaderShareProfilePage() {
 
     if (new Date(savedCustomImage.expiresAt).getTime() > Date.now()) return
 
-    localStorage.removeItem(customImageKey)
+    try { localStorage.removeItem(customImageKey) } catch {}
 
-    const token = getAuthToken()
-    if (!token) return
+    const token = authToken
+    if (!token || getActiveReaderToken() !== token) return
 
-    fetch(`${API_BASE_URL}/api/share-profile/custom-image`, {
+    fetch(`${API_BASE_URL}${imagePath}`, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${token}`,
       },
     }).catch(() => {})
-  }, [customImageKey, savedCustomImage?.expiresAt])
+  }, [customImageKey, savedCustomImage?.expiresAt, authToken, imagePath])
 
   function showMessage(text) {
     setMessage(text)
@@ -575,9 +544,9 @@ export default function ReaderShareProfilePage() {
       return
     }
 
-    const token = getAuthToken()
+    const token = authToken
 
-    if (!token) {
+    if (!isCurrentSession()) {
       navigate('/login')
       return
     }
@@ -590,11 +559,12 @@ export default function ReaderShareProfilePage() {
         preset: 'post',
         maxSourceBytes: CUSTOM_IMAGE_MAX_BYTES,
       })
+      if (!isCurrentSession()) return
       const formData = new FormData()
       formData.append('image', optimized.file)
 
       const response = await fetch(
-        `${API_BASE_URL}/api/share-profile/custom-image`,
+        `${API_BASE_URL}${imagePath}`,
         {
           method: 'POST',
           headers: {
@@ -617,7 +587,8 @@ export default function ReaderShareProfilePage() {
         expiresAt: data.expires_at,
       }
 
-      localStorage.setItem(customImageKey, JSON.stringify(nextImage))
+      if (!isCurrentSession()) return
+      try { localStorage.setItem(customImageKey, JSON.stringify(nextImage)) } catch {}
       setCustomImage(nextImage)
       setMode('image')
       showMessage(t('readerShareProfilePage.customImageReady'))
@@ -631,7 +602,7 @@ export default function ReaderShareProfilePage() {
   }
 
   const createShareArtwork = useCallback(async () => {
-    if (!qrDataUrl) {
+    if (!isCurrentSession() || !qrDataUrl) {
       throw new Error(t('readerShareProfilePage.qrNotReady'))
     }
 
@@ -688,7 +659,7 @@ export default function ReaderShareProfilePage() {
     ctx.fillStyle = '#6b7280'
     ctx.font = '500 30px Arial, sans-serif'
     ctx.fillText(
-      t('readerShareProfilePage.profileArtworkLabel'),
+      t(type === 'author' ? 'readerShareProfilePage.authorArtworkLabel' : 'readerShareProfilePage.profileArtworkLabel'),
       540,
       1310
     )
@@ -706,12 +677,15 @@ export default function ReaderShareProfilePage() {
     selectedEmoji.src,
     t,
     username,
+    type,
+    authToken,
   ])
 
   async function handleDownload() {
     try {
       showMessage(t('readerShareProfilePage.preparingImage'))
       const blob = await createShareArtwork()
+      if (!isCurrentSession()) return
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -731,6 +705,7 @@ export default function ReaderShareProfilePage() {
   async function handleShare() {
     try {
       const blob = await createShareArtwork()
+      if (!isCurrentSession()) return
       const file = new File(
         [blob],
         `shadow-${username}-profile.png`,
@@ -780,6 +755,7 @@ export default function ReaderShareProfilePage() {
   }
 
   async function handleCopyLink() {
+    if (!isCurrentSession()) return
     try {
       await navigator.clipboard.writeText(profileUrl)
       showMessage(t('readerShareProfilePage.profileLinkCopied'))
@@ -789,45 +765,15 @@ export default function ReaderShareProfilePage() {
   }
 
   function handleScannedResult(decodedText) {
-    try {
-      const decodedUrl = new URL(
-        decodedText,
-        window.location.origin
-      )
-      const allowedHosts = new Set([
-        window.location.host,
-        'shadowerabook.site',
-        'www.shadowerabook.site',
-      ])
-      const scannedUsername = String(
-        decodedUrl.searchParams.get('username') || ''
-      )
-        .trim()
-        .replace(/^@+/, '')
-
-      if (
-        !allowedHosts.has(decodedUrl.host) ||
-        decodedUrl.pathname !== '/profile' ||
-        !scannedUsername
-      ) {
-        throw new Error(
-          t('readerShareProfilePage.invalidShadowQr')
-        )
-      }
-
-      setScannerOpen(false)
-      navigate(
-        `/profile?username=${encodeURIComponent(scannedUsername)}`
-      )
-    } catch (error) {
-      setScannerOpen(false)
-      showMessage(
-        error.message || t('readerShareProfilePage.invalidQr')
-      )
+    if (!isCurrentSession()) return
+    const path = parseProfileQr(decodedText, window.location.origin)
+    setScannerOpen(false)
+    if (!path) {
+      showMessage(t('readerShareProfilePage.invalidShadowQr'))
+      return
     }
+    navigate(path)
   }
-
-  if (!user?.username) return null
 
   return (
     <div className="min-h-[100dvh] bg-[#0b0f14] md:p-4">
@@ -846,7 +792,7 @@ export default function ReaderShareProfilePage() {
         <header className="relative z-20 flex h-[62px] items-center justify-between px-4 text-[#111827]">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={onClose}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-white/85 shadow-sm backdrop-blur active:scale-95"
             aria-label={t(
               'readerShareProfilePage.closeShareProfile'

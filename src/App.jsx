@@ -229,9 +229,7 @@ const AuthorPostDetailPage = lazy(() =>
 const ReaderDiscoverPeoplePage = lazy(() =>
   import('./pages/ReaderProfiles/ReaderDiscoverPeoplePage')
 )
-const ReaderShareProfilePage = lazy(() =>
-  import('./pages/ReaderProfiles/ReaderShareProfilePage')
-)
+const ProfileQrEntry = lazy(() => import('./pages/Shared/ProfileQrEntry'))
 const ReaderSettingsPage = lazy(() =>
   import('./pages/ReaderProfiles/ReaderSettingsPage')
 )
@@ -619,6 +617,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
     '/author/profile-settings',
     '/author/profile-settings/notifications',
     '/author/page-options',
+    '/author/page-qr',
     '/author/page/edit',
     '/author/page/posts',
     '/author/edit-page',
@@ -1536,6 +1535,8 @@ const shouldShowOpeningAds =
   }
 />
 
+        <Route path="/author/page-qr" element={<LazyPage><ProfileQrEntry key="author-qr" type="author" /></LazyPage>} />
+
         <Route
   path="/author/page-options"
   element={
@@ -1779,7 +1780,7 @@ const shouldShowOpeningAds =
   path="/profile/share"
   element={
     <LazyPage>
-      <ReaderShareProfilePage />
+      <ProfileQrEntry key="reader-qr" type="reader" />
     </LazyPage>
   }
 />
