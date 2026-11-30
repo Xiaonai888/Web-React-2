@@ -31,7 +31,61 @@ export default function AuthorAutoPostOverview({snapshot,membership,summary,onNa
       <div className="mt-3 grid grid-cols-5 gap-1">{platforms.map(([id,label,icon])=>{const n=active.filter(c=>c.platform===id).length;return <div key={id} className="min-w-0 text-center"><i aria-hidden="true" className={`${icon} text-xl ${n?'':'opacity-40'}`}/><p className="mt-1 text-[10px]">{label}</p><p className="text-xs">{n}{id==='facebook'?`/${membership.facebook_limit}`:''}</p></div>})}</div>
       {attention.length>0 && <button className="mt-3 flex items-center gap-2 text-left text-sm text-amber-600" type="button" onClick={()=>onNavigate('connections')}><AlertCircle size={18}/>{attention.length} connection(s) need attention</button>}
     </section>
-    <section className={card}><div className="flex items-center gap-2"><Crown size={19}/><h2 className="font-semibold">{membership.plan==='premium'?'Premium Auto Post':'Free Auto Post'}</h2></div><p className="mt-2 text-sm">{membership.plan==='premium'?`Expires ${date(membership.premium_expires_at)}`:'1 Facebook Page'}</p><button className={button} type="button" onClick={()=>onNavigate('credit')}>{membership.plan==='premium'?'Extend Premium':'Get Premium'}</button></section>
+    <section className={`${card} space-y-3`}>
+  <div className="flex items-start gap-2.5">
+    <Crown size={24} className="mt-0.5 shrink-0 text-[#F6B800]"/>
+    <div className="min-w-0 flex-1">
+      <h2 className="font-semibold">Premium Auto Post</h2>
+      <p className="mt-1 text-xs text-[var(--shadow-text-tertiary)]">
+        {membership.premium_offer.days} days · Up to {membership.premium_offer.facebook_limit} Facebook Pages
+      </p>
+      <div className="mt-2 flex items-center gap-3">
+        {platforms.map(([id,label,icon])=>(
+          <i
+            key={id}
+            aria-label={label}
+            className={`${icon} text-[17px] text-[var(--shadow-text-primary)]`}
+          />
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <div className="border-t border-[var(--shadow-border)]"/>
+
+  <div className="space-y-3">
+    {[
+      `Up to ${membership.premium_offer.facebook_limit} Facebook Pages`,
+      'Unlock all supported social platforms',
+      `${system.weekly_free_posts} free posts every week`,
+      'One credit per grouped post'
+    ].map(benefit=>(
+      <div key={benefit} className="flex items-center gap-2 text-sm">
+        <CheckCircle2 size={13} className="shrink-0 text-green-600"/>
+        <span>{benefit}</span>
+      </div>
+    ))}
+  </div>
+
+  {membership.plan==='premium' && (
+    <p className="text-xs text-green-600">
+      {membership.remaining_days} days remaining
+    </p>
+  )}
+
+  <div className="space-y-1 text-left">
+    <button
+      type="button"
+      className="block text-left text-sm font-medium text-[var(--author-theme-primary,#7c3aed)]"
+      onClick={()=>onNavigate('credit')}
+    >
+      {membership.plan==='premium'?'Extend Premium':'Get Premium'}
+    </button>
+    <p className="text-xs text-[var(--shadow-text-tertiary)]">
+      No automatic renewal
+    </p>
+  </div>
+</section>
     {summary && <section className={card}><h2 className="flex items-center gap-2 font-semibold"><CheckCircle2 size={18}/> Publishing Summary</h2><div className="mt-3 grid grid-cols-3 text-center text-sm">{[['Published',summary.published],['Queued',summary.queued],['Failed',summary.failed]].map(([label,n])=><div key={label}><strong className="block text-xl">{n??'—'}</strong>{label}</div>)}</div><button className={button} type="button" onClick={()=>onNavigate('history')}>View history</button></section>}
   </div>
 }
