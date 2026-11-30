@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pencil, Trash2, X } from 'lucide-react'
 import ReelPlaylistSelector from './ReelPlaylistSelector'
-import ReelTagsField from './ReelTagsField'
+import ReelTagsField, { mergeReelTags, countReelTagCharacters, MAX_REEL_TAG_CHARACTERS } from './ReelTagsField'
 import ReelVideoPreview from './ReelVideoPreview'
 import { getReelYouTubeUrls } from '../../utils/reelYouTube'
 import {
@@ -59,8 +59,6 @@ const API = import.meta.env.VITE_API_URL ||
   (['localhost', '127.0.0.1'].includes(window.location.hostname)
     ? 'http://localhost:5000' : 'https://shadow-backend-kucw.onrender.com')
 const PAGE_SIZE = 30
-const MAX_TAGS = 10
-const MAX_TAG_LENGTH = 24
 
 function getToken() {
   return localStorage.getItem('shadow_reader_token') ||
@@ -150,12 +148,8 @@ export default function ReelEditManager({ video, onClose, onSaved }) {
   const save = async () => {
     if (!youtube) { setError(translate('invalidLink')); return }
     if (!title.trim()) { setError(translate('requiredTitle')); return }
-    const pending = tagDraft.trim()
-    if (pending.includes(',') || pending.length > MAX_TAG_LENGTH) { setError(translate('tagsLength')); return }
-    const normalized = pending && !tags.some(tag => tag.toLowerCase() === pending.toLowerCase())
-      ? [...tags, pending] : tags
-    if (normalized.length > MAX_TAGS) { setError(translate('tagsMaximum')); return }
-    if (normalized.join(', ').length > 500) { setError(translate('tagsChars')); return }
+    const normalized = mergeReelTags(tags, tagDraft)
+    if (countReelTagCharacters(normalized) > MAX_REEL_TAG_CHARACTERS) { setError(translate('tagsChars')); return }
     if (assignmentsLoading || !assignmentsReady || loading) return
     setBusy(true)
     setError('')
