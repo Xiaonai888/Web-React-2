@@ -9,8 +9,10 @@ export function useAuthorAutoPost() {
   const routeNavigate = useNavigate()
   const returned = location.state?.autoPostConnection
   const returnedPlatform = ['facebook','instagram','threads','tiktok','telegram'].includes(returned?.platform) ? returned.platform : null
-  const [connectionPlatform] = useState(returnedPlatform || 'facebook')
-  const [tab, setTab] = useState(returnedPlatform ? 'connections' : 'overview')
+  const requestedPlatform = new URLSearchParams(location.search).get('connect')
+  const linkedPlatform = ['facebook','instagram','threads','tiktok'].includes(requestedPlatform) ? requestedPlatform : null
+  const [connectionPlatform] = useState(returnedPlatform || linkedPlatform || 'facebook')
+  const [tab, setTab] = useState(returnedPlatform || linkedPlatform ? 'connections' : 'overview')
   const [overview, setOverview] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
