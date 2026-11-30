@@ -50,7 +50,7 @@ registerTranslationNamespace('fastCreateVideoPage', {
     removeTag: 'Remove {{tag}}',
     addAnotherTag: 'Add another tag',
     tagPlaceholder: 'Type a tag and press Enter',
-    tagsHelp: 'Up to 10 tags. Press Enter or comma to add.',
+    tagsHelp: 'Up to 500 characters in total. Press Enter or comma to add.',
     access: 'Access',
     free: 'Free',
     anyoneWatch: 'Anyone can watch.',
@@ -102,7 +102,7 @@ registerTranslationNamespace('fastCreateVideoPage', {
     removeTag: 'លុប {{tag}}',
     addAnotherTag: 'បន្ថែម Tag មួយទៀត',
     tagPlaceholder: 'វាយ Tag ហើយចុច Enter',
-    tagsHelp: 'អាចបន្ថែមបានរហូតដល់ 10 Tags។ ចុច Enter ឬ comma ដើម្បីបន្ថែម។',
+    tagsHelp: 'សរុបមិនលើស 500 តួអក្សរ។ ចុច Enter ឬ comma ដើម្បីបន្ថែម។',
     access: 'សិទ្ធិមើល',
     free: 'ឥតគិតថ្លៃ',
     anyoneWatch: 'អ្នកគ្រប់គ្នាអាចមើលបាន។',
@@ -154,7 +154,7 @@ registerTranslationNamespace('fastCreateVideoPage', {
     removeTag: '移除 {{tag}}',
     addAnotherTag: '添加其他标签',
     tagPlaceholder: '输入标签并按 Enter',
-    tagsHelp: '最多 10 个标签。按 Enter 或逗号添加。',
+    tagsHelp: '标签总计最多 500 字符。按 Enter 或逗号添加。',
     access: '访问权限',
     free: '免费',
     anyoneWatch: '任何人都可以观看。',
@@ -206,7 +206,7 @@ registerTranslationNamespace('fastCreateVideoPage', {
     removeTag: '{{tag}} を削除',
     addAnotherTag: 'タグを追加',
     tagPlaceholder: 'タグを入力して Enter',
-    tagsHelp: '最大 10 個。Enter またはカンマで追加できます。',
+    tagsHelp: 'タグは合計500文字以内。Enter またはカンマで追加できます。',
     access: 'アクセス',
     free: '無料',
     anyoneWatch: '誰でも視聴できます。',
@@ -258,7 +258,7 @@ registerTranslationNamespace('fastCreateVideoPage', {
     removeTag: '{{tag}} 삭제',
     addAnotherTag: '태그 추가',
     tagPlaceholder: '태그를 입력하고 Enter',
-    tagsHelp: '최대 10개 태그. Enter 또는 쉼표로 추가하세요.',
+    tagsHelp: '태그는 총 500자 이내입니다. Enter 또는 쉼표로 추가하세요.',
     access: '공개 설정',
     free: '무료',
     anyoneWatch: '누구나 볼 수 있습니다.',
@@ -397,19 +397,20 @@ export default function FastCreateVideoPage() {
     if (thumbnailInputRef.current) thumbnailInputRef.current.value = ''
   }
 
+  const tagCharacterCount = countReelTagCharacters(mergeReelTags(tags, tagInput))
+  const tagsOverLimit = tagCharacterCount > MAX_REEL_TAG_CHARACTERS
+
   const addTag = (rawValue = tagInput) => {
-  const next = mergeReelTags(tags, rawValue)
-  if (countReelTagCharacters(next) > MAX_REEL_TAG_CHARACTERS) {
-    setMessage(t('fastCreateVideoPage.tagsHelp'))
-    return
+    const next = mergeReelTags(tags, rawValue)
+    if (countReelTagCharacters(next) > MAX_REEL_TAG_CHARACTERS) return
+    setTags(next)
+    setTagInput('')
+    setMessage(current => current === t('fastCreateVideoPage.tagsHelp') ? '' : current)
   }
-  setTags(next)
-  setTagInput('')
-}
 
   const handleTagKeyDown = (event) => {
-  if (event.nativeEvent.isComposing) return
-  if (event.key === 'Enter' || event.key === ',') {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Enter' || event.key === ',') {
       event.preventDefault()
       addTag()
     }
@@ -420,12 +421,12 @@ export default function FastCreateVideoPage() {
   }
 
   const saveVideo = async (status) => {
-  setMessage('')
-  const committedTags = mergeReelTags(tags, tagInput)
-  if (countReelTagCharacters(committedTags) > MAX_REEL_TAG_CHARACTERS) {
-    setMessage(t('fastCreateVideoPage.tagsHelp'))
-    return
-  }
+    setMessage('')
+    const committedTags = mergeReelTags(tags, tagInput)
+    if (countReelTagCharacters(committedTags) > MAX_REEL_TAG_CHARACTERS) {
+      setMessage(t('fastCreateVideoPage.tagsHelp'))
+      return
+    }
 
     if (!link.trim() || !title.trim()) {
       setMessage(t('fastCreateVideoPage.requiredVideoTitle'))
@@ -623,12 +624,13 @@ export default function FastCreateVideoPage() {
             {tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1 rounded-full bg-[#eee5ff] px-2.5 py-1.5 text-[10px] font-extrabold text-[#6538d2] dark:bg-violet-500/15 dark:text-violet-300"
+                className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#eee5ff] px-2.5 py-1.5 text-[10px] font-extrabold text-[#6538d2] dark:bg-violet-500/15 dark:text-violet-300"
               >
-                #{tag}
+                <span className="min-w-0 break-all">#{tag}</span>
                 <button
                   type="button"
                   onClick={() => setTags((current) => current.filter((item) => item !== tag))}
+                  className="shrink-0"
                   aria-label={t('fastCreateVideoPage.removeTag', { tag })}
                 >
                   <X size={12} />
@@ -646,12 +648,12 @@ export default function FastCreateVideoPage() {
               className="h-8 min-w-[150px] flex-1 bg-transparent text-[12px] text-[#171329] outline-none placeholder:text-[#aaa3b4] dark:text-[var(--shadow-text-primary)] dark:placeholder:text-[var(--shadow-placeholder)]"
             />
           </div>
-         <div className="mb-4 flex justify-between gap-2 text-[10px] font-medium text-[#918a9e] dark:text-[var(--shadow-text-secondary)]">
-  <span>{t('fastCreateVideoPage.tagsHelp')}</span>
-  <span className={`shrink-0 tabular-nums ${countReelTagCharacters(mergeReelTags(tags, tagInput)) > MAX_REEL_TAG_CHARACTERS ? 'text-[var(--shadow-danger)]' : ''}`}>
-    {countReelTagCharacters(mergeReelTags(tags, tagInput))}/{MAX_REEL_TAG_CHARACTERS}
-  </span>
-</div>
+          <div className="mb-4 flex justify-between gap-2 text-[10px] font-medium text-[#918a9e] dark:text-[var(--shadow-text-secondary)]">
+            <span>{t('fastCreateVideoPage.tagsHelp')}</span>
+            <span className={`shrink-0 tabular-nums ${tagsOverLimit ? 'text-[var(--shadow-danger)]' : ''}`}>
+              {tagCharacterCount}/{MAX_REEL_TAG_CHARACTERS}
+            </span>
+          </div>
 
           <label className="mb-2 block text-[12px] font-extrabold text-[#302943] dark:text-[var(--shadow-text-primary)]">
             {t('fastCreateVideoPage.access')}
@@ -798,7 +800,7 @@ export default function FastCreateVideoPage() {
                   {tags.slice(0, 5).map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-full bg-[#f3edff] px-2 py-1 text-[9px] font-bold text-[#7041de] dark:bg-violet-500/15 dark:text-violet-300"
+                      className="max-w-full break-all rounded-full bg-[#f3edff] px-2 py-1 text-[9px] font-bold text-[#7041de] dark:bg-violet-500/15 dark:text-violet-300"
                     >
                       #{tag}
                     </span>
