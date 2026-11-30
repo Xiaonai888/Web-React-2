@@ -4,7 +4,7 @@ import { PageHeader, PageShell, SurfaceCard } from '../../components/common/Page
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import ReelPlaylistSelector from '../../components/author/ReelPlaylistSelector'
-import ReelTagsField from '../../components/author/ReelTagsField'
+import ReelTagsField, { mergeReelTags, countReelTagCharacters, MAX_REEL_TAG_CHARACTERS } from '../../components/author/ReelTagsField'
 import ReelVideoPreview from '../../components/author/ReelVideoPreview'
 import { getReelYouTubeUrls } from '../../utils/reelYouTube'
 import {
@@ -123,9 +123,6 @@ registerTranslationNamespace('authorReelShape', {
     internalOnly: 'Shadow Studio 내부 정리에만 사용됩니다.', openYouTube: 'YouTube에서 미리보기' },
 })
 
-const MAX_TAGS = 10
-const MAX_TAG_LENGTH = 24
-const MAX_TOTAL_CHARS = 500
 const PLAYLIST_PAGE_SIZE = 30
 
 function detectReelTypeFromUrl(link) {
@@ -212,12 +209,8 @@ export default function AuthorReelAddPage() {
   const save = async status => {
     if (!youtube) { setError(t('authorReelAdd.invalidLink')); return }
     if (!title.trim()) { setError(t('authorReelAdd.requiredTitle')); return }
-    const finalTag = tagDraft.trim()
-    const duplicate = tags.some(tag => tag.toLocaleLowerCase() === finalTag.toLocaleLowerCase())
-    if (finalTag.includes(',') || finalTag.length > MAX_TAG_LENGTH) { setError(t('authorReelAdd.tagsLength')); return }
-    const committedTags = finalTag && !duplicate ? [...tags, finalTag] : tags
-    if (committedTags.length > MAX_TAGS) { setError(t('authorReelAdd.tagsMaximum')); return }
-    if (committedTags.join(', ').length > MAX_TOTAL_CHARS) { setError(t('authorReelAdd.tagsChars')); return }
+    const committedTags = mergeReelTags(tags, tagDraft)
+    if (countReelTagCharacters(committedTags) > MAX_REEL_TAG_CHARACTERS) { setError(t('authorReelAdd.tagsChars')); return }
     setBusy(true)
     setError('')
     let savedId = pendingVideo?.id || null
