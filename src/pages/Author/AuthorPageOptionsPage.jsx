@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import AuthorPageShareSheet from '../../components/AuthorPageShareSheet'
+import { Copy, QrCode } from 'lucide-react'
 
 registerTranslationNamespace('authorPageOptions', {
   "en": {
@@ -128,7 +129,13 @@ function ToolRow({ icon, label, onClick }) {
       className="flex w-full items-center gap-3 rounded-[14px] px-1 py-2.5 text-left active:bg-[var(--shadow-bg-soft)]"
     >
       <span className="flex h-7 w-7 shrink-0 items-center justify-center text-[var(--shadow-text-primary)]">
-        <i className={`${icon} text-[15px] font-normal`} />
+        {icon === 'copy-page' ? (
+  <Copy size={15} strokeWidth={1.8} />
+) : icon === 'page-qr' ? (
+  <QrCode size={15} strokeWidth={1.8} />
+) : (
+  <i className={`${icon} text-[15px] font-normal`} />
+)}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[14px] font-normal text-[var(--shadow-text-primary)]">{label}</span>
@@ -220,8 +227,8 @@ export default function AuthorPageOptionsPage() {
         <SectionTitle>{t('authorPageOptions.share')}</SectionTitle>
         <div className="mt-3 space-y-1">
           <ToolRow icon="fa-regular fa-paper-plane" label={t('authorPageOptions.sharePage')} onClick={sharePage} />
-          <ToolRow icon="fa-regular fa-copy" label={t('authorPageOptions.copyPageLink')} onClick={copyPageLink} />
-          <ToolRow icon="fa-solid fa-qrcode" label={t('authorPageOptions.pageQrCode')} onClick={() => navigate('/author/page-qr')} />
+          <ToolRow icon="copy-page" label={t('authorPageOptions.copyPageLink')} onClick={copyPageLink} />
+          <ToolRow icon="page-qr" label={t('authorPageOptions.pageQrCode')} onClick={() => navigate('/author/page-qr')} />
         </div>
 
         <SectionTitle>{t('authorPageOptions.view')}</SectionTitle>
