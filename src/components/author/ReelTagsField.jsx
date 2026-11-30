@@ -1,12 +1,26 @@
-import { useState } from 'react'
 import { Copy, X } from 'lucide-react'
 
-// Match CURRENT /api/fast/videos limits. UI may be expanded only after backend review.
-const MAX_TAGS = 10
-const MAX_PER_TAG = 24
-const MAX_CHARACTERS = 500
+export const MAX_REEL_TAG_CHARACTERS = 500
 
-/** Controlled field: parent owns both committed tags and the uncommitted draft. */
+export function mergeReelTags(tags, draft = '') {
+  const next = []
+  const seen = new Set()
+  const values = [...(Array.isArray(tags) ? tags : []), ...String(draft || '').split(',')]
+  for (const value of values) {
+    const tag = String(value || '').trim().replace(/^#+/, '').trim()
+    const key = tag.replace(/\s+/g, '-').toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    next.push(tag)
+  }
+  return next
+}
+
+export function countReelTagCharacters(tags) {
+  const values = Array.isArray(tags) ? tags : []
+  return Math.max(values.join(', ').length, values.map(tag => tag.replace(/\s+/g, '-').toLowerCase()).join(', ').length)
+}
+
 export default function ReelTagsField({
   tags = [],
   draft = '',
@@ -16,50 +30,26 @@ export default function ReelTagsField({
   t,
 }) {
   const chips = Array.isArray(tags) ? tags : []
-  const totalChars = chips.join(', ').length + (draft ? draft.length + (chips.length ? 2 : 0) : 0)
+  const totalChars = countReelTagCharacters(mergeReelTags(chips, draft))
+  const overLimit = totalChars > MAX_REEL_TAG_CHARACTERS
   const emitTags = next => { if (typeof onTagsChange === 'function') onTagsChange(next) }
   const emitDraft = next => { if (typeof onDraftChange === 'function') onDraftChange(next) }
-  const [warning, setWarning] = useState('')
-  const messages = {
-    tooLong: t('authorReelAdd.tagsLength'),
-    tooMany: t('authorReelAdd.tagsMaximum'),
-    total: t('authorReelAdd.tagsChars'),
-  }
-
-  const addTokens = raw => {
-    const next = [...chips]
-    let warning = ''
-    for (const token of String(raw || '').split(',')) {
-      const tag = token.trim()
-      if (!tag) continue
-      if (next.some(item => item.toLocaleLowerCase() === tag.toLocaleLowerCase())) continue
-      if (tag.length > MAX_PER_TAG) { warning = messages.tooLong; break }
-      if (next.length >= MAX_TAGS) { warning = messages.tooMany; break }
-      if ([...next, tag].join(', ').length > MAX_CHARACTERS) { warning = messages.total; break }
-      next.push(tag)
-    }
-    if (next.length !== chips.length) emitTags(next)
-    return warning
-  }
-
 
   const onInput = value => {
-    if (!value.includes(',')) {
-      emitDraft(value.slice(0, Math.max(0, MAX_CHARACTERS - chips.join(', ').length - (chips.length ? 2 : 0))))
-      if (warning) setWarning('')
+    if (!value.includes(',') || countReelTagCharacters(mergeReelTags(chips, value)) > MAX_REEL_TAG_CHARACTERS) {
+      emitDraft(value)
       return
     }
     const parts = value.split(',')
-    const problem = addTokens(parts.slice(0, -1).join(','))
-    setWarning(problem)
-    emitDraft(problem ? parts.slice(0, -1).join(',') + ',' + parts.at(-1) : parts.at(-1))
+    emitTags(mergeReelTags(chips, parts.slice(0, -1).join(',')))
+    emitDraft(parts.at(-1))
   }
 
   const commit = () => {
-    if (!draft.trim()) return
-    const problem = addTokens(draft)
-    setWarning(problem)
-    if (!problem) emitDraft('')
+    const next = mergeReelTags(chips, draft)
+    if (countReelTagCharacters(next) > MAX_REEL_TAG_CHARACTERS) return
+    emitTags(next)
+    emitDraft('')
   }
 
   const iconStyle = 'rounded-md p-1.5 text-[var(--shadow-text-secondary)] hover:bg-[var(--shadow-bg-hover)] disabled:opacity-50'
@@ -73,7 +63,7 @@ export default function ReelTagsField({
       <div className="flex min-h-[120px] flex-wrap content-start items-start gap-1.5 rounded-lg border border-[var(--shadow-border)] bg-[var(--shadow-input-bg)] p-2.5 focus-within:border-[var(--shadow-border-strong)]">
         {chips.map((tag, index) => (
           <span key={`${tag}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-md bg-[var(--shadow-bg-soft)] px-2 py-1 text-[11px] leading-4 text-[var(--shadow-text-primary)]">
-            <span className="truncate">{tag}</span>
+            <span className="truncate" title={tag}>{tag}</span>
             <button
               type="button"
               disabled={disabled}
@@ -87,9 +77,10 @@ export default function ReelTagsField({
           id="shadow-reel-tags"
           value={draft}
           disabled={disabled}
-          maxLength={MAX_CHARACTERS}
+          aria-invalid={overLimit}
           onChange={event => onInput(event.target.value)}
           onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return
             if (event.key === 'Enter' || event.key === ',') {
               event.preventDefault()
               commit()
@@ -98,14 +89,14 @@ export default function ReelTagsField({
             }
           }}
           placeholder={!chips.length ? t('authorReelAdd.tagsPlaceholder') : ''}
-          className="min-w-[140px] flex-1 bg-transparent px-1 py-1 text-xs text-[var(--shadow-text-primary)] outline-none placeholder:text-[var(--shadow-placeholder)]"
+          className="min-w-[140px] max-w-full flex-1 bg-transparent px-1 py-1 text-xs text-[var(--shadow-text-primary)] outline-none placeholder:text-[var(--shadow-placeholder)]"
         />
         <button
           type="button"
-          disabled={disabled || !chips.length}
+          disabled={disabled || (!chips.length && !draft)}
           title={t('authorReelAdd.copyTags')}
           aria-label={t('authorReelAdd.copyTags')}
-          onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(chips.join(', ')).catch(() => {}) }}
+          onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(mergeReelTags(chips, draft).join(', ')).catch(() => {}) }}
           className={iconStyle}
         ><Copy size={17} aria-hidden="true" /></button>
         <button
@@ -113,16 +104,15 @@ export default function ReelTagsField({
           disabled={disabled || (!chips.length && !draft)}
           title={t('authorReelAdd.clearTags')}
           aria-label={t('authorReelAdd.clearTags')}
-          onClick={() => { emitTags([]); emitDraft(''); setWarning('') }}
+          onClick={() => { emitTags([]); emitDraft('') }}
           className={iconStyle}
         ><X size={18} aria-hidden="true" /></button>
       </div>
       <div className="flex justify-between gap-3 text-[11px] text-[var(--shadow-text-tertiary)]">
         <span>{t('authorReelAdd.tagsPlaceholder')}</span>
-        <span className="shrink-0 tabular-nums">{totalChars}/{MAX_CHARACTERS}</span>
+        <span className={`shrink-0 tabular-nums ${overLimit ? 'text-[var(--shadow-danger)]' : ''}`}>{totalChars}/{MAX_REEL_TAG_CHARACTERS}</span>
       </div>
-      <p className="text-[11px] leading-5 text-[var(--shadow-text-secondary)]">{t('authorReelAdd.tagLimit')}</p>
-      {warning ? <p role="alert" className="text-xs text-[var(--shadow-danger)]">{warning}</p> : null}
+      <p className={`text-[11px] leading-5 ${overLimit ? 'text-[var(--shadow-danger)]' : 'text-[var(--shadow-text-secondary)]'}`} role={overLimit ? 'alert' : undefined}>{t('authorReelAdd.tagsChars')}</p>
     </section>
   )
 }
