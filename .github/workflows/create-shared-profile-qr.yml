@@ -1,0 +1,50 @@
+name: Create Shared Profile QR
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: create-shared-profile-qr
+  cancel-in-progress: false
+
+jobs:
+  clone:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Clone verified source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source='src/pages/ReaderProfiles/ReaderShareProfilePage.jsx'
+          target='src/pages/Shared/SharedProfileQrPage.jsx'
+          expected='176a8a4becff2258c783f2f61f5a556112f1cf4d'
+          test -f "$source"
+          test ! -e "$target"
+          test "$(git hash-object "$source")" = "$expected"
+          test -z "$(git status --porcelain)"
+          mkdir -p "$(dirname "$target")"
+          cp -- "$source" "$target"
+          cmp -- "$source" "$target"
+          test "$(git hash-object "$target")" = "$expected"
+          git diff --exit-code -- "$source"
+          git add -- "$target"
+          test "$(git diff --cached --name-only)" = "$target"
+          git diff --cached --check
+          printf 'Source and clone are byte-identical. Original unchanged.\n'
+
+      - name: Commit and push new file only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Create verified shared profile QR source'
+          git push origin HEAD:refs/heads/main
