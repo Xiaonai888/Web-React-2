@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Globe, Smartphone, ChevronRight, X } from 'lucide-react'
+import { Globe, Smartphone, Copy, ChevronRight, X } from 'lucide-react'
 import { connectionPolicy } from './authorAutoPostConnectionPolicy.js'
 
 export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = false, onClose, onChoose }) {
@@ -10,7 +10,21 @@ export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = f
   close.current = onClose
   locked.current = busy
   const policy = connectionPolicy(platform)
-  const telegram = platform === 'telegram'
+  const [setupLink, setSetupLink] = useState('')
+  const [notice, setNotice] = useState('')
+  const linkInput = useRef(null)
+  async function copySetupLink() {
+    if (busy || !policy.oauth) return
+    const url = new URL('/author/auto-post', window.location.origin)
+    url.searchParams.set('connect', platform)
+    setSetupLink(url.href)
+    try {
+      await navigator.clipboard.writeText(url.href)
+      setNotice('Copied. Sign in to the same Shadow account on your other device.')
+    } catch {
+      setNotice('Select and copy this link manually.')
+    }
+  }
   useEffect(() => {
     const previous = document.activeElement
     const oldOverflow = document.body.style.overflow
@@ -19,11 +33,11 @@ export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = f
     function keydown(event) {
       if (event.key === 'Escape' && !locked.current) close.current?.()
       if (event.key !== 'Tab') return
-      const nodes = [...(panel.current?.querySelectorAll('button:not([disabled]), a[href]') || [])]
+      const nodes = [...(panel.current?.querySelectorAll('button:not([disabled]), a[href], input:not([disabled])') || [])]
       if (!nodes.length) { event.preventDefault(); return }
       const first = nodes[0], last = nodes[nodes.length - 1]
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first.focus() }
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current || !panel.current?.contains(document.activeElement))) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current || !panel.current?.contains(document.activeElement))) { event.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', keydown)
     return () => {
@@ -39,10 +53,12 @@ export default function AuthorAutoPostConnectionMethodSheet({ platform, busy = f
       <div className="flex items-center gap-3"><i aria-hidden="true" className={`${policy.icon} text-xl`}/><h2 id="author-auto-post-method-title" className="flex-1 font-semibold">Connect {policy.label}</h2><button type="button" aria-label="Close" disabled={busy} onClick={onClose} className="grid h-9 w-9 place-items-center"><X size={20}/></button></div>
       <p className="mb-4 mt-2 text-sm text-[var(--shadow-text-tertiary)]">Choose how you want to connect your account.</p>
       <div className="space-y-2">
-        <button type="button" className={option} disabled={busy} onClick={()=>onChoose('web')}><Globe size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">{telegram?'Continue with Web':'Continue with Web Login'}</strong><span className="block text-xs opacity-70">{telegram?'Set up your bot in Telegram Web':'Continue in the current browser'}</span></span><ChevronRight size={17}/></button>
-        {policy.methods.includes('app')&&<button type="button" className={option} disabled={busy} onClick={()=>onChoose('app')}><Smartphone size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">Open Telegram App</strong><span className="block text-xs opacity-70">Open BotFather, then return to verify your bot</span></span><ChevronRight size={17}/></button>}
+        <button type="button" className={option} disabled={busy} onClick={()=>onChoose('web')}><Globe size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">Continue with Web</strong><span className="block text-xs opacity-70">Connect using your browser</span></span><ChevronRight size={17}/></button>
+        {policy.oauth && <button type="button" className={option} disabled={busy} onClick={copySetupLink}><Copy size={21} className="shrink-0"/><span className="min-w-0 flex-1"><strong className="block text-sm">Copy setup link</strong><span className="block text-xs opacity-70">Connect on another browser or device</span></span><ChevronRight size={17}/></button>}
+        {setupLink && <div className="space-y-2"><input ref={linkInput} aria-label="Connection setup link" readOnly value={setupLink} onFocus={e=>e.target.select()} className="w-full rounded-lg border border-[var(--shadow-border)] bg-transparent p-2 text-xs"/><p role="status" className="text-xs">{notice}</p></div>}
+        <div className="flex items-start gap-3 rounded-xl border border-[var(--shadow-border)] p-3"><Smartphone size={21} className="shrink-0 opacity-60"/><span><strong className="block text-sm">Native app authorization</strong><span className="block text-xs opacity-70">Not available in this web version. Use Web or the setup link.</span></span></div>
       </div>
-      <p className="mt-4 text-xs text-[var(--shadow-text-tertiary)]">{telegram?'Both methods require a Bot Token and Chat ID. Opening Telegram does not connect the account automatically.':'App handoff depends on the provider and device. Web Login is the supported method for this platform.'}</p>
+      <p className="mt-4 text-xs text-[var(--shadow-text-tertiary)]">{platform==='instagram'?'Connect through a linked Facebook Page. ':''}The setup link does not contain a token or authorize an account. Sign in to the same Shadow account and start the connection on your chosen device.</p>
     </section>
   </div>,document.body)
 }
