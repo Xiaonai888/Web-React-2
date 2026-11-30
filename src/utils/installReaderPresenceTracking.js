@@ -225,22 +225,30 @@ if (samePayload && elapsed < HEARTBEAT_INTERVAL_MS) return
     sendHeartbeat({ force: true })
   })
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      markActive()
-      sendHeartbeat({ force: true })
-    } else {
-      sendHeartbeat({
-        forceInactive: true,
-        })
-    }
-  })
+  const clearDeferredHeartbeat = () => {
+  if (deferredTimer !== null) {
+    window.clearTimeout(deferredTimer)
+    deferredTimer = null
+  }
 
-  window.addEventListener('pagehide', () => {
-    sendHeartbeat({
-      forceInactive: true,
-    })
-  })
+  pendingHeartbeat = null
+}
+
+document.addEventListener('visibilitychange', () => {
+  clearDeferredHeartbeat()
+
+  if (document.visibilityState === 'visible') {
+    markActive()
+    void sendHeartbeat()
+  } else {
+    void sendHeartbeat({ forceInactive: true })
+  }
+})
+
+window.addEventListener('pagehide', () => {
+  clearDeferredHeartbeat()
+  void sendHeartbeat({ forceInactive: true })
+})
 
   window.setInterval(() => {
     checkPath()
