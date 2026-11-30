@@ -106,10 +106,11 @@ export function useAuthorAutoPost() {
     pollConsent: id => consentChange(() => api.pollTikTokConsent(id)),
     cancelConsent: id => consentChange(() => api.cancelTikTokConsent(id)),
     save: (settings, revision) => mutate(() => api.save(settings, revision)),
-    connect: (platform, credentials) => mutate(async () => {
-      if (platform === 'telegram') { await api.connectTelegram(credentials); return }
+    connect: platform => mutate(async () => {
+      if (platform === 'telegram') throw new Error('Use the Telegram connection sheet.')
       await beginRedirectConnection(platform, { api, getToken: getAuthToken, storage: window.sessionStorage, location: window.location })
-    }, { reload: platform === 'telegram' }),
+    }, { reload: false }),
+    telegramConnected: () => mutate(async () => {}),
     select: value => mutate(async () => {
       if (!selection || value.selectionId !== selection.selectionId) throw new Error('Account selection expired. Try again.')
       if (selection.platform === 'instagram') await api.selectInstagram({selectionId:value.selectionId,externalId:value.pageIds[0]})
