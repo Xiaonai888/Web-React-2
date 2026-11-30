@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { authorAutoPostApi as api } from './authorAutoPostApi.js'
-import { connectAuthorPlatform } from './authorAutoPostOAuth.js'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { getAuthToken } from '../../config/api'
+import { beginRedirectConnection } from './authorAutoPostRedirectFlow.js'
 
 export function useAuthorAutoPost() {
-  const [tab, setTab] = useState('overview')
+  const location = useLocation()
+  const routeNavigate = useNavigate()
+  const returned = location.state?.autoPostConnection
+  const returnedPlatform = ['facebook','instagram','threads','tiktok','telegram'].includes(returned?.platform) ? returned.platform : null
+  const [connectionPlatform] = useState(returnedPlatform || 'facebook')
+  const [tab, setTab] = useState(returnedPlatform ? 'connections' : 'overview')
   const [overview, setOverview] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [selection, setSelection] = useState(null)
+  const [selection, setSelection] = useState(()=>returnedPlatform && returned?.selection?.platform===returnedPlatform ? returned.selection : null)
   const [storyPage, setStoryPage] = useState(1)
   const [stories, setStories] = useState(null)
   const [historyPage, setHistoryPage] = useState(1)
@@ -25,7 +32,7 @@ export function useAuthorAutoPost() {
   const mounted = useRef(false)
   const lastRefreshAt = useRef(0)
   const load = useCallback(async signal => {
-  lastRefreshAt.current = Date.now()
+    lastRefreshAt.current = Date.now()
     const result = await api.overview(signal)
     if (!result.snapshot?.settings || !result.snapshot?.credits || !result.snapshot?.system || !result.membership?.premium_offer || !result.membership?.credit_offer || !Array.isArray(result.membership.connections) || !Array.isArray(result.membership.allowed_platforms) || result.snapshot.author_id !== result.membership.author_id) throw new Error('Invalid Auto Post overview.')
     if (mounted.current && !signal?.aborted) setOverview(result)
@@ -33,34 +40,32 @@ export function useAuthorAutoPost() {
   }, [])
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => {
+    if (location.state?.autoPostConnection) routeNavigate(location.pathname + location.search + location.hash, { replace: true, state: null })
+  }, [location.state, location.pathname, location.search, location.hash, routeNavigate])
+  useEffect(() => {
     const controller = new AbortController()
     setLoading(true); setError('')
     load(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [load, refreshKey])
-
-useEffect(() => {
-  function smartRefresh() {
-    if (document.visibilityState !== 'visible') return
-    if (locked.current || loading || selection || tab === 'settings') return
-    if (Date.now() - lastRefreshAt.current < 60000) return
-    lastRefreshAt.current = Date.now()
-    setRefreshKey(x => x + 1)
-    if (['history', 'credit'].includes(tab)) {
-      setTabRefreshKey(x => x + 1)
+  useEffect(() => {
+    function smartRefresh() {
+      if (document.visibilityState !== 'visible') return
+      if (locked.current || loading || selection || tab === 'settings') return
+      if (Date.now() - lastRefreshAt.current < 60000) return
+      lastRefreshAt.current = Date.now()
+      setRefreshKey(x => x + 1)
+      if (['history', 'credit'].includes(tab)) setTabRefreshKey(x => x + 1)
     }
-  }
-
-  window.addEventListener('focus', smartRefresh)
-  document.addEventListener('visibilitychange', smartRefresh)
-  window.addEventListener('online', smartRefresh)
-
-  return () => {
-    window.removeEventListener('focus', smartRefresh)
-    document.removeEventListener('visibilitychange', smartRefresh)
-    window.removeEventListener('online', smartRefresh)
-  }
-}, [loading, selection, tab])
+    window.addEventListener('focus', smartRefresh)
+    document.addEventListener('visibilitychange', smartRefresh)
+    window.addEventListener('online', smartRefresh)
+    return () => {
+      window.removeEventListener('focus', smartRefresh)
+      document.removeEventListener('visibilitychange', smartRefresh)
+      window.removeEventListener('online', smartRefresh)
+    }
+  }, [loading, selection, tab])
   useEffect(() => {
     if (!overview || !['settings', 'history', 'credit'].includes(tab)) return
     const controller = new AbortController()
@@ -103,9 +108,8 @@ useEffect(() => {
     save: (settings, revision) => mutate(() => api.save(settings, revision)),
     connect: (platform, credentials) => mutate(async () => {
       if (platform === 'telegram') { await api.connectTelegram(credentials); return }
-      const result = await connectAuthorPlatform(platform)
-      if (mounted.current) setSelection(result)
-    }, { reload: !['facebook','instagram'].includes(platform) }),
+      await beginRedirectConnection(platform, { api, getToken: getAuthToken, storage: window.sessionStorage, location: window.location })
+    }, { reload: platform === 'telegram' }),
     select: value => mutate(async () => {
       if (!selection || value.selectionId !== selection.selectionId) throw new Error('Account selection expired. Try again.')
       if (selection.platform === 'instagram') await api.selectInstagram({selectionId:value.selectionId,externalId:value.pageIds[0]})
@@ -116,5 +120,5 @@ useEffect(() => {
     primary: id => mutate(() => api.primary(id)),
     purchase: value => mutate(() => api.purchase(value), { refreshTab: true }),
   }
-  return { tab, navigate: next => { if (!locked.current) { setTabError(''); setTab(next) } }, overview, error, loading, busy, selection, cancelSelection: () => setSelection(null), storyPage, stories, setStoryPage, history, filter, setFilter: v => { setFilter(v); setHistoryPage(1) }, setHistoryPage, creditHistory, creditKind, setCreditKind: v => { setCreditKind(v); setCreditPage(1) }, setCreditPage, tabLoading, tabError, retryTab: () => setTabRefreshKey(x => x + 1), refresh: () => { if (!locked.current) setRefreshKey(x => x + 1) }, actions }
+  return { tab, connectionPlatform, navigate: next => { if (!locked.current) { setTabError(''); setTab(next) } }, overview, error, loading, busy, selection, cancelSelection: () => setSelection(null), storyPage, stories, setStoryPage, history, filter, setFilter: v => { setFilter(v); setHistoryPage(1) }, setHistoryPage, creditHistory, creditKind, setCreditKind: v => { setCreditKind(v); setCreditPage(1) }, setCreditPage, tabLoading, tabError, retryTab: () => setTabRefreshKey(x => x + 1), refresh: () => { if (!locked.current) setRefreshKey(x => x + 1) }, actions }
 }

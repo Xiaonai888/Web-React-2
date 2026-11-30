@@ -1,24 +1,40 @@
 import { useEffect, useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useAuthorPageFooterVisibility } from '../AuthorPageFooterShell'
-import { AUTHOR_AUTO_POST_OAUTH_MESSAGE } from './authorAutoPostOAuth.js'
+import { getAuthToken } from '../../config/api'
+import { authorAutoPostApi as api } from './authorAutoPostApi.js'
+import { AUTO_POST_RETURN_PATH } from './authorAutoPostConnectionPolicy.js'
+import { finishRedirectConnection } from './authorAutoPostRedirectFlow.js'
 
 export default function AuthorAutoPostFacebookCallback() {
   useAuthorPageFooterVisibility(false)
   const { platform } = useParams()
-  const [sent, setSent] = useState(false)
-  const handled = useRef(false)
+  const navigate = useNavigate()
+  const [error, setError] = useState('')
+  const operation = useRef(null)
+  const validPlatform = ['facebook','instagram','threads','tiktok'].includes(platform)
   useEffect(() => {
-    if (handled.current) return
-    handled.current = true
-    const params = new URLSearchParams(window.location.search)
-    const state = params.get('state')
-    const code = params.get('code')
-    const error = params.has('error') || !code
-    window.history.replaceState(window.history.state, '', window.location.pathname)
-    if (!['facebook','instagram','threads','tiktok'].includes(platform) || !window.opener || !/^[A-Za-z0-9_-]{43}$/.test(state || '')) return
-    window.opener.postMessage({ type: AUTHOR_AUTO_POST_OAUTH_MESSAGE, platform, state, code: error ? null : code, error }, window.location.origin)
-    setSent(true)
-  }, [platform])
-  return <main className="mx-auto max-w-md p-6 text-center"><h1 className="text-lg font-semibold">Social connection</h1><p className="mt-3 text-sm">{sent ? 'Return to Auto Post to finish connecting your account.' : 'Open Auto Post and start the connection again.'}</p><button type="button" onClick={() => window.close()} className="mt-4 rounded-xl border px-4 py-2">Close window</button></main>
+    let active = true
+    if (!operation.current) {
+      const search = window.location.search
+      window.history.replaceState(window.history.state, '', window.location.pathname)
+      operation.current = Promise.resolve().then(() => {
+        if (!validPlatform) throw new Error('Unsupported connection platform.')
+        return finishRedirectConnection(platform, search, { api, getToken: getAuthToken, storage: window.sessionStorage })
+      })
+    }
+    operation.current.then(result => {
+      if (active) navigate(AUTO_POST_RETURN_PATH, { replace: true, state: { autoPostConnection: result } })
+    }).catch(e => {
+      if (active) setError(e.message || 'Connection failed. Start again from Auto Post.')
+    })
+    return () => { active = false }
+  }, [platform, validPlatform, navigate])
+  return <main className="author-profile-theme mx-auto max-w-md p-6 text-center text-[var(--shadow-text-primary)]">
+    <h1 className="text-lg font-semibold">Social connection</h1>
+    {error ? <>
+      <p role="alert" className="mt-3 break-words text-sm text-red-500">{error}</p>
+      <button type="button" onClick={()=>navigate(AUTO_POST_RETURN_PATH,{replace:true,state:{autoPostConnection:{platform:validPlatform?platform:'facebook',selection:null}}})} className="mt-4 rounded-xl border border-[var(--shadow-border)] px-4 py-2 text-sm">Return to Connections</button>
+    </> : <p role="status" className="mt-3 text-sm">Verifying your connection…</p>}
+  </main>
 }
