@@ -23,7 +23,9 @@ export function useAuthorAutoPost() {
   const [tabRefreshKey, setTabRefreshKey] = useState(0)
   const locked = useRef(false)
   const mounted = useRef(false)
+  const lastRefreshAt = useRef(0)
   const load = useCallback(async signal => {
+  lastRefreshAt.current = Date.now()
     const result = await api.overview(signal)
     if (!result.snapshot?.settings || !result.snapshot?.credits || !result.snapshot?.system || !result.membership?.premium_offer || !result.membership?.credit_offer || !Array.isArray(result.membership.connections) || !Array.isArray(result.membership.allowed_platforms) || result.snapshot.author_id !== result.membership.author_id) throw new Error('Invalid Auto Post overview.')
     if (mounted.current && !signal?.aborted) setOverview(result)
@@ -36,6 +38,29 @@ export function useAuthorAutoPost() {
     load(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e.message) }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [load, refreshKey])
+
+useEffect(() => {
+  function smartRefresh() {
+    if (document.visibilityState !== 'visible') return
+    if (locked.current || loading || selection || tab === 'settings') return
+    if (Date.now() - lastRefreshAt.current < 60000) return
+    lastRefreshAt.current = Date.now()
+    setRefreshKey(x => x + 1)
+    if (['history', 'credit'].includes(tab)) {
+      setTabRefreshKey(x => x + 1)
+    }
+  }
+
+  window.addEventListener('focus', smartRefresh)
+  document.addEventListener('visibilitychange', smartRefresh)
+  window.addEventListener('online', smartRefresh)
+
+  return () => {
+    window.removeEventListener('focus', smartRefresh)
+    document.removeEventListener('visibilitychange', smartRefresh)
+    window.removeEventListener('online', smartRefresh)
+  }
+}, [loading, selection, tab])
   useEffect(() => {
     if (!overview || !['settings', 'history', 'credit'].includes(tab)) return
     const controller = new AbortController()
