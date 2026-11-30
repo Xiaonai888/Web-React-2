@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { optimizeImageForUpload } from '../../utils/imageUploadOptimizer'
+import { uploadMediaWithFallback } from '../../utils/uploadMediaWithFallback'
 import AuthorBinancePayoutForm from './AuthorBinancePayoutForm'
 
 registerTranslationNamespace('authorPaymentMethod', {
@@ -742,47 +743,90 @@ function CurrentMethodCard({ method, onView, allowEdit = true }) {
   )
 }
 
-function ImageUpload({ value, onChange, onError, onBusyChange }) {
+
+function ImageUpload({ value, onChange, onError, onBusyChange, disabled }) {
   const { t } = useDisplayTranslation()
+  const uploadRef = useRef(null)
+  const [progress, setProgress] = useState(null)
+
+  useEffect(() => () => uploadRef.current?.abort(), [])
 
   async function handleFile(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
-    if (!file) return
+    if (!file || disabled || uploadRef.current) return
+
+    const controller = new AbortController()
+    uploadRef.current = controller
+    const { signal } = controller
 
     onBusyChange?.(true)
+    setProgress(0)
+    onChange('')
+
     try {
       onError?.('')
-      if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+      const token = getAuthToken()
+      if (!token) throw new Error(t('authorPaymentMethod.saveFailed'))
+
+      const allowedTypes = ['image/png', 'image/jpeg', 'image/webp']
+
+      if (!allowedTypes.includes(file.type)) {
         throw new Error(t('authorPaymentMethod.chooseImage'))
       }
 
       const optimized = await optimizeImageForUpload(file, {
         preset: 'default',
-        force: true,
+        force: false,
+        signal,
       })
+
       const uploadFile = optimized.file
 
-      if (!uploadFile || uploadFile.size > 2 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(uploadFile.type)) {
-        throw new Error('QR image must be PNG, JPG, WEBP or GIF and 2 MB or smaller.')
+      if (!uploadFile || uploadFile.size > 2 * 1024 * 1024 || !allowedTypes.includes(uploadFile.type)) {
+        throw new Error('QR image must be PNG, JPG or WEBP and 2 MB or smaller.')
       }
 
-      const reader = new FileReader()
-      const preview = await new Promise((resolve, reject) => {
-        reader.onload = () => resolve(String(reader.result || ''))
-        reader.onerror = () => reject(new Error(t('authorPaymentMethod.chooseImage')))
-        reader.readAsDataURL(uploadFile)
+      if (signal.aborted) return
+      if (getAuthToken() !== token) throw new Error(t('authorPaymentMethod.saveFailed'))
+
+      const result = await uploadMediaWithFallback({
+        file: uploadFile,
+        category: 'author_payment_qr',
+        token,
+        apiBaseUrl: API_BASE_URL,
+        signal,
+        onProgress: (percent) => {
+          if (!signal.aborted) {
+            setProgress(Math.max(0, Math.min(100, Number(percent) || 0)))
+          }
+        },
       })
-      if (!/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(preview)) {
-        throw new Error(t('authorPaymentMethod.chooseImage'))
+
+      if (signal.aborted) return
+      if (getAuthToken() !== token) throw new Error(t('authorPaymentMethod.saveFailed'))
+
+      const url = String(result?.image_url || result?.imageUrl || '').trim()
+
+      if (!/^https:\/\//i.test(url)) {
+        throw new Error(t('authorPaymentMethod.saveFailed'))
       }
-      onChange(preview)
+
+      onChange(url)
     } catch (error) {
-      onError?.(error?.message || t('authorPaymentMethod.chooseImage'))
+      if (!signal.aborted) {
+        onError?.(error?.message || t('authorPaymentMethod.chooseImage'))
+      }
     } finally {
-      onBusyChange?.(false)
+      if (uploadRef.current === controller) uploadRef.current = null
+
+      if (!signal.aborted) {
+        setProgress(null)
+        onBusyChange?.(false)
+      }
     }
   }
+
 
   return (
     <div>
@@ -797,7 +841,12 @@ function ImageUpload({ value, onChange, onError, onBusyChange }) {
         <Tape className="-left-3 top-3 rotate-[-10deg]" />
         <Tape className="-right-3 bottom-4 rotate-[8deg]" blue />
 
-        {value ? (
+        {progress !== null ? (
+  <div role="status" className="flex flex-col items-center gap-3 text-[13px] font-black text-[#72509f]">
+    <i className="fa-solid fa-spinner fa-spin text-[24px]" />
+    <span>Uploading · {Math.round(progress)}%</span>
+  </div>
+) : value ? (
           <>
             <div className="rounded-[20px] border-4 border-[#eadcff] bg-[var(--shadow-bg-surface)] p-3 shadow-[0_8px_20px_rgba(93,62,131,0.1)]">
               <img
@@ -825,7 +874,8 @@ function ImageUpload({ value, onChange, onError, onBusyChange }) {
           </>
         )}
 
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleFile} className="hidden" />
+        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} disabled={disabled || progress !== null} className="hidden" />
+        disabled={disabled || progress !== null}
       </label>
 
       {value ? (
@@ -1448,11 +1498,12 @@ export default function AuthorPaymentMethodPage() {
                     icon="fa-solid fa-building-columns"
                   />
                   <ImageUpload
-                    value={qrImageUrl}
-                    onChange={setQrImageUrl}
-                    onBusyChange={setQrProcessing}
-                    onError={setError}
-                  />
+  value={qrImageUrl}
+  onChange={setQrImageUrl}
+  onBusyChange={setQrProcessing}
+  onError={setError}
+  disabled={saving || qrProcessing}
+/>
 
                   <NoteCard tone="pink">
                     {t('authorPaymentMethod.bankNote1')}
