@@ -1,13 +1,14 @@
 import { Activity, AlertCircle, CheckCircle2, Crown, Clock3 } from 'lucide-react'
+import { AUTHOR_AUTO_POST_PREMIUM_AVAILABLE, isAuthorAutoPostPlatformReleased } from './authorAutoPostReleasePolicy.js'
 
-const platforms = [['facebook','Facebook','fa-brands fa-facebook'],['telegram','Telegram','fa-brands fa-telegram'],['instagram','Instagram','fa-brands fa-instagram'],['tiktok','TikTok','fa-brands fa-tiktok'],['threads','Threads','fa-solid fa-at']]
+const platforms = [['telegram','Telegram','fa-brands fa-telegram'],['facebook','Facebook','fa-brands fa-facebook'],['instagram','Instagram','fa-brands fa-instagram'],['tiktok','TikTok','fa-brands fa-tiktok'],['threads','Threads','fa-solid fa-at']]
 const card = 'rounded-2xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-card,var(--shadow-bg-soft))] p-4'
 const button = 'rounded-xl px-3 py-2 text-sm font-medium text-[var(--author-theme-primary,#7c3aed)]'
 const date = value => value ? new Date(value).toLocaleString(undefined,{timeZone:'Asia/Phnom_Penh',dateStyle:'medium',timeStyle:'short'}) : '—'
 export default function AuthorAutoPostOverview({snapshot,membership,summary,onNavigate}) {
   if (!snapshot || !membership) return <p role="status">Loading overview…</p>
   const {settings,system,credits} = snapshot
-  const connections = membership.connections || []
+  const connections = (membership.connections || []).filter(c=>isAuthorAutoPostPlatformReleased(c.platform))
   const active = connections.filter(c=>c.entitled && c.platform_enabled && !c.paused && c.status==='connected' && (!c.expires_at || Date.parse(c.expires_at)>Date.parse(membership.server_time)))
   const attention = connections.filter(c=>c.entitled && (c.status==='reauth_required' || (c.expires_at && Date.parse(c.expires_at)<=Date.parse(membership.server_time))))
   const status = settings.suspended ? 'Suspended by Admin' : !system.enabled ? 'System paused' : !settings.enabled ? 'Auto Post is off' : !active.length ? 'No available connection' : credits.weekly_remaining+credits.purchased_available===0 ? 'No available credit' : 'Auto Post is running'
@@ -28,7 +29,7 @@ export default function AuthorAutoPostOverview({snapshot,membership,summary,onNa
     </section>
     <section className={card}>
       <div className="flex items-center justify-between"><h2 className="font-semibold">Social Connections</h2><button className={button} type="button" onClick={()=>onNavigate('connections')}>Manage</button></div>
-      <div className="mt-3 grid grid-cols-5 gap-1">{platforms.map(([id,label,icon])=>{const n=active.filter(c=>c.platform===id).length;return <div key={id} className="min-w-0 text-center"><i aria-hidden="true" className={`${icon} text-xl ${n?'':'opacity-40'}`}/><p className="mt-1 text-[10px]">{label}</p><p className="text-xs">{n}{id==='facebook'?`/${membership.facebook_limit}`:''}</p></div>})}</div>
+      <div className="mt-3 grid grid-cols-5 gap-1">{platforms.map(([id,label,icon])=>{const n=active.filter(c=>c.platform===id).length;const released=isAuthorAutoPostPlatformReleased(id);return <div key={id} className="min-w-0 text-center"><i aria-hidden="true" className={`${icon} text-xl ${released&&n?'':'opacity-40'}`}/><p className="mt-1 text-[10px]">{label}</p><p className="text-[10px]">{released?<>{n}{id==='facebook'?`/${membership.facebook_limit}`:''}</>:'Coming soon'}</p></div>})}</div>
       {attention.length>0 && <button className="mt-3 flex items-center gap-2 text-left text-sm text-amber-600" type="button" onClick={()=>onNavigate('connections')}><AlertCircle size={18}/>{attention.length} connection(s) need attention</button>}
     </section>
     <section className={`${card} space-y-3`}>
@@ -41,18 +42,12 @@ export default function AuthorAutoPostOverview({snapshot,membership,summary,onNa
       </p>
       <div className="mt-2 flex items-center gap-3">
         {platforms.map(([id,label,icon])=>(
-          <i
-            key={id}
-            aria-label={label}
-            className={`${icon} text-[17px] text-[var(--shadow-text-primary)]`}
-          />
+          <i key={id} aria-label={label} className={`${icon} text-[17px] text-[var(--shadow-text-primary)]`}/>
         ))}
       </div>
     </div>
   </div>
-
   <div className="border-t border-[var(--shadow-border)]"/>
-
   <div className="space-y-3">
     {[
       `Up to ${membership.premium_offer.facebook_limit} Facebook Pages`,
@@ -66,24 +61,15 @@ export default function AuthorAutoPostOverview({snapshot,membership,summary,onNa
       </div>
     ))}
   </div>
-
   {membership.plan==='premium' && (
-    <p className="text-xs text-green-600">
-      {membership.remaining_days} days remaining
-    </p>
+    <p className="text-xs text-green-600">{membership.remaining_days} days remaining</p>
   )}
-
   <div className="space-y-1 text-left">
-    <button
-      type="button"
-      className="block text-left text-sm font-medium text-[var(--author-theme-primary,#7c3aed)]"
-      onClick={()=>onNavigate('credit')}
-    >
+    <button type="button" disabled={!AUTHOR_AUTO_POST_PREMIUM_AVAILABLE} className="block text-left text-sm font-medium text-[var(--author-theme-primary,#7c3aed)] disabled:cursor-not-allowed disabled:opacity-50" onClick={()=>{if(AUTHOR_AUTO_POST_PREMIUM_AVAILABLE)onNavigate('credit')}}>
       {membership.plan==='premium'?'Extend Premium':'Get Premium'}
     </button>
-    <p className="text-xs text-[var(--shadow-text-tertiary)]">
-      No automatic renewal
-    </p>
+    {!AUTHOR_AUTO_POST_PREMIUM_AVAILABLE&&<p className="text-xs opacity-70">Coming soon</p>}
+    <p className="text-xs text-[var(--shadow-text-tertiary)]">No automatic renewal</p>
   </div>
 </section>
     {summary && <section className={card}><h2 className="flex items-center gap-2 font-semibold"><CheckCircle2 size={18}/> Publishing Summary</h2><div className="mt-3 grid grid-cols-3 text-center text-sm">{[['Published',summary.published],['Queued',summary.queued],['Failed',summary.failed]].map(([label,n])=><div key={label}><strong className="block text-xl">{n??'—'}</strong>{label}</div>)}</div><button className={button} type="button" onClick={()=>onNavigate('history')}>View history</button></section>}
