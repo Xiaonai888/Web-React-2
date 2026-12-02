@@ -37,6 +37,8 @@ import {
   fetchSavedPostStatus,
   saveSavedPost,
 } from '../../services/savedPostsApi'
+import { optimizeImageForUpload } from '../../utils/imageUploadOptimizer'
+import { uploadMediaWithFallback } from '../../utils/uploadMediaWithFallback'
 
 
 registerTranslationNamespace('readerPostEditTagStatus', {
@@ -762,9 +764,7 @@ async function compressImageFile(file) {
   )
 }
 
-async function uploadReaderPostImage(
-  file
-) {
+async function uploadReaderPostImage(file) {
   const token = getAuthToken()
 
   if (!token) {
@@ -773,43 +773,18 @@ async function uploadReaderPostImage(
     )
   }
 
-  const formData = new FormData()
-  formData.append('image', file)
-  formData.append(
-    'folder',
-    'reader_post_image'
-  )
+  const optimized = await optimizeImageForUpload(file, {
+    preset: 'post',
+  })
 
-  const response = await fetch(
-    `${API_BASE_URL}/api/story-media/upload-image`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization:
-          `Bearer ${token}`,
-      },
-      body: formData,
-    }
-  )
+  const data = await uploadMediaWithFallback({
+    file: optimized.file,
+    category: 'reader_post_image',
+    token,
+    apiBaseUrl: API_BASE_URL,
+  })
 
-  const data = await response
-    .json()
-    .catch(() => ({}))
-
-  if (
-    !response.ok ||
-    data.ok === false
-  ) {
-    throw new Error(
-      data.message ||
-        getDisplayText('readerPostCard.failedUploadPhoto')
-    )
-  }
-
-  const imageUrl =
-    data.image_url ||
-    data.imageUrl ||
-    ''
+  const imageUrl = data.image_url || data.imageUrl || ''
 
   if (!imageUrl) {
     throw new Error(
