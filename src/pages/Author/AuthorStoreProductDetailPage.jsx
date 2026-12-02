@@ -1089,8 +1089,12 @@ const hasDiscount = originalDisplayPrice > displayPrice
       }
       if (row.state !== 'available') {
         if (
-          row.order_id &&
-          row.state === 'checking_payment' &&
+      row.order_id &&
+[
+  'checking_payment',
+  'payment_recheck_required',
+  'access_recovery',
+].includes(row.state) &&
           !['binance', 'binance_personal_pay'].includes(
             String(row.payment_method || '').toLowerCase()
           )
