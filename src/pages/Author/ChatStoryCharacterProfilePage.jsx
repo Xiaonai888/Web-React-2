@@ -7,6 +7,7 @@ import {
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { optimizeImageForUpload } from '../../utils/imageUploadOptimizer'
+import { uploadMediaWithFallback } from '../../utils/uploadMediaWithFallback'
 
 registerTranslationNamespace('chatStoryCharacterProfile', {
   "en": {
@@ -300,6 +301,35 @@ function dataUrlToFile(dataUrl, fileName) {
 }
 
 async function uploadProfileImage(token, imageDataUrl, storyId, characterId) {
+  if (!String(imageDataUrl || '').startsWith('data:image/')) {
+    return imageDataUrl || null
+  }
+
+  const file = dataUrlToFile(
+    imageDataUrl,
+    `chat-profile-${storyId}-${characterId}-${Date.now()}.jpg`
+  )
+
+  const optimized = await optimizeImageForUpload(file, {
+    preset: 'avatar',
+    maxSourceBytes: CHARACTER_IMAGE_MAX_BYTES,
+  })
+
+  if (optimized.file.size > CHARACTER_IMAGE_MAX_BYTES) {
+    throw new Error(
+      getDisplayText('chatStoryCharacterProfile.profileImageTooLarge')
+    )
+  }
+
+  const data = await uploadMediaWithFallback({
+    file: optimized.file,
+    category: 'chat_story_character',
+    token,
+    apiBaseUrl: API_BASE_URL,
+  })
+
+  return data.image_url || data.imageUrl || null
+}
   if (!String(imageDataUrl || '').startsWith('data:image/')) return imageDataUrl || null
 
   const file = dataUrlToFile(
