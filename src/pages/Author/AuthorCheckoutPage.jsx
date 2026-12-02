@@ -1083,7 +1083,12 @@ useEffect(() => {
       if (verifiedOrderId === orderId) return
       const createdAt = Date.parse(saved?.created_at || '')
       const token = getReaderToken()
-      if (!orderId || !token || !Number.isFinite(createdAt) || Date.now() - createdAt > PAYMENT_CHECK_MAX_AGE_MS) return
+      if (!orderId || !token || !Number.isFinite(createdAt)) return
+
+if (
+  !isAbaOrder(saved?.order) &&
+  Date.now() - createdAt > PAYMENT_CHECK_MAX_AGE_MS
+) return
       if (localStorage.getItem(PAYMENT_SUCCESS_SEEN_KEY) === orderId) return
 
       lastCheckedAt = Date.now()
