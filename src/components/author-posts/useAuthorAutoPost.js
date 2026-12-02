@@ -3,6 +3,7 @@ import { authorAutoPostApi as api } from './authorAutoPostApi.js'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getAuthToken } from '../../config/api'
 import { beginRedirectConnection } from './authorAutoPostRedirectFlow.js'
+import { readPendingTelegramConnection } from './authorAutoPostManagedTelegramApi.js'
 
 export function useAuthorAutoPost() {
   const location = useLocation()
@@ -10,9 +11,10 @@ export function useAuthorAutoPost() {
   const returned = location.state?.autoPostConnection
   const returnedPlatform = ['facebook','instagram','threads','tiktok','telegram'].includes(returned?.platform) ? returned.platform : null
   const requestedPlatform = new URLSearchParams(location.search).get('connect')
-  const linkedPlatform = ['facebook','instagram','threads','tiktok'].includes(requestedPlatform) ? requestedPlatform : null
-  const [connectionPlatform] = useState(returnedPlatform || linkedPlatform || 'facebook')
-  const [tab, setTab] = useState(returnedPlatform || linkedPlatform ? 'connections' : 'overview')
+  const linkedPlatform = ['facebook','instagram','threads','tiktok','telegram'].includes(requestedPlatform) ? requestedPlatform : null
+  const pendingTelegram = readPendingTelegramConnection()
+  const [connectionPlatform] = useState(pendingTelegram ? 'telegram' : returnedPlatform || linkedPlatform || 'telegram')
+  const [tab, setTab] = useState(pendingTelegram || returnedPlatform || linkedPlatform ? 'connections' : 'overview')
   const [overview, setOverview] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -54,6 +56,8 @@ export function useAuthorAutoPost() {
     function smartRefresh() {
       if (document.visibilityState !== 'visible') return
       if (locked.current || loading || selection || tab === 'settings') return
+      // The Telegram connection component already refreshes after a confirmed return.
+      if (tab === 'connections' && readPendingTelegramConnection()) return
       if (Date.now() - lastRefreshAt.current < 60000) return
       lastRefreshAt.current = Date.now()
       setRefreshKey(x => x + 1)
@@ -109,7 +113,7 @@ export function useAuthorAutoPost() {
     cancelConsent: id => consentChange(() => api.cancelTikTokConsent(id)),
     save: (settings, revision) => mutate(() => api.save(settings, revision)),
     connect: platform => mutate(async () => {
-      if (platform === 'telegram') throw new Error('Use the Telegram connection sheet.')
+      if (platform === 'telegram') throw new Error('Use the Telegram connection buttons.')
       await beginRedirectConnection(platform, { api, getToken: getAuthToken, storage: window.sessionStorage, location: window.location })
     }, { reload: false }),
     telegramConnected: () => mutate(async () => {}),
