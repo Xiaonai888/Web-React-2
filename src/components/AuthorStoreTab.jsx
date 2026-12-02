@@ -414,11 +414,14 @@ function AuthorStoreProductCard({ item, onOpen, onAddToCart, t, pdfState, pdfBus
                    <button
             type="button"
             onClick={() =>
-              isOwned || isReview || isRecovery
-                ? onOpen?.(item)
-                : onAddToCart?.(item)
-            }
-            disabled={(isOutOfStock && !isOwned) || isLoading || isPending}
+  isOwned || isPending || isReview || isRecovery
+    ? onOpen?.(item)
+    : onAddToCart?.(item)
+}
+disabled={
+  (isOutOfStock && !isOwned && !isPending && !isReview && !isRecovery)
+  || isLoading
+}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--shadow-text-primary)] text-[var(--shadow-bg-page)] active:scale-95 disabled:bg-[var(--shadow-bg-soft)] disabled:text-[var(--shadow-text-tertiary)]"
             aria-label={isOwned ? t('authorStoreTab.readPdf') : isPdfBlocked ? statusLabel : t('authorStoreTab.addToCart')}
           >
