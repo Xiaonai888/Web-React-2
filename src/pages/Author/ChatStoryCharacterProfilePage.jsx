@@ -330,40 +330,6 @@ async function uploadProfileImage(token, imageDataUrl, storyId, characterId) {
 
   return data.image_url || data.imageUrl || null
 }
-  if (!String(imageDataUrl || '').startsWith('data:image/')) return imageDataUrl || null
-
-  const file = dataUrlToFile(
-    imageDataUrl,
-    `chat-profile-${storyId}-${characterId}-${Date.now()}.jpg`
-  )
-  const optimized = await optimizeImageForUpload(file, {
-    preset: 'avatar',
-    maxSourceBytes: CHARACTER_IMAGE_MAX_BYTES,
-  })
-
-  if (optimized.file.size > CHARACTER_IMAGE_MAX_BYTES) {
-    throw new Error(getDisplayText('chatStoryCharacterProfile.profileImageTooLarge'))
-  }
-
-  const formData = new FormData()
-  formData.append('image', optimized.file)
-  formData.append('folder', 'chat_story_character')
-
-  const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: formData,
-  })
-
-  const data = await response.json().catch(() => ({}))
-
-  if (!response.ok || data.ok === false) {
-    throw new Error(data.message || getDisplayText('chatStoryCharacterProfile.failedUploadProfileImage'))
-  }
-
-  return data.image_url || data.imageUrl || null
-}
-
 
 function CharacterGroupSheet({ open, value, onChange, onClose }) {
   const [dragY, setDragY] = useState(0)
