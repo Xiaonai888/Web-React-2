@@ -255,9 +255,12 @@ export default function SmartPdfStoreShelf() {
       }
       if (itemState.state !== 'available') {
   if (
-    itemState.state === 'checking_payment' &&
-    itemState.order_id &&
-    pendingDeadline(itemState) > Date.now() &&
+    [
+  'checking_payment',
+  'payment_recheck_required',
+  'access_recovery',
+].includes(itemState.state) &&
+itemState.order_id &&
     !['binance', 'binance_personal_pay'].includes(
       String(itemState.payment_method || '').toLowerCase()
     )
