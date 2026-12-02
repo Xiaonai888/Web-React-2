@@ -4,6 +4,7 @@ import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/display
 import { getCountryFeature, getPaymentCountryTicket, loadCountrySettings } from '../../utils/countrySettings'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import PaymentProfileModal from '../../components/Wallet/PaymentProfileModal'
+import { AuthorAbaPaymentPopup, useAuthorAbaPayment, prepareAbaOrder, reserveAbaTab, closeAbaTab, isAbaOrder } from '../../components/Shop/AuthorAbaPayment'
 import DiscoverPromotionExpiryNotice, { discoverPromotionExpiryMessage, hasExpiredDiscoverPromotion, isExpiredDiscoverPromotion, useDiscoverPromotionExpiry } from '../../components/discover/DiscoverPromotionExpiryNotice'
 
 registerTranslationNamespace('authorCheckout', {
@@ -438,7 +439,6 @@ const CHECKOUT_FIX_COPY = {
   },
 }
 
-const AUTHOR_STORE_SHARED_PAYWAY_LINK = 'https://link.payway.com.kh/ABAPAYnw446278Y'
 
 function currentPendingAuthorPayment() {
   try {
@@ -902,6 +902,8 @@ export default function AuthorCheckoutPage() {
   const [paidBookOrder, setPaidBookOrder] = useState(null)
   const [paidPdfOrder, setPaidPdfOrder] = useState(null)
   const [paymentModal, setPaymentModal] = useState(currentPendingAuthorPayment)
+  const resumeAuthorPaymentId = String(location.state?.resumeAuthorPayment?.orderId || '')
+  const aba = useAuthorAbaPayment({ apiUrl: API_URL, getToken: getReaderToken, resume: location.state?.resumeAuthorPayment })
   const [checkingPayment, setCheckingPayment] = useState(false)
   const [paymentMessage, setPaymentMessage] = useState('')
   const [paymentClock, setPaymentClock] = useState(Date.now())
@@ -1077,6 +1079,7 @@ useEffect(() => {
       }
 
       const orderId = String(saved?.order?.order_id || '').trim()
+      if (resumeAuthorPaymentId && orderId !== resumeAuthorPaymentId) return
       if (verifiedOrderId === orderId) return
       const createdAt = Date.parse(saved?.created_at || '')
       const token = getReaderToken()
@@ -1115,6 +1118,8 @@ useEffect(() => {
         const pdfOnly = orderItems.length > 0 && orderItems.every((item) => String(item.product_type || item.type || '').toLowerCase() === 'pdf')
         const confirmedPdfPurchase = pdfOnly
         if (!hasBook && !confirmedPdfPurchase) return
+        if (getReaderToken() !== token) return
+        aba.sync({ ...order, items: orderItems }, saved)
 
         if (
           confirmedPdfPurchase &&
@@ -1173,6 +1178,9 @@ useEffect(() => {
           )
 
           const recovery = await recoveryResponse.json().catch(() => ({}))
+          if (active && getReaderToken() === token) {
+            aba.sync({ ...order, items: orderItems }, saved, recoveryResponse.ok ? (recovery.state || 'verification_unavailable') : 'verification_unavailable')
+          }
 
           if (recoveryResponse.status === 429) {
             const retryAfter = Number(recoveryResponse.headers.get('Retry-After'))
@@ -1246,6 +1254,7 @@ useEffect(() => {
         }
 
         verifiedOrderId = orderId
+        if (isAbaOrder({ ...saved.order, ...order, payment_method: order.payment_method || saved.order?.payment_method })) aba.finish(orderId)
         setPaymentModal(null)
         setPaymentMessage('')
         if (confirmedPdfPurchase) {
@@ -1293,7 +1302,7 @@ useEffect(() => {
       window.removeEventListener('shadow-author-payment-check', requestPaymentCheck)
       document.removeEventListener('visibilitychange', checkVisiblePayment)
     }
-  }, [])
+  }, [resumeAuthorPaymentId])
 
   function closeOrderSuccess(path) {
     if (!paidBookOrder) return
@@ -1393,15 +1402,22 @@ useEffect(() => {
     }
 
     if (restriction.order_id) {
+      let savedPrevious = null
+      try {
+        const record = JSON.parse(localStorage.getItem('shadow_author_current_order_payment') || 'null')
+        if (String(record?.order?.order_id || '') === String(restriction.order_id)) savedPrevious = record
+      } catch {}
       const previous = {
+        ...savedPrevious?.order,
         order_id: restriction.order_id,
         payment_method:
-          restriction.payment_method === 'binance'
+          ['binance', 'binance_personal_pay'].includes(String(restriction.payment_method || savedPrevious?.order?.payment_method || '').toLowerCase())
             ? 'binance_personal_pay'
             : 'aba_payway',
-        payment_status: restriction.payment_status || 'pending',
-        pdf_unlock_status: restriction.pdf_unlock_status || 'pending',
-        expires_at: restriction.expires_at || '',
+        payment_status: restriction.payment_status || savedPrevious?.order?.payment_status || 'pending',
+        pdf_unlock_status: restriction.pdf_unlock_status || savedPrevious?.order?.pdf_unlock_status || 'pending',
+        created_at: restriction.created_at || savedPrevious?.order?.created_at || null,
+        expires_at: restriction.expires_at || savedPrevious?.order?.expires_at || '',
         items: [
           {
             product_id: productId,
@@ -1416,7 +1432,7 @@ useEffect(() => {
         'shadow_author_current_order_payment',
         JSON.stringify({
           order: previous,
-          created_at: new Date().toISOString(),
+          created_at: previous.created_at || savedPrevious?.created_at || new Date().toISOString(),
           return_path: getCheckoutReturnPath(selectedItems),
           checkout_items: [{ id: productId, quantity: 1 }],
         })
@@ -1427,7 +1443,7 @@ useEffect(() => {
         setPaymentMessage(pdfCopy.checking)
       } else {
         setPaymentModal(null)
-        setMessage(result.message || pdfCopy.blocked)
+        void aba.restoreOrder(previous.order_id, productId, previous.payment_method)
       }
       window.dispatchEvent(new Event('shadow-author-payment-check'))
 
@@ -1440,6 +1456,11 @@ useEffect(() => {
 
   async function handleContinuePayment() {
   if (paymentSubmissionRef.current) return
+  if (aba.blocked) {
+    aba.show()
+    return
+  }
+  if (resumeAuthorPaymentId) return
   const latestItems = getCartItems()
   if (JSON.stringify(latestItems) !== JSON.stringify(items)) {
     setItems(latestItems)
@@ -1505,8 +1526,10 @@ if (needsDelivery && !deliveryReady) {
     facebook_link: buyerProfile.facebook_link || '',
   }
 
-   let navigationStarted = false
+  let navigationStarted = false
+  let paymentTab = null
   try {
+    if (needsDelivery || paymentMethod !== 'binance') paymentTab = reserveAbaTab()
     paymentSubmissionRef.current = true
         setSaving(true)
     setMessage('')
@@ -1671,7 +1694,7 @@ if (!needsDelivery) {
       )
     }
 
-    if (!orderData.order) {
+    if (!orderData.order?.order_id || getReaderToken() !== token) {
       throw new Error(t('authorCheckout.paymentNotCreated'))
     }
 
@@ -1688,7 +1711,7 @@ if (!needsDelivery) {
       qr_image: orderData.order.checkout_ready === true &&
         orderData.order.qr_path === '/api/purchase/binance/receiver/qr'
         ? `${API_URL}${orderData.order.qr_path}` : '',
-    } : orderData.order
+    } : prepareAbaOrder(orderData.order, verifiedItems)
     if (useBinance && (!orderData.order.checkout_ready || !nextOrder.qr_image)) {
       throw new Error(t('authorCheckout.pdf_binanceUnavailable'))
     }
@@ -1697,27 +1720,26 @@ if (!needsDelivery) {
       'shadow_author_current_order_payment',
       JSON.stringify({
         order: nextOrder,
-        created_at: new Date().toISOString(),
+        created_at: nextOrder.created_at || new Date().toISOString(),
         return_path: getCheckoutReturnPath(items),
         checkout_items: items.map((item) => ({ id: item.id, quantity: item.quantity || 1 })),
       })
     )
 
+    setPaymentMessage('')
     if (useBinance) {
       setPaymentClock(Date.now())
       setPaymentModal(nextOrder)
-      setPaymentMessage('')
     } else {
-      window.location.assign(AUTHOR_STORE_SHARED_PAYWAY_LINK)
-      navigationStarted = true
+      navigationStarted = aba.showCreated(nextOrder, paymentTab)
+      window.dispatchEvent(new Event('shadow-author-payment-check'))
     }
   } catch (error) {
     setMessage(error.message || t('authorCheckout.failedContinuePayment'))
     } finally {
-    if (!navigationStarted) {
-      paymentSubmissionRef.current = false
-      setSaving(false)
-    }
+    if (!navigationStarted) closeAbaTab(paymentTab)
+    paymentSubmissionRef.current = false
+    setSaving(false)
   }
 }
 
@@ -1979,11 +2001,11 @@ if (!needsDelivery) {
         <button
   type="button"
   onClick={handleContinuePayment}
-  disabled={saving || promotionExpired || !items.length || !deliveryReady || (!needsDelivery &&
-    (!methodAvailability.ready || (paymentMethod === 'aba' ? !methodAvailability.aba : !methodAvailability.binance)))}
+  disabled={saving || (!aba.blocked && (Boolean(resumeAuthorPaymentId) || promotionExpired || !items.length || !deliveryReady || (!needsDelivery &&
+    (!methodAvailability.ready || (paymentMethod === 'aba' ? !methodAvailability.aba : !methodAvailability.binance)))))}
   className="h-12 rounded-full bg-[var(--shadow-text-primary)] px-8 text-[13px] font-black text-[var(--shadow-bg-surface)] shadow-xl active:scale-95 disabled:bg-[var(--shadow-text-disabled)]"
 >
-  {saving ? t('authorCheckout.creatingPayment') : t('authorCheckout.continuePayment')}
+  {saving ? t('authorCheckout.creatingPayment') : aba.blocked ? aba.copy.status : t('authorCheckout.continuePayment')}
 </button>
           
         </div>
@@ -2000,6 +2022,7 @@ if (!needsDelivery) {
           setBinanceProfileOpen(false)
           void handleContinuePayment()
         }} /> : null}
+      {!paidBookOrder && !paidPdfOrder ? <AuthorAbaPaymentPopup payment={aba} checking={checkingPayment} checkMessage={paymentMessage} /> : null}
       {paymentModal?.payment_method === 'binance_personal_pay' && !paidBookOrder && !paidPdfOrder ? (
         <div className="fixed inset-0 z-[1000000] flex items-center justify-center bg-black/60 px-4" role="dialog" aria-modal="true" aria-labelledby="author-payment-qr-title">
           <div className="max-h-[92vh] w-full max-w-[410px] overflow-y-auto rounded-[26px] bg-[var(--shadow-bg-surface)] px-5 pb-6 pt-5 text-center shadow-2xl">
