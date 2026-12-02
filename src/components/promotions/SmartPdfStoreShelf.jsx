@@ -254,7 +254,28 @@ export default function SmartPdfStoreShelf() {
         return
       }
       if (itemState.state !== 'available') {
-        if (itemState.state === 'checking_payment') {
+  if (
+    itemState.state === 'checking_payment' &&
+    itemState.order_id &&
+    pendingDeadline(itemState) > Date.now() &&
+    !['binance', 'binance_personal_pay'].includes(
+      String(itemState.payment_method || '').toLowerCase()
+    )
+  ) {
+    navigate('/author/checkout', {
+      state: {
+        from: location.pathname + location.search + location.hash,
+        resumeAuthorPayment: {
+          orderId: itemState.order_id,
+          productId: String(product.product_id),
+          paymentMethod: itemState.payment_method || '',
+        },
+      },
+    })
+    return
+  }
+
+  if (itemState.state === 'checking_payment') {
           const deadline = pendingDeadline(itemState)
           setPendingUntil(deadline > Date.now() ? deadline : 0)
           setError(t(deadline > 0 && deadline <= Date.now()
