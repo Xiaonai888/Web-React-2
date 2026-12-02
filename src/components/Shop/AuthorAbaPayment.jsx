@@ -7,7 +7,12 @@ const KEY = 'shadow_author_current_order_payment'
 const SEEN = 'shadow_author_checkout_success_seen_v1'
 const WINDOW_MS = 15 * 60 * 1000
 const SHARED_LINK = 'https://link.payway.com.kh/ABAPAYnw446278Y'
-const METHOD = new Set(['aba', 'aba_payway', 'payway'])
+const METHOD = new Set([
+  'aba',
+  'aba_payway',
+  'aba_payment_link',
+  'payway',
+])
 const PENDING = new Set(['pending', 'waiting_payment'])
 const BLOCKED = new Set(['pending_review', 'payment_recheck_required', 'verification_unavailable', 'recovery_required', 'purchased', 'available'])
 const COPY = {
@@ -36,7 +41,21 @@ function deadline(o) {
 }
 function canPay(o, now = Date.now()) {
   const end = deadline(o)
-  return isAbaOrder(o) && PENDING.has(statusOf(o)) && Number.isFinite(end) && end > now && !BLOCKED.has(String(o?.recovery_state || o?.state || '').toLowerCase())
+  const orderStatus = String(
+    o?.order_status || o?.status || ''
+  ).toLowerCase()
+
+  return (
+    isAbaOrder(o) &&
+    PENDING.has(statusOf(o)) &&
+    orderStatus === 'waiting_payment' &&
+    !o?.paid_at &&
+    Number.isFinite(end) &&
+    end > now &&
+    !BLOCKED.has(
+      String(o?.recovery_state || o?.state || '').toLowerCase()
+    )
+  )
 }
 function safeLink(o) {
   try {
@@ -50,7 +69,13 @@ export function reserveAbaTab() {
 export function closeAbaTab(tab) { try { tab?.close() } catch {} }
 export function prepareAbaOrder(order, items) {
   const actualItems = Array.isArray(order.items) && order.items.length ? order.items : items.map(i => ({ product_id: i.id || i.product_id, product_title: i.title, product_type: typeOf(i), quantity: i.quantity || 1 }))
-  return { ...order, payment_method: 'aba_payway', payment_status: order.payment_status || 'pending', created_at: order.created_at || new Date().toISOString(), items: actualItems }
+  return {
+  ...order,
+  payment_method: order.payment_method || 'aba_payment_link',
+  payment_status: order.payment_status || 'pending',
+  created_at: order.created_at || new Date().toISOString(),
+  items: actualItems,
+}
 }
 function money(v) {
   if (v == null || v === '' || !Number.isFinite(Number(v))) return '—'
