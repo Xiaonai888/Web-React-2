@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import { getDisplayLanguageId } from '../../utils/displayLanguage'
 
 const KEY = 'shadow_author_current_order_payment'
 const SEEN = 'shadow_author_checkout_success_seen_v1'
 const WINDOW_MS = 15 * 60 * 1000
-const SHARED_LINK = 'https://link.payway.com.kh/ABAPAYnw446278Y'
 const METHOD = new Set([
   'aba',
   'aba_payway',
@@ -14,7 +14,7 @@ const METHOD = new Set([
   'payway',
 ])
 const PENDING = new Set(['pending', 'waiting_payment'])
-const BLOCKED = new Set(['pending_review', 'payment_recheck_required', 'verification_unavailable', 'recovery_required', 'purchased', 'available'])
+const BLOCKED = new Set(['pending_review', 'payment_recheck_required', 'verification_unavailable', 'recovery_required', 'access_recovery', 'purchased', 'available'])
 const COPY = {
   en: { title: 'Payment Confirmation', help: 'Return here after completing your payment. Do not pay twice.', waiting: 'Waiting for Payment', checking: 'Checking Payment', expired: 'Payment window ended. Check your previous payment before paying again.', product: 'Book Title', pdf: 'PDF Book', book: 'Physical Book', time: 'Time Left', amount: 'Amount', delivery: 'Delivery Fee', method: 'Payment Method', resume: 'Continue Payment', check: 'Check Status', close: 'Close', confirm: 'Continue to ABA only if you have not already paid for this order. Continue?', unavailable: 'Unable to verify this order. Please check its status before paying.', blocked: 'ABA could not be opened. Use Continue Payment if you have not paid.', status: 'Payment Status', author: 'Author', order: 'Order ID' },
   km: { title: 'ផ្ទៀងផ្ទាត់ការបង់ប្រាក់', help: 'សូមត្រឡប់មកទីនេះក្រោយបង់ប្រាក់រួច។ កុំបង់ប្រាក់ពីរដង។', waiting: 'កំពុងរង់ចាំការបង់ប្រាក់', checking: 'កំពុងផ្ទៀងផ្ទាត់', expired: 'ផុតពេលបង់ប្រាក់។ សូមផ្ទៀងផ្ទាត់ការបង់ប្រាក់ចាស់សិន។', product: 'ចំណងជើងសៀវភៅ', pdf: 'សៀវភៅ PDF', book: 'សៀវភៅក្រដាស', time: 'ពេលវេលានៅសល់', amount: 'ចំនួនទឹកប្រាក់', delivery: 'ថ្លៃដឹកជញ្ជូន', method: 'វិធីបង់ប្រាក់', resume: 'បន្តបង់ប្រាក់', check: 'ពិនិត្យស្ថានភាព', close: 'បិទ', confirm: 'សូមបន្តតែបើអ្នកមិនទាន់បានបង់ប្រាក់សម្រាប់ Order នេះ។ បន្តទៅ ABA?', unavailable: 'មិនអាចផ្ទៀងផ្ទាត់ Order នេះ។ សូមពិនិត្យស្ថានភាពមុនបង់ប្រាក់។', blocked: 'មិនអាចបើក ABA បាន។ ចុចបន្តបង់ប្រាក់ បើមិនទាន់បានបង់។', status: 'ស្ថានភាពការបង់ប្រាក់', author: 'អ្នកនិពន្ធ', order: 'លេខ Order' },
@@ -27,6 +27,9 @@ const idOf = o => String(o?.order_id || '')
 const typeOf = i => String(i?.product_type || i?.type || '').toLowerCase()
 const isPdf = o => Array.isArray(o?.items) && o.items.length > 0 && o.items.every(i => typeOf(i) === 'pdf')
 const statusOf = o => String(o?.payment_status || '').toLowerCase()
+const orderStatusOf = o => String(o?.order_status || o?.status || '').toLowerCase()
+const terminalUnpaid = o => !o?.paid_at && statusOf(o) !== 'paid' &&
+  ['cancelled', 'canceled', 'rejected'].includes(orderStatusOf(o))
 export const isAbaOrder = o => METHOD.has(String(o?.payment_method || '').toLowerCase())
 function readRecord() {
   try { return JSON.parse(localStorage.getItem(KEY) || 'null') } catch { return null }
@@ -41,14 +44,13 @@ function deadline(o) {
 }
 function canPay(o, now = Date.now()) {
   const end = deadline(o)
-  const orderStatus = String(
-    o?.order_status || o?.status || ''
-  ).toLowerCase()
+  const orderStatus = orderStatusOf(o)
 
   return (
     isAbaOrder(o) &&
     PENDING.has(statusOf(o)) &&
     orderStatus === 'waiting_payment' &&
+    (!o?.status || String(o.status).toLowerCase() === 'waiting_payment') &&
     !o?.paid_at &&
     Number.isFinite(end) &&
     end > now &&
@@ -59,7 +61,7 @@ function canPay(o, now = Date.now()) {
 }
 function safeLink(o) {
   try {
-    const u = new URL(o?.checkout_url || SHARED_LINK)
+    const u = new URL(String(o?.checkout_url || ''))
     return u.protocol === 'https:' && u.hostname === 'link.payway.com.kh' && !u.username && !u.password ? u.href : ''
   } catch { return '' }
 }
@@ -68,15 +70,19 @@ export function reserveAbaTab() {
 }
 export function closeAbaTab(tab) { try { tab?.close() } catch {} }
 export function prepareAbaOrder(order, items) {
-  const actualItems = Array.isArray(order.items) && order.items.length ? order.items : items.map(i => ({ product_id: i.id || i.product_id, product_title: i.title, product_type: typeOf(i), quantity: i.quantity || 1 }))
+  const cart = Array.isArray(items) ? items : []
+  const actualItems = Array.isArray(order.items) && order.items.length
+    ? order.items
+    : cart.map(i => ({ product_id: i.id || i.product_id, product_title: i.title, product_type: typeOf(i), quantity: i.quantity || 1 }))
   return {
-  ...order,
-  payment_method: order.payment_method || 'aba_payment_link',
-  payment_status: order.payment_status || 'pending',
-  created_at: order.created_at || new Date().toISOString(),
-  items: actualItems,
+    ...order,
+    payment_method: order.payment_method || 'aba_payment_link',
+    created_at: order.created_at || null,
+    author_page_name: order.author_page_name || cart[0]?.author_page_name || '',
+    items: actualItems,
+  }
 }
-}
+
 function money(v) {
   if (v == null || v === '' || !Number.isFinite(Number(v))) return '—'
   return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -90,6 +96,7 @@ function formatTime(ms) {
 // The checkout page retains its existing payment-status and PDF-recovery loop.
 // This hook stores the ABA popup and verifies any explicit resume request.
 export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
+  const navigate = useNavigate()
   const [order, setOrder] = useState(null)
   const [open, setOpen] = useState(false)
   const [blocked, setBlocked] = useState(() => Boolean(resume?.orderId || (isAbaOrder(readRecord()?.order) && unseen(readRecord()?.order))))
@@ -97,6 +104,8 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
   const [busy, setBusy] = useState(false)
   const ref = useRef(null)
   const dismissed = useRef('')
+  const retired = useRef(new Set())
+  const paymentTab = useRef(null)
   const inFlight = useRef(false)
   const restoring = useRef(false)
   const alive = useRef(true)
@@ -105,57 +114,68 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
   const resumeProductId = String(resume?.productId || '')
   const copy = labels()
   function requestCheck() {
-    if (!ref.current && resumeId && idOf(readRecord()?.order) !== resumeId) {
-      void restoreOrder(resumeId, resumeProductId, resume?.paymentMethod || '')
-      return
+    if (!ref.current) {
+      const saved = readRecord()
+      const target = resumeId || idOf(saved?.order)
+      if (target && !retired.current.has(target)) {
+        void restoreOrder(target, resumeProductId, resume?.paymentMethod || saved?.order?.payment_method || '')
+        return
+      }
     }
     window.dispatchEvent(new Event('shadow-author-payment-check'))
   }
 
   function finish(id) {
-    if (idOf(ref.current) && idOf(ref.current) !== String(id)) return
-    ref.current = null; setOrder(null); setOpen(false); setBlocked(false); setMessage('')
+    const target = String(id || '')
+    if (idOf(ref.current) && idOf(ref.current) !== target) return
+    if (target) retired.current.add(target)
+    ref.current = null
+    paymentTab.current = null
+    setOrder(null)
+    setOpen(false)
+    setBlocked(false)
+    setMessage('')
   }
+
   function sync(server, saved, recoveryState) {
     if (!alive.current || !getToken() || getToken() !== tokenRef.current) return
     const id = idOf(server)
-    if (!id || (resumeId && id !== resumeId) || !unseen(server)) return
-    const prior = idOf(ref.current) === id ? ref.current : idOf(saved?.order) === id ? saved.order : {}
-    const next = { ...prior, ...server, payment_method: server.payment_method || prior.payment_method, items: Array.isArray(server.items) && server.items.length ? server.items : prior.items, ...(recoveryState ? { recovery_state: recoveryState } : {}) }
+    if (!id || retired.current.has(id) || (resumeId && id !== resumeId) || !unseen(server)) return
+    const current = readRecord()
+    // Ignore late polling results for a replaced or removed order.
+    if (idOf(current?.order) !== id) return
+    const prior = idOf(ref.current) === id ? ref.current : idOf(saved?.order) === id ? saved.order : current.order
+    const next = {
+      ...prior,
+      ...server,
+      payment_method: server.payment_method || prior.payment_method,
+      items: Array.isArray(server.items) && server.items.length ? server.items : prior.items,
+      ...(recoveryState ? { recovery_state: recoveryState } : {}),
+    }
     if (!isAbaOrder(next)) return
     if (resumeProductId && !next.items?.some(i => String(i.product_id || i.id) === resumeProductId)) return
-    if ((isPdf(next) && recoveryState === 'available' && statusOf(next) !== 'paid') || (!isPdf(next) && Array.isArray(next.items) && next.items.length && next.items.every(i => typeOf(i) === 'book') && ['expired','cancelled','canceled','rejected','failed'].includes(statusOf(next)))) {
-      if (idOf(readRecord()?.order) === id) localStorage.removeItem(KEY)
-      finish(id); return
+
+    // Expiry alone is not proof of nonpayment with a shared ABA link.
+    // Only a confirmed terminal cancellation or explicit available result releases it.
+    if (terminalUnpaid(next) || (isPdf(next) && recoveryState === 'available' && statusOf(next) !== 'paid' && !next.paid_at)) {
+      localStorage.removeItem(KEY)
+      finish(id)
+      // Checkout's resume route blocks new orders by design; leave it after release.
+      if (resumeId === id) navigate('/store', { replace: true })
+      return
     }
-    ref.current = next; setOrder(next); setBlocked(true)
+
+    ref.current = next
+    setOrder(next)
+    setBlocked(true)
     if (dismissed.current !== id) setOpen(true)
-    const current = readRecord()
-    // Never replace an unrelated payment record on a background status update.
-    if (idOf(current?.order) === id) localStorage.setItem(KEY, JSON.stringify({ ...current, order: next }))
+    localStorage.setItem(KEY, JSON.stringify({ ...current, order: next }))
   }
 
-  const orderStatus = String(
-  next.order_status || next.status || ''
-).toLowerCase()
-
-if (
-  ['cancelled', 'canceled', 'rejected'].includes(orderStatus) &&
-  statusOf(next) !== 'paid' &&
-  !next.paid_at
-) {
-  if (idOf(readRecord()?.order) === id) {
-    localStorage.removeItem(KEY)
-  }
-
-  finish(id)
-  return
-}
-  
   async function restoreOrder(id, productId = '', method = '') {
     const token = getToken()
-    if (!id || !token) { setMessage(copy.unavailable); return }
-    if (restoring.current) return
+    if (!id || !token) { setOpen(true); setMessage(copy.unavailable); return }
+    if (restoring.current || retired.current.has(String(id))) return
     restoring.current = true
     tokenRef.current = token; setBlocked(true); setOpen(true); setMessage('')
     try {
@@ -167,10 +187,11 @@ if (
       const previous = idOf(prior?.order) === String(id) ? prior.order : {}
       const next = { ...previous, ...data.order, payment_method: data.order.payment_method || previous.payment_method || method }
       if (!isAbaOrder(next) || !Array.isArray(next.items) || !next.items.length || (productId && !next.items.some(i => String(i.product_id || i.id) === String(productId)))) throw new Error(copy.unavailable)
-      if (!unseen(next)) { finish(id); return }
+      if (!unseen(next)) { finish(id); if (resumeId === String(id)) navigate('/store', { replace: true }); return }
       // Restore from the authenticated backend, not from unverified route state.
-      localStorage.setItem(KEY, JSON.stringify({ ...(idOf(prior?.order) === String(id) ? prior : {}), order: next, created_at: next.created_at || (idOf(prior?.order) === String(id) ? prior.created_at : null) || new Date().toISOString(), return_path: '/store', checkout_items: next.items.map(i => ({ id: i.product_id || i.id, quantity: i.quantity || 1 })) }))
-      dismissed.current = ''; sync(next, readRecord()); requestCheck()
+      localStorage.setItem(KEY, JSON.stringify({ ...(idOf(prior?.order) === String(id) ? prior : {}), order: next, created_at: next.created_at || (idOf(prior?.order) === String(id) ? prior.created_at : null) || new Date().toISOString(), return_path: (idOf(prior?.order) === String(id) ? prior.return_path : null) || '/store', checkout_items: next.items.map(i => ({ id: i.product_id || i.id, quantity: i.quantity || 1 })) }))
+      dismissed.current = ''; sync(next, readRecord());
+      if (!retired.current.has(String(id))) requestCheck()
     } catch (error) { if (alive.current) setMessage(error.message || copy.unavailable) }
     finally { restoring.current = false }
   }
@@ -178,11 +199,8 @@ if (
     alive.current = true
     const saved = readRecord()
     if (resumeId) void restoreOrder(resumeId, resumeProductId, resume?.paymentMethod || '')
-    else if (isAbaOrder(saved?.order) && unseen(saved.order)) {
-      // Existing checkout polling will restore a saved ABA order after status verification.
-      setOpen(true)
-    } else if (saved?.order && unseen(saved.order) && !saved.order.payment_method && getToken()) {
-      // Older ABA orders may not have a method in localStorage. Let the backend identify it.
+    else if (saved?.order && unseen(saved.order) && (isAbaOrder(saved.order) || !saved.order.payment_method)) {
+      // Restore only from authenticated backend status, including legacy orders.
       void restoreOrder(idOf(saved.order))
     }
     return () => { alive.current = false }
@@ -190,10 +208,11 @@ if (
 
   function showCreated(next, tab) {
     tokenRef.current = getToken(); dismissed.current = ''; ref.current = next
+    retired.current.delete(idOf(next))
     setOrder(next); setOpen(true); setBlocked(true); setMessage('')
     const url = safeLink(next)
     if (!tab || !url || !canPay(next)) { setMessage(copy.blocked); return false }
-    try { tab.location.replace(url); return true } catch { setMessage(copy.blocked); return false }
+    try { tab.location.replace(url); paymentTab.current = tab; return true } catch { setMessage(copy.blocked); return false }
   }
   function show() { dismissed.current = ''; setOpen(true); setMessage(''); requestCheck() }
   function close() { dismissed.current = idOf(ref.current); setOpen(false) }
@@ -203,7 +222,9 @@ if (
     const token = getToken(); const id = idOf(previous)
     if (!token || token !== tokenRef.current) return
     inFlight.current = true; setBusy(true); setMessage('')
-    const tab = reserveAbaTab(); let opened = false
+    const existingTab = paymentTab.current
+    const tab = existingTab && !existingTab.closed ? existingTab : reserveAbaTab()
+    let opened = false
     try {
       const res = await fetch(`${apiUrl}/api/author-store/orders/status/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
@@ -221,12 +242,20 @@ if (
         const result = await check.json().catch(() => ({}))
         if (!check.ok || result.state !== 'checking_payment') throw new Error(copy.unavailable)
       }
-      if (!canPay(next) || !canPay(ref.current) || idOf(ref.current) !== id || getToken() !== token || !alive.current) throw new Error(copy.unavailable)
-      const url = safeLink(next)
+      // Fetch again after country/recovery checks to reduce stale-status races.
+      const finalResponse = await fetch(`${apiUrl}/api/author-store/orders/status/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
+      const finalData = await finalResponse.json().catch(() => ({}))
+      const verified = finalData.order
+      if (!finalResponse.ok || finalData.ok === false || idOf(verified) !== id || !canPay(verified) || !canPay(ref.current) || idOf(ref.current) !== id || idOf(readRecord()?.order) !== id || getToken() !== token || !alive.current) throw new Error(copy.unavailable)
+      const url = safeLink(verified)
       if (!tab || !url) throw new Error(copy.blocked)
-      tab.location.replace(url); opened = true
+      // Reuse an existing ABA tab instead of opening a second payment tab.
+      if (tab === existingTab) tab.focus()
+      else tab.location.replace(url)
+      paymentTab.current = tab
+      opened = true
     } catch (error) { if (alive.current) { setMessage(error.message || copy.unavailable); requestCheck() } }
-    finally { if (!opened) closeAbaTab(tab); inFlight.current = false; if (alive.current) setBusy(false) }
+    finally { if (!opened && tab !== existingTab) closeAbaTab(tab); inFlight.current = false; if (alive.current) setBusy(false) }
   }
   return { order, open, blocked, busy, message, copy, sync, finish, restoreOrder, showCreated, show, close, continuePayment, requestCheck }
 }
