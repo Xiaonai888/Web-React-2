@@ -1088,6 +1088,26 @@ const hasDiscount = originalDisplayPrice > displayPrice
         return
       }
       if (row.state !== 'available') {
+        if (
+          row.order_id &&
+          row.state === 'checking_payment' &&
+          !['binance', 'binance_personal_pay'].includes(
+            String(row.payment_method || '').toLowerCase()
+          )
+        ) {
+          navigate('/author/checkout', {
+            state: {
+              from: fromPath,
+              resumeAuthorPayment: {
+                orderId: row.order_id,
+                productId: String(product.id),
+                paymentMethod: row.payment_method || '',
+              },
+            },
+          })
+          return
+        }
+
         if (row.order_id) {
           try {
             const recovery = await recheckAuthorStorePdfPayment(row.order_id, { signal: controller.signal })
