@@ -5,6 +5,8 @@ import Cropper from 'react-easy-crop'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { API_BASE_URL } from '../../config/api'
+import { optimizeImageForUpload } from '../../utils/imageUploadOptimizer'
+import { uploadMediaWithFallback } from '../../utils/uploadMediaWithFallback'
 import { getReaderDeviceKey, persistReaderDeviceKey } from '../../utils/readerDeviceKey'
 import { activateReaderAccount, isReaderAccountResponseCurrent } from '../../utils/readerAccountSessionManager'
 import { getActiveReaderToken, saveActiveReaderUser } from '../../utils/readerActiveAccount'
@@ -380,33 +382,27 @@ function dataUrlToFile(dataUrl, fileName) {
 async function uploadImageToStorage({
   token,
   imageDataUrl,
-  folder,
   fileName,
   fallbackError,
 }) {
   const file = dataUrlToFile(imageDataUrl, fileName)
-  const formData = new FormData()
-
-  formData.append('image', file)
-  formData.append('folder', folder)
-
-  const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-    body: formData,
+  const optimized = await optimizeImageForUpload(file, {
+    preset: 'avatar',
   })
 
-  const data = await response.json().catch(() => ({}))
+  const data = await uploadMediaWithFallback({
+    file: optimized.file,
+    category: 'reader_avatar',
+    token,
+    apiBaseUrl: API_BASE_URL,
+  })
 
-  if (!response.ok || data.ok === false) {
-    throw new Error(
-      data.message || fallbackError || 'Failed to upload image'
-    )
+  const imageUrl = data.image_url || data.imageUrl
+  if (!imageUrl) {
+    throw new Error(fallbackError || 'Failed to upload image')
   }
 
-  return data.image_url || data.imageUrl
+  return imageUrl
 }
 
 function createImage(url) {
@@ -878,7 +874,6 @@ navigate('/me', { replace: true })
       const imageUrl = await uploadImageToStorage({
         token,
         imageDataUrl: avatarPreview,
-        folder: 'reader-profiles',
         fileName: `reader-profile-${Date.now()}.jpg`,
         fallbackError: t('registerPage.uploadImageFailed'),
       })
