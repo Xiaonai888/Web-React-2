@@ -246,84 +246,132 @@ export async function uploadMediaWithFallback({
   category,
   token,
   apiBaseUrl = DEFAULT_API_URL,
-  legacyUpload = null,
   onProgress = null,
   signal = null,
 }) {
   if (!file || !Number.isSafeInteger(file.size) || file.size <= 0) {
     throw uploadError('Please select a valid image file')
   }
-  if (!token) throw uploadError('Please sign in before uploading', 401)
-  if (signal?.aborted) throw uploadError('Upload was canceled', 0, 'DIRECT_UPLOAD_CANCELED')
-  if (category === 'author_store_delivery_logo' && !DIRECT_ONLY_IMAGE_MIME_TYPES.has(file.type)) {
-    throw uploadError('Company logo supports JPEG or WebP only.', 415, 'DIRECT_UPLOAD_UNSUPPORTED')
+
+  if (!token) {
+    throw uploadError('Please sign in before uploading', 401)
   }
 
-  const uploadLegacy = () => uploadThroughRender({
-    file,
-    category,
-    token,
-    apiBaseUrl: String(apiBaseUrl).replace(/\/+$/, ''),
-    legacyUpload,
-    onProgress,
-    signal,
-  })
-
-  if (!Object.hasOwn(DIRECT_IMAGE_LIMITS, category) || !DIRECT_MIME_TYPES.has(file.type)) {
-    if (DIRECT_ONLY_IMAGE_CATEGORIES.has(category) || import.meta.env?.VITE_MEDIA_LEGACY_FALLBACK_ENABLED !== 'true') {
-      throw uploadError('Direct upload supports JPEG, PNG or WebP only.', 415, 'DIRECT_UPLOAD_UNSUPPORTED')
-    }
-    return uploadLegacy()
+  if (signal?.aborted) {
+    throw uploadError(
+      'Upload was canceled',
+      0,
+      'DIRECT_UPLOAD_CANCELED'
+    )
   }
+
+  if (!Object.hasOwn(DIRECT_IMAGE_LIMITS, category)) {
+    throw uploadError(
+      'This category does not support direct upload',
+      403,
+      'DIRECT_UPLOAD_CATEGORY_DENIED'
+    )
+  }
+
+  if (
+    !DIRECT_MIME_TYPES.has(file.type) ||
+    (
+      category === 'author_store_delivery_logo' &&
+      !DIRECT_ONLY_IMAGE_MIME_TYPES.has(file.type)
+    )
+  ) {
+    throw uploadError(
+      'Direct upload requires a supported image format',
+      415,
+      'DIRECT_UPLOAD_UNSUPPORTED'
+    )
+  }
+
   if (file.size < 16 || file.size > DIRECT_IMAGE_LIMITS[category]) {
-    throw uploadError('Image size is invalid or exceeds its limit', 413, 'DIRECT_UPLOAD_SIZE_INVALID')
+    throw uploadError(
+      'Image size is invalid or exceeds its limit',
+      413,
+      'DIRECT_UPLOAD_SIZE_INVALID'
+    )
   }
-  if (!DIRECT_ONLY_IMAGE_CATEGORIES.has(category) && Date.now() < temporarilyUnavailableUntil && import.meta.env?.VITE_MEDIA_LEGACY_FALLBACK_ENABLED === 'true') return uploadLegacy()
 
   const base = String(apiBaseUrl).replace(/\/+$/, '')
-  let stage = 'init'
 
-  try {
-    reportProgress(onProgress, 0, 'preparing')
-    const init = await postJson(`${base}/api/media-direct/user/init`, token, {
+  reportProgress(onProgress, 0, 'preparing')
+
+  const init = await postJson(
+    `${base}/api/media-direct/user/init`,
+    token,
+    {
       category,
       mime_type: file.type,
       file_size: file.size,
-    }, signal)
-    if (!init.upload_url || !init.upload_token) {
-      throw uploadError('Direct upload response is incomplete', 503, 'DIRECT_UPLOAD_UNAVAILABLE')
-    }
+    },
+    signal
+  )
 
-    let destination
-    try {
-      destination = new URL(init.upload_url)
-    } catch {
-      throw uploadError('Direct upload destination is invalid', 503, 'DIRECT_UPLOAD_UNAVAILABLE')
-    }
-    if (destination.protocol !== 'https:' &&
-      !(destination.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(destination.hostname))) {
-      throw uploadError('Direct upload destination is invalid', 503, 'DIRECT_UPLOAD_UNAVAILABLE')
-    }
-
-    stage = 'transfer'
-    await putFile(init.upload_url, file, onProgress, signal)
-    stage = 'finalize'
-    reportProgress(onProgress, 95, 'finalizing')
-    const result = await postJson(`${base}/api/media-direct/user/finalize`, token, {
-      upload_token: init.upload_token,
-    }, signal)
-    if (!/^https?:\/\//i.test(String(result.image_url || result.imageUrl || ''))) {
-      throw uploadError('Direct upload response did not include an image URL', 422, 'DIRECT_UPLOAD_RESULT_INVALID')
-    }
-    reportProgress(onProgress, 100, 'complete')
-    return result
-  } catch (error) {
-    if (isCanceled(error, signal) || error?.code === 'DIRECT_UPLOAD_CANCELED') throw error
-    if (DIRECT_ONLY_IMAGE_CATEGORIES.has(category) || import.meta.env?.VITE_MEDIA_LEGACY_FALLBACK_ENABLED !== 'true' || !allowLegacyFallback(error, stage)) throw error
-    if (stage === 'init' && (
-  ['DIRECT_UPLOAD_NOT_ENABLED', 'DIRECT_UPLOAD_UNAVAILABLE'].includes(error?.code) ||
-  [404, 405].includes(error?.status)
-)) temporarilyUnavailableUntil = Date.now() + 60000
-    return uploadLegacy()
+  if (!init.upload_url || !init.upload_token) {
+    throw uploadError(
+      'Direct upload response is incomplete',
+      503,
+      'DIRECT_UPLOAD_UNAVAILABLE'
+    )
   }
+
+  let destination
+
+  try {
+    destination = new URL(init.upload_url)
+  } catch {
+    throw uploadError(
+      'Direct upload destination is invalid',
+      503,
+      'DIRECT_UPLOAD_UNAVAILABLE'
+    )
+  }
+
+  if (
+    destination.protocol !== 'https:' ||
+    destination.username ||
+    destination.password ||
+    !destination.hostname.endsWith('.r2.cloudflarestorage.com')
+  ) {
+    throw uploadError(
+      'Invalid Cloudflare R2 destination',
+      503,
+      'DIRECT_UPLOAD_UNAVAILABLE'
+    )
+  }
+
+  await putFile(
+    init.upload_url,
+    file,
+    onProgress,
+    signal
+  )
+
+  reportProgress(onProgress, 95, 'finalizing')
+
+  const result = await postJson(
+    `${base}/api/media-direct/user/finalize`,
+    token,
+    {
+      upload_token: init.upload_token,
+    },
+    signal
+  )
+
+  if (!/^https?:\/\//i.test(
+    String(result.image_url || result.imageUrl || '')
+  )) {
+    throw uploadError(
+      'Direct upload response did not include an image URL',
+      422,
+      'DIRECT_UPLOAD_RESULT_INVALID'
+    )
+  }
+
+  reportProgress(onProgress, 100, 'complete')
+
+  return result
 }
