@@ -22,29 +22,9 @@ const DIRECT_IMAGE_LIMITS = Object.freeze({
   author_page_avatar: 2 * MB,
 })
 
-const LEGACY_STORY_MEDIA_CATEGORIES = new Set([
-  'story_cover',
-  'story_landscape_thumbnail',
-  'story_slide',
-  'episode_cover',
-  'episode_content',
-  'chat_story_character',
-  'chat_story_episode',
-  'author_post_image',
-  'author_store_cover',
-  'author_store_gallery',
-  'author_page_cover',
-  'author_page_slide',
-  'author_page_avatar',
-])
-
-const DIRECT_ONLY_IMAGE_CATEGORIES = new Set(['author_store_delivery_logo', 'author_payment_qr'])
 const DIRECT_ONLY_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/webp'])
 const DIRECT_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const DEFAULT_API_URL = API_BASE_URL
-
-
-let temporarilyUnavailableUntil = 0
 
 function uploadError(message, status = 0, code = '') {
   const error = new Error(message)
@@ -87,37 +67,6 @@ async function withRequestTimeout(operation, signal, timeoutMs, name, code) {
     clearTimeout(timer)
     signal?.removeEventListener('abort', abort)
   }
-}
-
-function allowLegacyFallback(error, stage) {
-  if (stage === 'init') {
-    return error?.code === 'DIRECT_UPLOAD_NOT_ENABLED' ||
-      error?.code === 'DIRECT_UPLOAD_UNAVAILABLE' ||
-      error?.code === 'DIRECT_UPLOAD_NETWORK_ERROR' ||
-      error?.status === 404 ||
-      error?.status === 405 ||
-      error?.status === 408 ||
-      error?.status >= 500
-  }
-
-  if (stage === 'transfer') {
-    return error?.code === 'DIRECT_UPLOAD_NETWORK_ERROR' ||
-      error?.status === 403 ||
-      error?.status === 408 ||
-      error?.status >= 500
-  }
-
-  if (stage === 'finalize') {
-    return error?.code === 'DIRECT_UPLOAD_NOT_ENABLED' ||
-      error?.code === 'DIRECT_UPLOAD_UNAVAILABLE' ||
-      error?.code === 'DIRECT_UPLOAD_NETWORK_ERROR' ||
-      error?.code === 'DIRECT_UPLOAD_NOT_FOUND' ||
-      error?.status === 404 ||
-      error?.status === 408 ||
-      error?.status >= 500
-  }
-
-  return false
 }
 
 async function postJson(url, token, data, signal) {
@@ -206,41 +155,7 @@ function putFile(url, file, onProgress, signal) {
   })
 }
 
-async function uploadThroughRender({ file, category, token, apiBaseUrl, legacyUpload, signal, onProgress }) {
-  if (signal?.aborted) throw uploadError('Upload was canceled', 0, 'DIRECT_UPLOAD_CANCELED')
-  reportProgress(onProgress, 0, 'fallback')
-  if (typeof legacyUpload === 'function') {
-    return legacyUpload({ file, category, token, signal, onProgress })
-  }
-  if (!LEGACY_STORY_MEDIA_CATEGORIES.has(category)) {
-    throw uploadError('This media type requires its existing upload handler')
-  }
-
-  const formData = new FormData()
-  formData.append('image', file)
-  formData.append('folder', category)
-  try {
-    const result = await withRequestTimeout(async (requestSignal) => {
-      const response = await fetch(`${apiBaseUrl}/api/story-media/upload-image`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-        signal: requestSignal,
-      })
-      const payload = await response.json().catch(() => ({}))
-      if (!response.ok || payload.ok === false) {
-        throw uploadError(payload.message || 'Image upload failed', response.status || 503, payload.code || '')
-      }
-      return payload
-    }, signal, 180000, 'Render image upload', 'LEGACY_UPLOAD_TIMEOUT')
-    reportProgress(onProgress, 100, 'complete')
-    return result
-  } catch (error) {
-    if (isCanceled(error, signal) || error?.status) throw error
-    throw uploadError('Cannot reach the existing Render upload service. Check backend availability and retry.', 0, 'LEGACY_UPLOAD_NETWORK_ERROR')
-  }
-}
-
+// Compatibility name retained for existing imports. All transfers are Cloudflare R2 only.
 export async function uploadMediaWithFallback({
   file,
   category,
