@@ -1,4 +1,5 @@
 import { Activity, AlertCircle, CheckCircle2, Crown, Clock3 } from 'lucide-react'
+import { TELEGRAM_CONNECTION_LIMIT } from './authorAutoPostManagedTelegramApi.js'
 import { AUTHOR_AUTO_POST_PREMIUM_AVAILABLE, isAuthorAutoPostPlatformReleased } from './authorAutoPostReleasePolicy.js'
 
 const platforms = [['telegram','Telegram','fa-brands fa-telegram'],['facebook','Facebook','fa-brands fa-facebook'],['instagram','Instagram','fa-brands fa-instagram'],['tiktok','TikTok','fa-brands fa-tiktok'],['threads','Threads','fa-solid fa-at']]
@@ -29,7 +30,7 @@ export default function AuthorAutoPostOverview({snapshot,membership,summary,onNa
     </section>
     <section className={card}>
       <div className="flex items-center justify-between"><h2 className="font-semibold">Social Connections</h2><button className={button} type="button" onClick={()=>onNavigate('connections')}>Manage</button></div>
-      <div className="mt-3 grid grid-cols-5 gap-1">{platforms.map(([id,label,icon])=>{const n=active.filter(c=>c.platform===id).length;const released=isAuthorAutoPostPlatformReleased(id);return <div key={id} className="min-w-0 text-center"><i aria-hidden="true" className={`${icon} text-xl ${released&&n?'':'opacity-40'}`}/><p className="mt-1 text-[10px]">{label}</p><p className="text-[10px]">{released?<>{n}{id==='facebook'?`/${membership.facebook_limit}`:''}</>:'Coming soon'}</p></div>})}</div>
+      <div className="mt-3 grid grid-cols-5 gap-1">{platforms.map(([id,label,icon])=>{const n=active.filter(c=>c.platform===id).length;const released=isAuthorAutoPostPlatformReleased(id);return <div key={id} className="min-w-0 text-center"><i aria-hidden="true" className={`${icon} text-xl ${released&&n?'':'opacity-40'}`}/><p className="mt-1 text-[10px]">{label}</p><p className="text-[10px]">{released?<>{id==='telegram'?`${connections.filter(c=>c.platform==='telegram').length}/${TELEGRAM_CONNECTION_LIMIT}`:<>{n}{id==='facebook'?`/${membership.facebook_limit}`:''}</>}</>:'Coming soon'}</p></div>})}</div>
       {attention.length>0 && <button className="mt-3 flex items-center gap-2 text-left text-sm text-amber-600" type="button" onClick={()=>onNavigate('connections')}><AlertCircle size={18}/>{attention.length} connection(s) need attention</button>}
     </section>
     <section className={`${card} space-y-3`}>
