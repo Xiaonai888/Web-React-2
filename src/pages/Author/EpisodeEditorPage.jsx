@@ -1720,91 +1720,58 @@ async function optimizeNovelEpisodeImage(file) {
 }
 
 async function uploadEpisodeInlineImage({ token, file, signal, onProgress }) {
-  if (!file) throw new Error(getDisplayText('episodeEditor.chooseImageFirst'))
+  if (!file) {
+    throw new Error(getDisplayText('episodeEditor.chooseImageFirst'))
+  }
+
   if (!isNovelImageFile(file)) {
     throw new Error(getDisplayText('episodeEditor.chooseImageFile'))
   }
+
   if (file.size > NOVEL_IMAGE_INPUT_MAX_BYTES) {
     throw new Error(getDisplayText('episodeEditor.imageTooLarge'))
   }
 
-  if (signal?.aborted) throw new DOMException('Upload canceled', 'AbortError')
+  if (signal?.aborted) {
+    throw new DOMException('Upload canceled', 'AbortError')
+  }
 
   const wasHeic = isNovelHeicFile(file)
-  const uploadFile = wasHeic ? await convertNovelHeicForUpload(file) : file
 
-  if (signal?.aborted) throw new DOMException('Upload canceled', 'AbortError')
+  const directFile = wasHeic
+    ? await convertNovelHeicForUpload(file)
+    : await optimizeNovelEpisodeImage(file)
 
-  const legacyUpload = async ({ signal: requestSignal } = {}) => {
-    if (requestSignal?.aborted) throw new DOMException('Upload canceled', 'AbortError')
-    let bytes
-    try {
-      bytes = await uploadFile.arrayBuffer()
-    } catch {
-      throw new Error(getDisplayText('episodeEditor.selectedReadFailed'))
-    }
-    if (!bytes.byteLength) {
-      throw new Error(getDisplayText('episodeEditor.selectedEmpty'))
-    }
-    if (requestSignal?.aborted) throw new DOMException('Upload canceled', 'AbortError')
-
-    let response
-    try {
-      response = await fetch(`${API_BASE_URL}/api/story-media/upload-novel-image`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': uploadFile.type || 'application/octet-stream',
-        },
-        body: bytes,
-        signal: requestSignal,
-      })
-    } catch (error) {
-      if (requestSignal?.aborted || error?.name === 'AbortError') throw error
-      throw new Error(getDisplayText('episodeEditor.networkImageFailed'))
-    }
-
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      const stage = String(data.stage || 'upload')
-      const code = String(data.code || `HTTP_${response.status}`)
-      const message = data.message || getDisplayText('episodeEditor.novelUploadFailed')
-      throw new Error(`${message} [${stage}: ${code}]`)
-    }
-    return data
+  if (signal?.aborted) {
+    throw new DOMException('Upload canceled', 'AbortError')
   }
 
-  let directFile = wasHeic ? uploadFile : null
-  if (!directFile && ['image/jpeg', 'image/png', 'image/webp'].includes(uploadFile.type)) {
-    try {
-      directFile = await optimizeNovelEpisodeImage(uploadFile)
-    } catch (error) {
-      if (signal?.aborted || error?.name === 'AbortError' || import.meta.env?.VITE_MEDIA_LEGACY_FALLBACK_ENABLED !== 'true') throw error
-      directFile = null
-    }
+  if (
+    !directFile ||
+    !['image/jpeg', 'image/png', 'image/webp'].includes(directFile.type)
+  ) {
+    throw new Error(
+      getDisplayText('episodeEditor.novelUploadFailed')
+    )
   }
 
-  if (signal?.aborted) throw new DOMException('Upload canceled', 'AbortError')
-
-  if (!directFile && import.meta.env?.VITE_MEDIA_LEGACY_FALLBACK_ENABLED !== 'true') {
-    throw new Error('Direct Novel upload requires a JPEG, PNG or WebP image that can be compressed.')
-  }
-         const data = directFile
-    ? await uploadMediaWithFallback({
-        signal,
-        onProgress,
-        file: directFile,
-        category: 'episode_content',
-        token,
-        apiBaseUrl: API_BASE_URL,
-        legacyUpload,
-      })
-    : await legacyUpload({ signal })
+  const data = await uploadMediaWithFallback({
+    signal,
+    onProgress,
+    file: directFile,
+    category: 'episode_content',
+    token,
+    apiBaseUrl: API_BASE_URL,
+  })
 
   const imageUrl = data.image_url || data.imageUrl
+
   if (!imageUrl) {
-    throw new Error(getDisplayText('episodeEditor.imageUrlMissingServer'))
+    throw new Error(
+      getDisplayText('episodeEditor.imageUrlMissingServer')
+    )
   }
+
   return imageUrl
 }
 
