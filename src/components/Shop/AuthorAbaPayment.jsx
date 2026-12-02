@@ -134,6 +134,24 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
     // Never replace an unrelated payment record on a background status update.
     if (idOf(current?.order) === id) localStorage.setItem(KEY, JSON.stringify({ ...current, order: next }))
   }
+
+  const orderStatus = String(
+  next.order_status || next.status || ''
+).toLowerCase()
+
+if (
+  ['cancelled', 'canceled', 'rejected'].includes(orderStatus) &&
+  statusOf(next) !== 'paid' &&
+  !next.paid_at
+) {
+  if (idOf(readRecord()?.order) === id) {
+    localStorage.removeItem(KEY)
+  }
+
+  finish(id)
+  return
+}
+  
   async function restoreOrder(id, productId = '', method = '') {
     const token = getToken()
     if (!id || !token) { setMessage(copy.unavailable); return }
