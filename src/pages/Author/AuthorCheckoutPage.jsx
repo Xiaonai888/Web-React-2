@@ -1736,8 +1736,14 @@ if (!needsDelivery) {
       setPaymentClock(Date.now())
       setPaymentModal(nextOrder)
     } else {
-      navigationStarted = aba.showCreated(nextOrder, paymentTab)
-      window.dispatchEvent(new Event('shadow-author-payment-check'))
+      navigationStarted = aba.showCreated(
+  nextOrder,
+  orderData.reused === true ? null : paymentTab
+)
+
+window.dispatchEvent(
+  new Event('shadow-author-payment-check')
+)
     }
   } catch (error) {
     setMessage(error.message || t('authorCheckout.failedContinuePayment'))
