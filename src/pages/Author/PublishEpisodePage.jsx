@@ -857,13 +857,25 @@ const handleAcceptAgreement = async (agreement) => {
     }, 0)
   }}
   onAddEpisode={() => {
-  const path = isChatStory
-    ? `/author/story/${storyId}/chat/editor?new=1&first=0`
-    : `/author/story/${storyId}/episode/create?first=0&fromPublishSuccess=1&type=${
-        isManga ? 'manga' : 'novel'
-      }`
-  navigate('/author/dashboard', { replace: true })
-  setTimeout(() => navigate(path), 0)
+  if (isChatStory) {
+    navigate(
+      `/author/story/${storyId}/chat/editor?new=1&first=0`,
+      { replace: true }
+    )
+    return
+  }
+
+  const params = new URLSearchParams({
+    first: '0',
+    fromPublishSuccess: '1',
+    type: isManga ? 'manga' : 'novel',
+    editorSession: crypto.randomUUID(),
+  })
+
+  navigate(
+    `/author/story/${storyId}/episode/create?${params.toString()}`,
+    { replace: true }
+  )
 }}
 />
 
