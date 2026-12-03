@@ -6,7 +6,7 @@ import { getActiveReaderToken } from '../../utils/readerActiveAccount'
 import ReaderQrScannerSheet from '../../components/reader-profile/ReaderQrScannerSheet'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
-import { optimizeImageForUpload } from '../../utils/imageUploadOptimizer'
+import { uploadShareProfileImage } from '../../utils/uploadShareProfileImage'
 import { Share2, Link2, Download } from 'lucide-react'
 
 registerTranslationNamespace('readerShareProfilePage', {
@@ -554,33 +554,14 @@ export default function SharedProfileQrPage({ identity, authToken, onClose }) {
     try {
       setUploading(true)
       setMessage('')
-
-      const optimized = await optimizeImageForUpload(file, {
-        preset: 'post',
-        maxSourceBytes: CUSTOM_IMAGE_MAX_BYTES,
-      })
-      if (!isCurrentSession()) return
-      const formData = new FormData()
-      formData.append('image', optimized.file)
-
-      const response = await fetch(
-        `${API_BASE_URL}${imagePath}`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          body: formData,
-        }
-      )
-
-      const data = await response.json().catch(() => ({}))
-
-      if (!response.ok || data.ok === false) {
-        throw new Error(
-          data.message || t('readerShareProfilePage.uploadFailed')
-        )
-      }
+      
+const data = await uploadShareProfileImage({
+  file,
+  token,
+  apiBaseUrl: API_BASE_URL,
+  imagePath,
+  isCurrentSession,
+})
 
       const nextImage = {
         imageUrl: data.image_url,
