@@ -4,6 +4,7 @@ import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { getDailyBannerStartIndex } from '../utils/dailyBannerRotation'
 import useStoryLanguageId from '../hooks/useStoryLanguageId'
+import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('eventPerksHubSection', {
   en: {
@@ -259,7 +260,7 @@ export default function EventPerksHubSection() {
       return
     }
 
-    navigate(link || '/event')
+    navigateSlideBanner(link || '/event', navigate)
   }
 
   return (
