@@ -7,6 +7,7 @@ import {
 } from '../../utils/shadowMallWishlist'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import { navigateSlideBanner } from '../../utils/slideBannerNavigation'
 
 registerTranslationNamespace('shadowMallSection', {
   en: {
@@ -830,7 +831,9 @@ export default function ShadowMallSection({ setActiveTab, showSearch = false, sl
     return nextSections
   }, [homeSections, search])
 
-  const handleSlideClick = () => {}
+  const handleSlideClick = (slide) => {
+  navigateSlideBanner(slide?.link_url, navigate)
+}
 
   const openProduct = (product) => {
   navigate(`/shop/mall/product/${product.id}`, {
