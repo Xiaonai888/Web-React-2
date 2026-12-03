@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { getDailyBannerStartIndex } from '../utils/dailyBannerRotation'
-import useStoryLanguageId from '../hooks/useStoryLanguageId'
+import useStoryLanguageId from '../hooks/useStoryLanguageId'3
+import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('shadowSpotlight', {
   en: {
@@ -235,9 +236,9 @@ swiperRef.current = new window.Swiper('.shadowSpotlightSwiper', {
     <div key={item.id} className="swiper-slide">
       <div
         className="relative aspect-[3/1] w-full cursor-pointer overflow-hidden rounded-[12px] border border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] shadow-sm"
-        onClick={() => {
-          if (item.link_url) navigate(item.link_url)
-        }}
+       onClick={() => {
+  navigateSlideBanner(item.link_url, navigate)
+}}
       >
         <img
           src={item.image_url}
