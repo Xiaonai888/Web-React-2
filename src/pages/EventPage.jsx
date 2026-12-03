@@ -16,7 +16,7 @@ import MonthlyVoteTab from './Event/MonthlyVoteTab'
 import { getDisplayLanguageId, useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { getDailyBannerStartIndex } from '../utils/dailyBannerRotation'
-
+import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('eventPage', {
   en: {
@@ -883,8 +883,8 @@ function EventSlideBanner() {
                 key={slide.id}
                 className="swiper-slide relative aspect-[16/9] cursor-pointer"
                 onClick={() => {
-                  if (slide.link_url) navigate(slide.link_url)
-                }}
+  navigateSlideBanner(slide.link_url, navigate)
+}}
               >
                 <img
                   src={slide.image_url}
@@ -1025,8 +1025,8 @@ swiperRef.current = new window.Swiper('.authorCenterSwiper', {
             key={banner.id}
             className="swiper-slide relative aspect-[3/1] cursor-pointer overflow-hidden rounded-[12px] border border-[var(--shadow-border)] bg-black text-white shadow-sm"
                 onClick={() => {
-                  if (banner.link_url) navigate(banner.link_url)
-                }}
+  navigateSlideBanner(banner.link_url, navigate)
+}}
               >
                 <img
                   src={banner.image_url}
