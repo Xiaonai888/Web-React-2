@@ -70,6 +70,7 @@ import MessageActionMenu from '../../components/chat/SharedMessageActionMenu'
 import MessageBubble from '../../components/chat/SharedChatMessageBubble'
 import SharedChatComposer from '../../components/chat/SharedChatComposer'
 import PaymentReceiptButton from '../../components/payment-receipt/PaymentReceiptButton'
+import AuthorPaymentReceiptPanel from '../../components/payment-receipt/AuthorPaymentReceiptPanel'
 
 registerTranslationNamespace('chatRoomPage', {
   en: {
@@ -1698,6 +1699,7 @@ export default function ChatRoomPage() {
   const lastVisibilityRefreshAtRef = useRef(0)
   const [conversation, setConversation] = useState(null)
   const [aiEligibility, setAiEligibility] = useState(null)
+  const [receiptRefreshKey, setReceiptRefreshKey] = useState(0)
   const [blockStatus, setBlockStatus] = useState({
     is_blocked: false,
     viewer_has_blocked: false,
@@ -3412,8 +3414,23 @@ useEffect(() => {
         </div>
       ) : null}
 
-      <PinnedBanner
-        pin={pins[0]}
+      {conversation?.id === conversationId &&
+ conversation?.conversation_type === 'reader_author' &&
+ conversation?.viewer_role === 'reader' &&
+ ['accepted', 'pending'].includes(
+   conversation?.request_status
+ ) && (
+  <AuthorPaymentReceiptPanel
+    key={conversationId}
+    conversationId={conversationId}
+    role="reader"
+    locale={getDisplayLanguageId()}
+    refreshKey={receiptRefreshKey}
+  />
+)}
+
+<PinnedBanner
+  pin={pins[0]}
         busy={busyAction === 'unpin'}
         onJump={scrollToMessage}
         onUnpin={(messageId) =>
@@ -3568,12 +3585,15 @@ useEffect(() => {
     !isGroup &&
     !blockStatus.is_blocked ? (
       <PaymentReceiptButton
-        key={conversationId}
-        conversationId={conversationId}
-        allowed={true}
-        disabled={sending}
-        locale={getDisplayLanguageId()}
-      />
+  key={conversationId}
+  conversationId={conversationId}
+  allowed={true}
+  disabled={sending}
+  locale={getDisplayLanguageId()}
+  onSubmitted={() =>
+    setReceiptRefreshKey(value => value + 1)
+  }
+/>
     ) : null
   }
   textareaRef={textareaRef}
