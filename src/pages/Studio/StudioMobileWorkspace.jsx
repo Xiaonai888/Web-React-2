@@ -3,6 +3,7 @@ import { useDisplayTranslation } from '../../utils/displayLanguage'
 import StudioBrushSettings from './StudioBrushSettings'
 import StudioMobileColorPopup from './StudioMobileColorPopup'
 import { STUDIO_TOOL_GROUPS, STUDIO_TOOLS_BY_ID, STUDIO_WORKING_TOOLS } from './StudioToolCatalog'
+import { resolveSlideBannerLink } from '../../utils/slideBannerNavigation'
 
 const MOBILE_TEXT = {
   en: {
@@ -590,17 +591,18 @@ export default function StudioMobileWorkspace({
   }
 
   function openStudioAd() {
-    const link = String(activeStudioAd?.link_url || '').trim()
-    if (!link) return
+  const destination = resolveSlideBannerLink(
+    activeStudioAd?.link_url
+  )
 
-    if (/^https?:\/\//i.test(link)) {
-      window.open(link, '_blank', 'noopener,noreferrer')
-      return
-    }
+  if (!destination) return
 
-    window.location.assign(link)
-  }
+  const url = destination.type === 'internal'
+    ? new URL(destination.to, window.location.origin).href
+    : destination.to
 
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
   function applyLogicalSize(nextLogicalSize, max = sliderMax) {
     const next = Math.round(clamp(nextLogicalSize, 0.1, max) * 10) / 10
     return onSizeChange?.(actualSizeFromLogical(next, canvasScale))
