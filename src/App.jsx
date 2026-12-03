@@ -173,6 +173,7 @@ const BLGenrePage = lazy(() => import('./pages/Genre/BLGenrePage'))
 const GLGenrePage = lazy(() => import('./pages/Genre/GLGenrePage'))
 const AuthorStoreManagerPage = lazy(() => import('./pages/Author/AuthorStoreManagerPage'))
 const AuthorPreOrderPage = lazy(() => import('./pages/Author/AuthorPreOrderPage'))
+const AuthorCharacterRegistrationPage = lazy(() => import('./pages/Author/AuthorCharacterRegistrationPage'))
 const AuthorPreOrderCreatePage = lazy(() => import('./pages/Author/AuthorPreOrderCreatePage'))
 const AuthorPreOrderRecordPage = lazy(() => import('./pages/Author/AuthorPreOrderRecordPage'))
 const AuthorPreOrderOrdersPage = lazy(() => import('./pages/Author/AuthorPreOrderOrdersPage'))
@@ -1274,6 +1275,11 @@ const shouldShowOpeningAds =
 <Route
   path="/author/page/pre-order"
   element={<LazyPage><AuthorPreOrderPage /></LazyPage>}
+/>
+
+<Route
+  path="/author/page/character-registration"
+  element={<LazyPage><AuthorCharacterRegistrationPage /></LazyPage>}
 />
 
 <Route
