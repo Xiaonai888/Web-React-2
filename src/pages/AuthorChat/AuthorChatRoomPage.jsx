@@ -27,6 +27,7 @@ import {
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import BookOrderChatBridge from '../../components/book-order-chat/BookOrderChatBridge'
+import AuthorPaymentReceiptPanel from '../../components/payment-receipt/AuthorPaymentReceiptPanel'
 import BookOrderChatNoticeBell from '../../components/book-order-chat/BookOrderChatNoticeBell'
 import { useConversationAppearance } from '../../components/chat/ChatAppearanceInfoRow'
 import { CHAT_THEME_STYLE_CSS } from '../../services/chatStoryThemes'
@@ -719,10 +720,24 @@ export default function AuthorChatRoomPage() {
       </header>
 
       {conversation?.request_status === 'accepted' ? (
-        <div ref={bookOrdersRef} className="scroll-mt-[70px]">
-          <BookOrderChatBridge conversationId={conversationId} />
-        </div>
-      ) : null}
+  <div ref={bookOrdersRef} className="scroll-mt-[70px]">
+    <BookOrderChatBridge conversationId={conversationId} />
+  </div>
+) : null}
+
+{conversation?.id === conversationId &&
+ conversation?.viewer_role === 'author' &&
+ conversation?.conversation_type === 'reader_author' &&
+ ['accepted', 'pending'].includes(
+   conversation?.request_status
+ ) && (
+  <AuthorPaymentReceiptPanel
+    key={conversationId}
+    conversationId={conversationId}
+    role="author"
+    locale={getDisplayLanguageId()}
+  />
+)}
 
       {error ? (
         <button
