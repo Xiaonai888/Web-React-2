@@ -5,6 +5,7 @@ const DIRECT_IMAGE_LIMITS = Object.freeze({
   reader_story_image: 5 * MB,
   reader_post_image: 5 * MB,
   reader_avatar: 2 * MB,
+  fast_thumbnail: 300 * 1024,
   story_cover: 5 * MB,
   story_landscape_thumbnail: 5 * MB,
   story_slide: 5 * MB,
