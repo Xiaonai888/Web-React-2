@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { PageLoadingState, PageErrorState } from '../../components/common/PagePrimitives'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import AuthorStoryPayoutHistoryV2 from '../../components/storyPayoutsV2/AuthorStoryPayoutHistoryV2'
 
 registerTranslationNamespace('authorStoryPayoutStatus', {
   en: {
@@ -265,7 +266,7 @@ export default function AuthorStoryPayoutStatusPage() {
                   <div>
                     <div className="flex items-center gap-3">
                       <IconBubble icon="fa-solid fa-gem" tone="blue" size="large" />
-                      <div className="text-[42px] font-black leading-none tracking-[-0.05em] text-[#37156f] tabular-nums">{money(balance.unpaid_usd)}</div>
+                      <div className="text-[42px] font-black leading-none tracking-[-0.05em] text-[#37156f] tabular-nums">{money(balance.total_unpaid_usd ?? balance.unpaid_usd)}</div>
                     </div>
                     <p className="mt-4 max-w-[430px] text-[12px] font-semibold leading-6 text-[#6f5e84]">{t('authorStoryPayoutStatus.note')}</p>
                   </div>
@@ -348,7 +349,12 @@ export default function AuthorStoryPayoutStatusPage() {
                   )}
                 </div>
               </div>
-            </PaperCard>
+                        </PaperCard>
+
+            <AuthorStoryPayoutHistoryV2
+              refreshKey={version}
+            />
+
           </>
         ) : null}
       </main>
