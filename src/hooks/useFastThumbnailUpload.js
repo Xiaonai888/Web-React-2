@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { optimizeImageForUpload } from '../utils/imageUploadOptimizer'
+import { uploadMediaWithFallback } from '../utils/uploadMediaWithFallback'
+import { API_BASE_URL } from '../config/api'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    ? 'http://localhost:5000'
-    : 'https://shadow-backend-kucw.onrender.com')
+const MAX_THUMBNAIL_BYTES = 300 * 1024
 
 function getAuthToken() {
   return (
@@ -13,6 +11,68 @@ function getAuthToken() {
     sessionStorage.getItem('shadow_reader_token') ||
     ''
   )
+}
+
+function assertNotCanceled(signal) {
+  if (signal?.aborted) throw new DOMException('Thumbnail upload canceled.', 'AbortError')
+}
+
+async function prepareThumbnail(file, signal) {
+  assertNotCanceled(signal)
+  const optimized = await optimizeImageForUpload(file, {
+    preset: 'thumbnail',
+    signal,
+  })
+  assertNotCanceled(signal)
+  if (!optimized?.file?.size) throw new Error('Choose a valid thumbnail image.')
+
+  const url = URL.createObjectURL(optimized.file)
+  const image = new Image()
+  try {
+    await new Promise((resolve, reject) => {
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort)
+        image.onload = null
+        image.onerror = null
+      }
+      const onAbort = () => {
+        cleanup()
+        image.src = ''
+        reject(new DOMException('Thumbnail upload canceled.', 'AbortError'))
+      }
+      image.onload = () => { cleanup(); resolve() }
+      image.onerror = () => { cleanup(); reject(new Error('Cannot read thumbnail image.')) }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      if (signal?.aborted) return onAbort()
+      image.src = url
+    })
+    assertNotCanceled(signal)
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Invalid thumbnail dimensions.')
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Image processing is unavailable on this device.')
+    for (const [width, height] of [[1280, 720], [960, 540]]) {
+      canvas.width = width
+      canvas.height = height
+      const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight)
+      const cropWidth = width / scale
+      const cropHeight = height / scale
+      context.drawImage(image, (image.naturalWidth - cropWidth) / 2,
+        (image.naturalHeight - cropHeight) / 2, cropWidth, cropHeight, 0, 0, width, height)
+      for (const quality of [0.82, 0.76, 0.70, 0.64, 0.58]) {
+        assertNotCanceled(signal)
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality))
+        assertNotCanceled(signal)
+        if (!blob || blob.type !== 'image/webp') throw new Error('WebP encoding is unavailable on this device.')
+        if (blob.size >= 16 && blob.size <= MAX_THUMBNAIL_BYTES) {
+          return new File([blob], 'thumbnail.webp', { type: 'image/webp' })
+        }
+      }
+    }
+    throw new Error('Thumbnail exceeds 300 KB after compression. Choose another image.')
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }
 
 export default function useFastThumbnailUpload() {
@@ -45,31 +105,19 @@ export default function useFastThumbnailUpload() {
     }, 120000)
 
     try {
-      const optimized = await optimizeImageForUpload(file, {
-        preset: 'thumbnail',
-        signal: controller.signal,
-      })
-      if (!optimized?.file?.size || optimized.file.size > 5 * 1024 * 1024) {
-        throw new Error('Thumbnail exceeds the 5 MB upload limit after compression.')
-      }
+      const thumbnail = await prepareThumbnail(file, controller.signal)
       if (getAuthToken() !== token) throw new Error('Your account changed. Please try again.')
-
-      const formData = new FormData()
-      formData.append('thumbnail', optimized.file)
-      const response = await fetch(`${API_BASE_URL}/api/fast/upload-thumbnail`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
+      const data = await uploadMediaWithFallback({
+        file: thumbnail,
+        category: 'fast_thumbnail',
+        token,
+        apiBaseUrl: API_BASE_URL,
         signal: controller.signal,
       })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok || data.ok === false) {
-        throw new Error(data.message || 'Failed to upload thumbnail.')
-      }
-      const thumbnailUrl = String(data.thumbnailUrl || data.thumbnail_url || '').trim()
+      const thumbnailUrl = String(data.image_url || data.imageUrl || '').trim()
       try {
         const parsed = new URL(thumbnailUrl)
-        if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error()
+        if (parsed.protocol !== 'https:') throw new Error()
       } catch {
         throw new Error('Thumbnail uploaded but no valid image URL was returned.')
       }
