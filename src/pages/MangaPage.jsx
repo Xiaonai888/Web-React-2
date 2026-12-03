@@ -20,6 +20,7 @@ import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../utils/homeData
 import { getDisplayLanguageId, useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { getReaderNotificationUnreadCount } from '../services/readerNotificationUnreadCount'
+import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('mangaPage', {
   en: {
@@ -690,7 +691,7 @@ export default function MangaPage() {
                     <button
                       key={slide.id}
                       type="button"
-                      onClick={() => slide.link_url && navigate(slide.link_url)}
+                      onClick={() => navigateSlideBanner(slide.link_url, navigate)}
                       className="relative aspect-[16/9] w-full shrink-0 snap-center overflow-hidden text-left"
                     >
                       <img
