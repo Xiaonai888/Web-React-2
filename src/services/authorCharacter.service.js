@@ -1,5 +1,5 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
-import { characterPayload } from '../utils/authorCharacterRules'
+import { CHARACTER_POLICY, characterPayload } from '../utils/authorCharacterRules'
 
 const ROOT = `${API_BASE_URL}/api/author-characters/me`
 async function request(path = '', { method = 'GET', body, signal, token = getAuthToken() } = {}) {
@@ -24,9 +24,9 @@ export async function saveAuthorCharacter(value, { id, signal, token, requestId 
 }
 export async function deleteAuthorCharacter(id, options = {}) { return request(idPath(id), { ...options, method: 'DELETE' }) }
 // The server owns the price, wallet authorization, ledger and idempotency.
-export async function purchaseAuthorCharacterSlots({ quantity, requestId, expectedPriceCents, signal, token }) {
-  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000 || !requestId || !Number.isSafeInteger(expectedPriceCents) || expectedPriceCents < 1) throw new Error('Invalid slot purchase.')
-  const result = await request('/slots/purchase', { method: 'POST', body: { quantity, request_id: requestId, expected_unit_price_cents: expectedPriceCents }, signal, token })
-  if (!result.purchase_id) throw new Error('Server did not confirm the purchase. Retry with the same request ID.')
+export async function purchaseAuthorCharacterSlots({ quantity, requestId, expectedPriceDiamonds, signal, token }) {
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000 || !requestId || expectedPriceDiamonds !== CHARACTER_POLICY.priceDiamonds) throw new Error('Invalid slot purchase.')
+  const result = await request('/slots/purchase', { method: 'POST', body: { quantity, request_id: requestId, expected_unit_price_diamonds: expectedPriceDiamonds }, signal, token })
+  if (result.ok !== true || !result.purchase_id || result.quantity !== quantity || result.unit_price_diamonds !== expectedPriceDiamonds || result.total_diamonds !== quantity * expectedPriceDiamonds) throw Object.assign(new Error('Server did not confirm the purchase. Retry with the same request ID.'), { code: 'CHARACTER_PURCHASE_UNCONFIRMED' })
   return result
 }
