@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { getDailyBannerStartIndex } from '../utils/dailyBannerRotation'
-import useStoryLanguageId from '../hooks/useStoryLanguageId'3
+import useStoryLanguageId from '../hooks/useStoryLanguageId'
 import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('shadowSpotlight', {
