@@ -4,7 +4,7 @@ import { getAuthToken } from '../config/api'
 
 const FLOW_KEY = 'shadow_author_menu_navigation_v1'
 const RESTORE_KEY = 'authorMenuRestore'
-const ROOTS = new Set(['/author/page/pre-order', '/author/page/finance', '/author/page-settings'])
+const ROOTS = new Set(['/author/page/pre-order', '/author/page/finance', '/author/page/character-registration', '/author/page-settings'])
 
 function accountKey() {
   const token = getAuthToken()
