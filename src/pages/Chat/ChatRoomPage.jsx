@@ -69,6 +69,7 @@ import { createChatDeletionSync, applyChatDeletedRows } from '../../services/cha
 import MessageActionMenu from '../../components/chat/SharedMessageActionMenu'
 import MessageBubble from '../../components/chat/SharedChatMessageBubble'
 import SharedChatComposer from '../../components/chat/SharedChatComposer'
+import PaymentReceiptButton from '../../components/payment-receipt/PaymentReceiptButton'
 
 registerTranslationNamespace('chatRoomPage', {
   en: {
@@ -3557,7 +3558,25 @@ useEffect(() => {
             ) : null}
 
             <SharedChatComposer
-              textareaRef={textareaRef}
+  receiptAction={
+    conversation?.id === conversationId &&
+    conversation?.conversation_type === 'reader_author' &&
+    conversation?.viewer_role === 'reader' &&
+    ['accepted', 'pending'].includes(
+      conversation?.request_status
+    ) &&
+    !isGroup &&
+    !blockStatus.is_blocked ? (
+      <PaymentReceiptButton
+        key={conversationId}
+        conversationId={conversationId}
+        allowed={true}
+        disabled={sending}
+        locale={getDisplayLanguageId()}
+      />
+    ) : null
+  }
+  textareaRef={textareaRef}
               text={text}
               onChange={setText}
               onKeyDown={handleKeyDown}
