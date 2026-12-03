@@ -30,6 +30,7 @@ import { getDisplayLanguageId, useDisplayTranslation } from '../utils/displayLan
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import GoogleAdBanner from '../components/ads/GoogleAdBanner'
 import { getReaderNotificationUnreadCount } from '../services/readerNotificationUnreadCount'
+import { navigateSlideBanner } from '../utils/slideBannerNavigation'
 
 registerTranslationNamespace('forYouPage', {
   en: {
@@ -1337,23 +1338,11 @@ useEffect(() => {
                     <div
                       key={slide.id}
                       className="swiper-slide relative aspect-[16/9] cursor-pointer"
-                                            onClick={() => {
-                        if (!slide.link_url) return
-
-                        const url = new URL(
-                          slide.link_url,
-                          window.location.href
-                        )
-
-                        if (
-                          url.origin === window.location.origin &&
-                          url.pathname !== window.location.pathname
-                        ) {
-                          saveHomeReturnPosition()
-                        }
-
-                        navigate(slide.link_url)
-                      }}
+                                           onClick={() => {
+  navigateSlideBanner(slide.link_url, navigate, {
+    beforeInternal: saveHomeReturnPosition,
+  })
+}}
                     >
                       <img
                         src={slide.image_url}
