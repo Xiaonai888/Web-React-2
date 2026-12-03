@@ -13,6 +13,8 @@ const DIRECT_IMAGE_LIMITS = Object.freeze({
   chat_story_character: 2 * MB,
   chat_story_episode: 5 * MB,
   author_post_image: 5 * MB,
+  author_character_profile: 200 * 1024,
+  author_character_gallery: 500 * 1024,
   author_payment_qr: 2 * MB,
   author_store_cover: 5 * MB,
   author_store_gallery: 5 * MB,
@@ -190,6 +192,7 @@ export async function uploadMediaWithFallback({
 
   if (
     !DIRECT_MIME_TYPES.has(file.type) ||
+    (['author_character_profile', 'author_character_gallery'].includes(category) && file.type !== 'image/webp') ||
     (
       category === 'author_store_delivery_logo' &&
       !DIRECT_ONLY_IMAGE_MIME_TYPES.has(file.type)
