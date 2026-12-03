@@ -4038,6 +4038,20 @@ function episodeSyncText(key) {
 }
 
 export default function EpisodeEditorPage() {
+  const { storyId } = useParams()
+  const [searchParams] = useSearchParams()
+
+  const editorSession =
+    searchParams.get('editorSession') || 'initial'
+
+  return (
+    <EpisodeEditorSession
+      key={`${storyId}:${editorSession}`}
+    />
+  )
+}
+
+function EpisodeEditorSession() {
   useDisplayTranslation()
   const navigate = useNavigate()
   const { storyId } = useParams()
@@ -6376,17 +6390,18 @@ const handleEditorCompositionEnd = (event) => {
     }, 0)
   }}
   onAddEpisode={() => {
-    const path =
-      `/author/story/${storyId}/episode/create` +
-      `?first=0&fromPublishSuccess=1&type=${isManga ? 'manga' : 'novel'}`
+  const params = new URLSearchParams({
+    first: '0',
+    fromPublishSuccess: '1',
+    type: isManga ? 'manga' : 'novel',
+    editorSession: crypto.randomUUID(),
+  })
 
-    setSuccessOpen(false)
-    navigate('/author/dashboard', { replace: true })
-
-    window.setTimeout(() => {
-      navigate(path)
-    }, 0)
-  }}
+  navigate(
+    `/author/story/${storyId}/episode/create?${params.toString()}`,
+    { replace: true }
+  )
+}}
 />
 {agreementModal}
       <PublishSettingsSheet
