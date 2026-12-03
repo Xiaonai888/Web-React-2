@@ -6,6 +6,7 @@ import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { loadCountrySettings } from '../../utils/countrySettings'
 import { canAccessAuthorPreOrder, authorPreOrderText } from '../../utils/authorPreOrderRules'
+import '../../utils/authorCharacterRules'
 
 registerTranslationNamespace('authorMenuSheet', {
   en: { authorPage: 'Author Page', closeMenu: 'Close author menu', title: 'Author Menu', switchProfile: 'Switch Profile', finance: 'Finance', settings: 'Settings' },
@@ -63,7 +64,8 @@ export default function AuthorMenuSheet({ open, author, onClose, onSwitchProfile
 }
   const items = [
     ...(preOrderAllowed ? [{ icon: 'fa-book-open', label: authorPreOrderText(language, 'pageTitle'), path: '/author/page/pre-order' }] : []),
-    { icon: 'fa-wallet', label: t('authorMenuSheet.finance'), path: '/author/page/finance' },
+        { icon: 'fa-wallet', label: t('authorMenuSheet.finance'), path: '/author/page/finance' },
+    ...(isOwner && token ? [{ icon: 'fa-id-card', label: t('authorCharacterRegistration.title'), path: '/author/page/character-registration' }] : []),
     { icon: 'fa-gear', label: t('authorMenuSheet.settings'), path: '/author/page-settings' },
   ]
 
