@@ -19,6 +19,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import { submitFeedbackSupportRequest } from '../../utils/submitFeedbackSupportRequest'
 
 registerTranslationNamespace('feedbackSupportPage', {
   en: { technicalTitle: 'Technical Problem', technicalDesc: 'App errors, slow loading, images, or notifications.', accountTitle: 'Account & Profile', accountDesc: 'Login, password, profile, or account access.', readingTitle: 'Reading & Library', readingDesc: 'Stories, episodes, saved posts, or your Library.', walletTitle: 'Wallet & Payments', walletDesc: 'Diamonds, purchases, payment, or transaction issues.', authorTitle: 'Authors & Publishing', authorDesc: 'Author Page, stories, publishing, or earnings.', mallTitle: 'Shadow Mall & Orders', mallDesc: 'Products, orders, sellers, or purchased files.', submitted: 'Submitted', inReview: 'In Review', resolved: 'Resolved', closed: 'Closed', topic: 'Topic', details: 'Details', review: 'Review', checkHelp: 'Check Help Center first', helpText: 'Find common answers and get help faster.', browseHelp: 'Browse Help', closeRequests: 'Close requests', backRequests: 'Back to requests', requestDetails: 'Request Details', myRequests: 'My Support Requests', trackUpdates: 'Track updates from Shadow support.', close: 'Close', submittedAt: 'Submitted {{date}}', subject: 'Subject', description: 'Description', screenshot: 'Screenshot', shadowSupport: 'Shadow Support', waitingReply: 'Your request is waiting for a reply from Shadow Support.', sendAnother: 'Send another request', noRequests: 'No support requests', noRequestsText: 'Your submitted requests will appear here.', sendRequest: 'Send a request', chooseImage: 'Please choose an image file.', screenshotSize: 'Screenshot must be 2 MB or smaller.', subjectRequired: 'Please enter a clear subject.', descriptionRequired: 'Please describe the problem in at least 10 characters.', submitFailed: 'Failed to submit support request.', loadRequestsFailed: 'Failed to load requests.', loadDetailFailed: 'Failed to load request details.', requestSubmitted: 'Request submitted', requestSubmittedText: 'Your support request was received. You can check its status from My Support Requests.', viewMyRequests: 'View My Requests', back: 'Back', contactSupport: 'Contact Support', chooseTopic: 'Choose a topic', routeText: 'We’ll help route your request.', tellMore: 'Tell us more', shortSummary: 'Short summary of the problem', describePlaceholder: 'Describe what happened and what you expected...', optional2MB: 'Optional · Max 2 MB', screenshotPreview: 'Screenshot preview', removeScreenshot: 'Remove screenshot', addScreenshot: 'Add Screenshot', continueReview: 'Continue to Review', reviewRequest: 'Review your request', reviewText: 'Check the details before submitting.', attachedScreenshot: 'Attached screenshot', privacyText: 'Your request and attachment are private and visible only to Shadow support administrators.', edit: 'Edit', submitting: 'Submitting...', submitRequest: 'Submit Request', viewSupportRequests: 'View my support requests' },
@@ -448,7 +449,7 @@ export default function FeedbackSupportPage() {
     setMessage('')
 
     if (!file) return
-    if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size < 32) {
       setMessage(getDisplayText('feedbackSupportPage.chooseImage'))
       return
     }
@@ -500,25 +501,18 @@ export default function FeedbackSupportPage() {
     setMessage('')
 
     try {
-      const formData = new FormData()
-      formData.append('topic', topicId)
-      formData.append('subject', subject.trim())
-      formData.append('description', description.trim())
-      formData.append('source_url', window.location.href)
-      if (screenshot) formData.append('screenshot', screenshot)
-
-      const response = await fetch(`${API_BASE_URL}/api/support/requests`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
+      await submitFeedbackSupportRequest({
+        apiBaseUrl: API_BASE_URL,
+        token,
+        details: {
+          topic: topicId,
+          subject: subject.trim(),
+          description: description.trim(),
+          source_url: window.location.href,
         },
-        body: formData,
+        screenshot,
+        isCurrentSession: () => getReaderToken() === token,
       })
-
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok || data.ok === false) {
-        throw new Error(data.message || getDisplayText('feedbackSupportPage.submitFailed'))
-      }
 
       setSuccess(true)
       window.scrollTo({ top: 0, behavior: 'smooth' })
