@@ -17,6 +17,8 @@ export default function SharedChatComposer({
   onEmoji,
   onSearch,
   onComingSoon,
+  receiptAction = null,
+  variant = 'reader',
   variant = 'reader',
   labels,
   theme,
@@ -49,7 +51,31 @@ export default function SharedChatComposer({
     : 'border-[#dedee4] bg-[#f7f7f9] text-[#111827] focus:border-[#9b7be8] focus:bg-white'
 
   return (
-    <div className="relative" style={themeVars}>
+    <div
+  className={`relative shadow-receipt-composer ${
+    hasText ? 'shadow-receipt-with-text' : ''
+  }`}
+  style={themeVars}
+>
+  {receiptAction && (
+    <style>{`
+      .shadow-receipt-composer:has(
+        > .shadow-receipt-slot > button
+      ) > textarea {
+        padding-right: 112px;
+      }
+
+      .shadow-receipt-composer.shadow-receipt-with-text:has(
+        > .shadow-receipt-slot > button
+      ) > textarea {
+        padding-right: 84px;
+      }
+
+      .shadow-receipt-slot:empty {
+        display: none;
+      }
+    `}</style>
+  )}
       <textarea
         ref={textareaRef}
         value={text}
@@ -71,6 +97,18 @@ export default function SharedChatComposer({
       >
         {hasText ? <Search size={19} /> : <Camera size={20} />}
       </button>
+      {receiptAction && (
+        <div
+          className="shadow-receipt-slot absolute inset-y-0 my-auto flex h-8 items-center justify-center"
+          style={{
+            right: hasText ? 39 : 71,
+            color: 'inherit',
+          }}
+        >
+          {receiptAction}
+        </div>
+      )}
+
       {!hasText && (
         <button
           type="button"
