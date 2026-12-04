@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_BASE_URL, getAuthToken } from '../../config/api'
 import { Receipt, ChevronDown, ChevronUp } from 'lucide-react'
+import ReaderReceiptOrderPicker from './ReaderReceiptOrderPicker'
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const safeUrl = value => {
@@ -83,7 +84,7 @@ function Panel({conversationId,locale,role,refreshKey}) {
       {error&&<p role="alert">{t.error}</p>}
       {!list&&!error&&<p>{t.loading}</p>}
       {list&&<>{!list.items.length&&<p>{t.empty}</p>}{list.items.map(r=><div key={r.submission_id} style={{borderBottom:'1px solid var(--shadow-border,#ddd)',paddingBottom:8}}><small>{date(r.submitted_at)}</small><p>{t.pending}</p><button type="button" onClick={()=>{setSelected(r.submission_id);setError(false)}}>{t.view}</button></div>)}{(page>1||list.hasMore)&&<div><button disabled={page===1} onClick={()=>{setSelected(null);setList(null);setPage(n=>n-1)}}>{t.prev}</button> {page} <button disabled={!list.hasMore} onClick={()=>{setSelected(null);setList(null);setPage(n=>n+1)}}>{t.next}</button></div>}</>}
-      {selected&&<div style={{display:'grid',gap:8}}><button type="button" onClick={()=>setSelected(null)}>{t.close}</button>{!detail&&!error&&<p>{t.loading}</p>}{detail&&<><p>{t.hint}</p><div>{t.name}: {f.senderName??'—'}</div><div>{t.id}: {f.transactionId??'—'}</div><div>{t.amount}: {amount}</div>{image?<><img src={image} alt={t.title} referrerPolicy="no-referrer" style={{maxWidth:'100%',maxHeight:420,objectFit:'contain'}}/><a href={image} target="_blank" rel="noopener noreferrer">{t.open}</a></>:<button type="button" onClick={()=>setRevision(n=>n+1)}>{t.view}</button>}</>}</div>}
+      {selected&&<div style={{display:'grid',gap:8}}><button type="button" onClick={()=>setSelected(null)}>{t.close}</button>{!detail&&!error&&<p>{t.loading}</p>}{detail&&<>{role==='reader'&&<ReaderReceiptOrderPicker key={selected} submissionId={selected} token={token}/>}<p>{t.hint}</p><div>{t.name}: {f.senderName??'—'}</div><div>{t.id}: {f.transactionId??'—'}</div><div>{t.amount}: {amount}</div>{image?<><img src={image} alt={t.title} referrerPolicy="no-referrer" style={{maxWidth:'100%',maxHeight:420,objectFit:'contain'}}/><a href={image} target="_blank" rel="noopener noreferrer">{t.open}</a></>:<button type="button" onClick={()=>setRevision(n=>n+1)}>{t.view}</button>}</>}</div>}
     </div>}
   </section>
 }
