@@ -462,23 +462,31 @@ return order
   }
 }
 
-function getPaymentQrImage(order) {
-  const raw = String(order?.qr_image || '').trim()
-  if (!raw) return ''
+const BINANCE_RECEIVER_QR_PATH = '/api/purchase/binance/receiver/qr'
 
-  if (/^https:\/\//i.test(raw)) {
-    try {
-      const url = new URL(raw)
-      if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return ''
-      return `https://${url.host}${url.pathname}${url.search}${url.hash}`
-    } catch {
-      return ''
-    }
+function buildBinanceReceiverQrUrl() {
+  try {
+    // Use the existing application API configuration, never a URL from an order.
+    const base = new URL(API_URL)
+    const loopback = ['localhost', '127.0.0.1']
+    const localHttp = base.protocol === 'http:' &&
+      loopback.includes(base.hostname) && loopback.includes(window.location.hostname)
+    if ((base.protocol !== 'https:' && !localHttp) ||
+        base.username || base.password || base.search || base.hash) return ''
+
+    return `${base.origin}${base.pathname.replace(/\/+$/, '')}${BINANCE_RECEIVER_QR_PATH}`
+  } catch {
+    return ''
   }
+}
 
-  const base64 = raw.replace(/^data:image\/png;base64,/i, '').replace(/\s/g, '')
-  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return ''
-  return `data:image/png;base64,${base64}`
+const BINANCE_RECEIVER_QR_URL = buildBinanceReceiverQrUrl()
+
+function getPaymentQrImage(order) {
+  // A stored or server-supplied value can only enable the configured endpoint.
+  // Never return the untrusted QR value itself, including legacy inline images.
+  if (!BINANCE_RECEIVER_QR_URL || order?.payment_method !== 'binance_personal_pay') return ''
+  return order.qr_image === BINANCE_RECEIVER_QR_URL ? BINANCE_RECEIVER_QR_URL : ''
 }
 
 function getReaderToken() {
@@ -1714,8 +1722,8 @@ if (!needsDelivery) {
         quantity: 1,
       })),
       qr_image: orderData.order.checkout_ready === true &&
-        orderData.order.qr_path === '/api/purchase/binance/receiver/qr'
-        ? `${API_URL}${orderData.order.qr_path}` : '',
+        orderData.order.qr_path === BINANCE_RECEIVER_QR_PATH
+        ? BINANCE_RECEIVER_QR_URL : '',
     } : prepareAbaOrder(orderData.order, verifiedItems)
     if (useBinance && (!orderData.order.checkout_ready || !nextOrder.qr_image)) {
       throw new Error(t('authorCheckout.pdf_binanceUnavailable'))
