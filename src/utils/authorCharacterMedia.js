@@ -4,7 +4,6 @@ import { uploadMediaWithFallback } from './uploadMediaWithFallback'
 import { CHARACTER_POLICY } from './authorCharacterRules'
 
 const supported = new Set(['image/jpeg', 'image/png', 'image/webp'])
-const noFallback = () => { throw new Error('Cloudflare direct upload is unavailable. No Render upload was attempted.') }
 const abortIfNeeded = signal => { if (signal?.aborted) throw new DOMException('Canceled', 'AbortError') }
 
 export async function prepareCharacterImage(file, kind, signal) {
@@ -39,7 +38,7 @@ export async function uploadCharacterImage(file, kind, { signal, onProgress, tok
   if (!token || token !== getAuthToken()) throw new Error('Author session changed. Please reopen the page.')
   const optimized = await prepareCharacterImage(file, kind, signal)
   if (token !== getAuthToken()) throw new Error('Author session changed.')
-  const result = await uploadMediaWithFallback({ file: optimized, category: kind === 'profile' ? 'author_character_profile' : 'author_character_gallery', token, apiBaseUrl: API_BASE_URL, signal, onProgress, legacyUpload: noFallback })
+  const result = await uploadMediaWithFallback({ file: optimized, category: kind === 'profile' ? 'author_character_profile' : 'author_character_gallery', token, apiBaseUrl: API_BASE_URL, signal, onProgress })
   const url = String(result.image_url || result.imageUrl || '')
   if (!/^https:\/\/[^\s]+$/i.test(url)) throw new Error('Invalid image URL from Cloudflare upload.')
   return url
