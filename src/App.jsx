@@ -174,6 +174,7 @@ const GLGenrePage = lazy(() => import('./pages/Genre/GLGenrePage'))
 const AuthorStoreManagerPage = lazy(() => import('./pages/Author/AuthorStoreManagerPage'))
 const AuthorPreOrderPage = lazy(() => import('./pages/Author/AuthorPreOrderPage'))
 const AuthorCharacterRegistrationPage = lazy(() => import('./pages/Author/AuthorCharacterRegistrationPage'))
+const CharacterDetailPage = lazy(() => import('./pages/Event/CharacterDetailPage'))
 const AuthorPreOrderCreatePage = lazy(() => import('./pages/Author/AuthorPreOrderCreatePage'))
 const AuthorPreOrderRecordPage = lazy(() => import('./pages/Author/AuthorPreOrderRecordPage'))
 const AuthorPreOrderOrdersPage = lazy(() => import('./pages/Author/AuthorPreOrderOrdersPage'))
@@ -655,6 +656,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   location.pathname === '/author/auto-post' ||
   location.pathname.startsWith('/author/auto-post/') ||
   location.pathname.startsWith('/story/') ||
+  location.pathname.startsWith('/event/characters/') ||
 /^\/genre\/[^/]+\/(latest|updates|completed)$/.test(location.pathname) ||
   location.pathname.startsWith('/report/') ||
   location.pathname.startsWith('/reader/post/') ||
@@ -1929,7 +1931,15 @@ const shouldShowOpeningAds =
         <Route path="/author/story/title-guide" element={<StoryTitleGuidePage />} />
         <Route path="/wallet" element={<WalletPage />} />
         <Route path="/wallet/orders" element={<WalletOrderHistoryPage />} />
-        <Route path="/event" element={<EventPage />} />
+                <Route path="/event" element={<EventPage />} />
+        <Route
+          path="/event/characters/:id"
+          element={
+            <LazyPage>
+              <CharacterDetailPage />
+            </LazyPage>
+          }
+        />
         <Route path="/profile" element={<ProfilePage />} />
           <Route
   path="/profile/photo-library"
