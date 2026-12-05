@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useDisplayTranslation } from '../../utils/displayLanguage'
+import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
+import { logoutActiveReader, readerLogoutErrorMessage } from '../../utils/readerLogout'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { getFastReaderToken } from '../../services/fastNotInterestedApi'
 
@@ -1110,9 +1111,13 @@ const filteredGroups = groups.map((group, index) => ({
     showComingSoon(item)
   }
 
-  function handleLogout() {
-    clearReaderSession()
-    navigate('/login', { replace: true })
+  async function handleLogout() {
+    const result = await logoutActiveReader()
+    if (!result.ok) {
+      window.alert(readerLogoutErrorMessage(getDisplayLanguageId()))
+      return
+    }
+    if (result.navigate) navigate('/login', { replace: true })
   }
 
   
