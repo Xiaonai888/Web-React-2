@@ -1,0 +1,12 @@
+import {useCallback,useState} from 'react'
+import {SurfaceCard,PageEmptyState} from '../../components/common/PagePrimitives'
+import {useReferralQuery} from '../useReferralQuery.js'
+import {useSellerFinanceText,SellerAmount,SellerQueryState,secondaryClass} from '../../components/seller/SellerFinanceUi.jsx'
+export default function SellerFinanceHistory({api,scope}){
+ const {tr,language}=useSellerFinanceText(),[page,setPage]=useState(1),[rev,setRev]=useState(0)
+ const load=useCallback(async signal=>{const r=await api.history(page,signal);if(!Array.isArray(r?.items)||r.items.length>10||r.page!==page||r.pageSize!==10||typeof r.mayHaveNext!=='boolean')throw new Error('SELLER_INVALID_DATABASE_RESPONSE');return r},[api,page])
+ const q=useReferralQuery(scope,load,rev),r=q.data
+ const date=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?new Intl.DateTimeFormat(({km:'km-KH',en:'en',zh:'zh',ja:'ja',ko:'ko'})[language]||'en',{dateStyle:'medium',timeZone:'Asia/Phnom_Penh'}).format(d):'—'}
+ return <section className="space-y-3"><h2 className="app-title font-bold">{tr('history')}</h2><SellerQueryState state={q} tr={tr} onRetry={()=>setRev(v=>v+1)}/>{q.status==='success'&&<>{r.items.length===0&&<PageEmptyState title={tr('empty')}/>}{r.items.map(row=><SurfaceCard as="article" key={row.commissionId} className="space-y-2 p-4 text-sm"><div className="flex justify-between gap-2"><strong>{tr(row.saleKind==='pdf'?'pdf':'episode')}</strong><span className="app-muted">{date(row.purchasedAt)}</span></div><p className="app-muted break-all text-xs">{row.storyId}</p>{[['paid','paidAmount',row.currency],['commission','commissionAmount',row.currency],['credited','creditedDiamonds','DIAMOND'],['reversed','reversedDiamonds','DIAMOND']].map(([label,key,currency])=><div key={key} className="flex items-center justify-between gap-2"><span className="app-muted">{tr(label)}</span><SellerAmount value={row[key]} currency={currency} tr={tr}/></div>)}</SurfaceCard>)}</>}
+ <nav className="flex items-center justify-between gap-2" aria-label={tr('history')}><button type="button" className={secondaryClass} disabled={page<=1||q.status==='loading'} onClick={()=>setPage(v=>v-1)}>{tr('previous')}</button><span className="app-muted text-sm">{tr('page')} {page}</span><button type="button" className={secondaryClass} disabled={!r?.mayHaveNext||page>=999999||q.status!=='success'} onClick={()=>setPage(v=>v+1)}>{tr('next')}</button></nav></section>
+}
