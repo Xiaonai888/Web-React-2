@@ -1741,39 +1741,15 @@ async function uploadStoreProductImage(file, category, preset, errorKey, { signa
     maxSourceBytes: STORE_IMAGE_MAX_BYTES,
   })
 
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', optimized.file)
-    formData.append('folder', category)
-
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
-      signal,
-    })
-
-    const data = await response.json().catch(() => ({}))
-
-    if (!response.ok || data.ok === false) {
-      throw new Error(data.message || storeText(errorKey))
-    }
-
-    return data
-  }
-
   const data = await uploadMediaWithFallback({
     file: optimized.file,
     category,
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
     signal,
     onProgress,
   })
-
+  
   const imageUrl = String(data?.image_url || data?.imageUrl || '').trim()
   if (!/^https?:\/\//i.test(imageUrl)) throw new Error(storeText(errorKey))
   return imageUrl
