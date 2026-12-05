@@ -1,0 +1,63 @@
+name: Web direct-upload protection
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'public/sw.js'
+      - '.github/workflows/web-direct-upload-guard.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'public/sw.js'
+      - '.github/workflows/web-direct-upload-guard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upload-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test upload transport protection
+        run: node --test src/tests/webUploadMonitor.test.mjs
+      - name: Check early installation and reviewed legacy inventory
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { readdirSync, readFileSync } from 'node:fs'
+          import { join } from 'node:path'
+          const files = []
+          function walk(dir) {
+            for (const item of readdirSync(dir, { withFileTypes: true })) {
+              const p = join(dir, item.name)
+              if (item.isDirectory()) {
+                if (!['tests', '__tests__'].includes(item.name)) walk(p)
+              } else if (/\.(?:js|jsx|mjs|ts|tsx)$/.test(p) && !/\.(?:test|spec)\./.test(p)) files.push(p)
+            }
+          }
+          walk('src')
+          files.push('public/sw.js')
+          const main = readFileSync('src/main.jsx', 'utf8')
+          assert.match(main, /^import ['"]\.\/utils\/webUploadMonitor\.js['"]/)
+          assert.equal((main.match(/import ['"]\.\/utils\/webUploadMonitor\.js['"]/g) || []).length, 1)
+          // Existing apparently unused Web admin modal remains in the repository.
+          // Do not add callers or new file forms. The runtime and Backend guard
+          // block its legacy binary request. Remove this exception after migration.
+          const legacyModal = 'src/components/AdminStoryPayoutConfirmModal.jsx'
+          for (const p of files) {
+            const source = readFileSync(p, 'utf8')
+            const forms = (source.match(/\bnew\s+(?:(?:window|globalThis)\s*\.\s*)?FormData\s*\(/g) || []).length
+            assert.ok(forms <= (p === legacyModal ? 1 : 0), `Unreviewed FormData: ${p} (${forms})`)
+            assert.ok(!/\buploadThroughRender\b|\bVITE_[A-Z_]*UPLOAD[A-Z_]*FALLBACK\b/.test(source), `Legacy upload symbol: ${p}`)
+            assert.ok(!/\/api\/story-media\/(?:upload-image|upload-novel-image|upload-manga-page(?:-v2)?)(?=[\s'"`/?]|$)/.test(source), `Legacy story upload URL: ${p}`)
+            if (p !== legacyModal) assert.ok(!/\bAdminStoryPayoutConfirmModal\b/.test(source), `Legacy Web admin payout modal reference: ${p}`)
+          }
+          console.log(`Checked ${files.length} source files; no new unreviewed upload paths.`)
+          NODE
