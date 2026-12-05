@@ -827,34 +827,16 @@ async function uploadAuthorPageEditImage(file, token, category, signal, onProgre
   if (!optimized?.file?.size || optimized.file.size > maxBytes) {
     throw new Error(detailsText('imageTooLargeToUpload'))
   }
-
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', optimized.file)
-    formData.append('folder', category)
-
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-      signal,
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      throw new Error(data.message || detailsText('saveContactFailed'))
-    }
-    return data
-  }
-
+  
   const data = await uploadMediaWithFallback({
     file: optimized.file,
     category,
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
     signal,
     onProgress,
   })
+
   const imageUrl = String(data?.image_url || data?.imageUrl || '').trim()
   try {
     const url = new URL(imageUrl)
