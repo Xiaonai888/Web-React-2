@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import SellerProfileEntry from '../../components/seller/SellerProfileEntry.jsx'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { API_BASE_URL, getAuthToken } from '../../config/api'
@@ -1652,7 +1653,12 @@ async function handleSaveDeliveryFees() {
               </button>
             ) : null}
 
-            <section className="overflow-hidden rounded-[26px] bg-[var(--shadow-bg-surface)] shadow-sm ring-1 ring-[var(--shadow-border)]">
+           <section className="overflow-hidden rounded-[26px] bg-[var(--shadow-bg-surface)] shadow-sm ring-1 ring-[var(--shadow-border)]">
+  <SellerProfileEntry
+    mode="settings"
+    onNavigate={(path) => navigate(path)}
+  />
+
   <ToolRow
     icon="fa-regular fa-image"
     label={settingsText('storeBanner')}
