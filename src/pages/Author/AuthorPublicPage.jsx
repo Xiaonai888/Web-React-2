@@ -958,34 +958,15 @@ async function uploadImageToStorage({ token, imageDataUrl, file: queuedFile, fol
     throw new Error(getDisplayText('authorPublicPage.failedUploadImage'))
   }
 
-  const legacyUpload = async ({ signal: uploadSignal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', optimized.file)
-    formData.append('folder', folder)
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-      signal: uploadSignal,
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      const error = new Error(data.message || getDisplayText('authorPublicPage.failedUploadImage'))
-      error.status = response.status
-      throw error
-    }
-    return data
-  }
-
   const data = await uploadMediaWithFallback({
     file: optimized.file,
     category: folder,
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
     signal,
     onProgress,
   })
+  
   const imageUrl = String(data?.image_url || data?.imageUrl || '').trim()
   if (!/^https:\/\//i.test(imageUrl)) throw new Error(getDisplayText('authorPublicPage.failedUploadImage'))
   return imageUrl
