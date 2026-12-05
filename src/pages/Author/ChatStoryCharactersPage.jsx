@@ -551,35 +551,11 @@ async function uploadCharacterImage(token, imageDataUrl, storyId, index, options
     `chat-character-${storyId}-${index + 1}-${Date.now()}.jpg`
   )
 
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', file)
-    formData.append('folder', 'chat_story_character')
-    const response = await fetchWithTimeout(
-      `${API_BASE_URL}/api/story-media/upload-image`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-        signal,
-      },
-      60000
-    )
-    const { data, rawText } = await readResponsePayload(response)
-    if (!response.ok || data.ok === false) {
-      const error = new Error(`Image upload failed (${response.status}): ${data.message || data.error || rawText.slice(0, 500) || getDisplayText('chatStoryCharacters.failedUploadCharacterImage')}`)
-      error.status = response.status
-      throw error
-    }
-    return data
-  }
-
   const data = await uploadMediaWithFallback({
     file,
     category: 'chat_story_character',
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
     signal: options.signal,
     onProgress: options.onProgress,
   })
