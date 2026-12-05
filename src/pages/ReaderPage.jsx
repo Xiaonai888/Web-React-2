@@ -5992,9 +5992,9 @@ function ReaderPageContent() {
     clearIOSManifest(storyId)
     invalidateReaderEpisodeManifest(storyId)
     navigate(`/story/${storyId}/episode/${targetEpisodeId}`, {
-  replace: true,
-  state: sellerReaderContext(location.state, storyId),
-})
+      replace: true,
+      state: sellerReaderContext(location.state, storyId),
+    })
     setUnlockRefreshKey((value) => value + 1)
   }
 
@@ -7110,15 +7110,15 @@ useEffect(() => {
       }
 
       if (!getReaderToken()) {
-  const returnTo = `/story/${storyId}/episode/${routeEpisodeId}`
+        const returnTo = `/story/${storyId}/episode/${routeEpisodeId}`
 
-  navigate('/login', {
-    state: sellerReaderAuthState(returnTo, location.state) || {
-      returnTo,
-    },
-  })
-  return
-}
+        navigate('/login', {
+          state: sellerReaderAuthState(returnTo, location.state) || {
+            returnTo,
+          },
+        })
+        return
+      }
 
       if (offlineRequested || navigator.onLine === false) {
         if (await showOfflineFallback()) return
@@ -8327,7 +8327,8 @@ useEffect(() => {
           state: {
             storyPreview: story,
             episodePreview: targetEpisode,
-            
+            returnSource: location.state?.returnSource,
+            ...sellerReaderContext(location.state, storyId),
           },
         }
       )
@@ -8345,7 +8346,7 @@ useEffect(() => {
         storyPreview: story,
         episodePreview: targetEpisode,
         returnSource: location.state?.returnSource,
-...sellerReaderContext(location.state, storyId),
+        ...sellerReaderContext(location.state, storyId),
       },
     })
   }
@@ -8928,17 +8929,17 @@ autoScrollEnabled ? (
     currentEpisodeId={episodeId}
     storyId={storyId}
     navigate={(to, options = {}) =>
-  navigate(withOfflineMarker(to), {
-    ...options,
-    replace: true,
-    state: sellerReaderContext(location.state, storyId)
-      ? {
-          ...options.state,
-          ...sellerReaderContext(location.state, storyId),
-        }
-      : options.state,
-  })
-}
+      navigate(withOfflineMarker(to), {
+        ...options,
+        replace: true,
+        state: sellerReaderContext(location.state, storyId)
+          ? {
+              ...options.state,
+              ...sellerReaderContext(location.state, storyId),
+            }
+          : options.state,
+      })
+    }
   />
 ) : (
   <EpisodeListDrawer
@@ -8949,17 +8950,17 @@ autoScrollEnabled ? (
     currentEpisodeId={episodeId}
     storyId={storyId}
     navigate={(to, options = {}) =>
-  navigate(withOfflineMarker(to), {
-    ...options,
-    replace: true,
-    state: sellerReaderContext(location.state, storyId)
-      ? {
-          ...options.state,
-          ...sellerReaderContext(location.state, storyId),
-        }
-      : options.state,
-  })
-}
+      navigate(withOfflineMarker(to), {
+        ...options,
+        replace: true,
+        state: sellerReaderContext(location.state, storyId)
+          ? {
+              ...options.state,
+              ...sellerReaderContext(location.state, storyId),
+            }
+          : options.state,
+      })
+    }
     theme={theme}
   />
 )}
@@ -9119,6 +9120,16 @@ autoScrollEnabled ? (
       icon="fa-solid fa-chevron-left"
       label={t('readerPage.backToStory')}
       onClick={() => {
+  const sellerBack = sellerReaderBack(location.state, storyId)
+
+  if (sellerBack) {
+    navigate(sellerBack.path, {
+      replace: true,
+      state: sellerBack.state,
+    })
+    return
+  }
+
   const returnTo = location.state?.returnTo
 
   if (returnTo) {
