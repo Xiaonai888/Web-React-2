@@ -1,6 +1,11 @@
 import { invalidateReaderEpisodeManifest, isReaderEpisodeManifestFresh } from '../utils/installReaderEpisodeCacheFetch'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import {
+  sellerReaderContext,
+  sellerReaderBack,
+  sellerReaderAuthState
+} from '../utils/sellerReaderNavigation.js'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { describeReaderLoadFailure } from '../utils/readerLoadDiagnosis'
@@ -5987,9 +5992,9 @@ function ReaderPageContent() {
     clearIOSManifest(storyId)
     invalidateReaderEpisodeManifest(storyId)
     navigate(`/story/${storyId}/episode/${targetEpisodeId}`, {
-      replace: true,
-      state: null,
-    })
+  replace: true,
+  state: sellerReaderContext(location.state, storyId),
+})
     setUnlockRefreshKey((value) => value + 1)
   }
 
@@ -7105,13 +7110,15 @@ useEffect(() => {
       }
 
       if (!getReaderToken()) {
-        navigate('/login', {
-          state: {
-            returnTo: `/story/${storyId}/episode/${routeEpisodeId}`,
-          },
-        })
-        return
-      }
+  const returnTo = `/story/${storyId}/episode/${routeEpisodeId}`
+
+  navigate('/login', {
+    state: sellerReaderAuthState(returnTo, location.state) || {
+      returnTo,
+    },
+  })
+  return
+}
 
       if (offlineRequested || navigator.onLine === false) {
         if (await showOfflineFallback()) return
@@ -8320,7 +8327,7 @@ useEffect(() => {
           state: {
             storyPreview: story,
             episodePreview: targetEpisode,
-            returnSource: location.state?.returnSource,
+            
           },
         }
       )
@@ -8338,6 +8345,7 @@ useEffect(() => {
         storyPreview: story,
         episodePreview: targetEpisode,
         returnSource: location.state?.returnSource,
+...sellerReaderContext(location.state, storyId),
       },
     })
   }
@@ -8920,11 +8928,17 @@ autoScrollEnabled ? (
     currentEpisodeId={episodeId}
     storyId={storyId}
     navigate={(to, options = {}) =>
-      navigate(withOfflineMarker(to), {
-        ...options,
-        replace: true,
-      })
-    }
+  navigate(withOfflineMarker(to), {
+    ...options,
+    replace: true,
+    state: sellerReaderContext(location.state, storyId)
+      ? {
+          ...options.state,
+          ...sellerReaderContext(location.state, storyId),
+        }
+      : options.state,
+  })
+}
   />
 ) : (
   <EpisodeListDrawer
@@ -8935,11 +8949,17 @@ autoScrollEnabled ? (
     currentEpisodeId={episodeId}
     storyId={storyId}
     navigate={(to, options = {}) =>
-      navigate(withOfflineMarker(to), {
-        ...options,
-        replace: true,
-      })
-    }
+  navigate(withOfflineMarker(to), {
+    ...options,
+    replace: true,
+    state: sellerReaderContext(location.state, storyId)
+      ? {
+          ...options.state,
+          ...sellerReaderContext(location.state, storyId),
+        }
+      : options.state,
+  })
+}
     theme={theme}
   />
 )}
