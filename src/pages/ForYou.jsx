@@ -1,4 +1,5 @@
 import StoriesHeader from '../components/common/StoriesHeader'
+import RecoverableImage from '../components/common/RecoverableImage'
 import PublicPolicyLinks from '../components/common/PublicPolicyLinks'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -1328,7 +1329,7 @@ useEffect(() => {
                   </div>
                 )}
 
-                {!slidesLoading && slides.map((slide) => {
+                {!slidesLoading && slides.map((slide, slideIndex) => {
                   const slideBadge = getSlideBadge(slide)
                   const slideTitle = getSlideTitle(slide)
                   const slideSubtitle = getSlideSubtitle(slide)
@@ -1344,18 +1345,20 @@ useEffect(() => {
   })
 }}
                     >
-                      <img
-                        src={slide.image_url}
-                        className="h-full w-full object-cover"
-                        alt={
-                          slideTitle ||
-                          t('forYouPage.slide', {
-                            count: slide.order_index,
-                          })
-                        }
-                        loading="lazy"
-                        decoding="async"
-                      />
+                      <RecoverableImage
+  publicCover
+  priority={slideIndex === 0}
+  src={slide.image_url}
+  className="h-full w-full object-cover"
+  alt={
+    slideTitle ||
+    t('forYouPage.slide', {
+      count: slide.order_index,
+    })
+  }
+  loading="lazy"
+  decoding="async"
+/>
 
                       {(slideBadge || slideTitle || slideSubtitle || slideGenre) ? (
   <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-4 pb-4 pt-14">
