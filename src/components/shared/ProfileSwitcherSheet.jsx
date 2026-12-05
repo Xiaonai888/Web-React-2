@@ -100,6 +100,7 @@ export default function ProfileSwitcherSheet({
   authorPage,
   authorNotificationCount = 0,
   activeProfile = 'reader',
+  showAuthorPage = true,
   onOwnAccount,
   onAuthorPage,
   onManageAccount,
@@ -159,9 +160,10 @@ export default function ProfileSwitcherSheet({
             <SelectionIcon selected={!selectedAuthor} />
           </button>
 
-          <button
-            type="button"
-            onClick={onAuthorPage}
+          {showAuthorPage && (
+<button
+  type="button"
+  onClick={onAuthorPage}
             className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left active:scale-[0.99]"
           >
             <div className="flex min-w-0 items-center gap-3">
@@ -181,9 +183,10 @@ export default function ProfileSwitcherSheet({
               </div>
             </div>
             <SelectionIcon selected={selectedAuthor} />
-          </button>
+</button>
+)}
 
-          <SellerProfileEntry
+<SellerProfileEntry
             activeProfile={activeProfile}
             onNavigate={(path) => {
               onClose?.()
