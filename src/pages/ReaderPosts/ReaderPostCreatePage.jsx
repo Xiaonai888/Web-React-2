@@ -420,39 +420,11 @@ async function uploadReaderPostImage(file) {
     throw new Error(getDisplayText('readerPostCreatePage.pleaseLoginFirst'))
   }
 
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', file)
-    formData.append('folder', 'reader_post_image')
-
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
-      signal,
-    })
-
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      const missingEnvText = Array.isArray(data.missing_env) && data.missing_env.length
-        ? getDisplayText('readerPostCreatePage.missingEnv', {
-            values: data.missing_env.join(', '),
-          })
-        : ''
-      throw new Error(`${data.message || getDisplayText('readerPostCreatePage.failedUploadPhoto')}${missingEnvText}`)
-    }
-
-    return data
-  }
-
   const data = await uploadMediaWithFallback({
     file,
     category: 'reader_post_image',
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
   })
 
   const imageUrl = data.image_url || data.imageUrl || ''
