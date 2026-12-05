@@ -1,15 +1,16 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
+import { isActiveReaderSession } from '../utils/readerActiveAccount'
 import { CHARACTER_DISCOVERY_LIMIT, validCharacterDiscoveryId } from '../utils/characterDiscoveryRules'
 
 const PUBLIC = `${API_BASE_URL}/api/character-discovery`
 const OWNER = `${API_BASE_URL}/api/author-characters/me/story-choices`
 function fail(message, status, code) { return Object.assign(new Error(message), { status, code }) }
 async function request(url, { signal, token, method = 'GET', authenticated = false } = {}) {
-  if (authenticated && (!token || token !== getAuthToken())) throw fail('Please sign in again.', 401)
+  if (authenticated && !isActiveReaderSession(token)) throw fail('Please sign in again.', 401)
   const res = await fetch(url, { method, signal, cache:'no-store', headers: authenticated ? { Authorization:`Bearer ${token}` } : {} })
   const data = await res.json().catch(() => null)
+  if (authenticated && !isActiveReaderSession(token)) throw fail('Account changed. Please retry.', 401)
   if (!res.ok || data?.ok !== true) throw fail(data?.message || 'Character request failed.', res.status, data?.code)
-  if (authenticated && token !== getAuthToken()) throw fail('Account changed. Please retry.', 401)
   return data
 }
 function idPath(id) { if (!validCharacterDiscoveryId(id)) throw fail('Invalid character ID.',400); return encodeURIComponent(id.toLowerCase()) }
@@ -17,13 +18,13 @@ function isUrl(value) {
   try { const u = new URL(value); return typeof value === 'string' && u.protocol === 'https:' && !u.username && !u.password } catch { return false }
 }
 function isCard(x) { return !!x && validCharacterDiscoveryId(x.id) && typeof x.name === 'string' && isUrl(x.profile_url) }
-export async function fetchTopCharacters({ signal } = {}) {
-  const data = await request(`${PUBLIC}/top10`, { signal })
+export async function fetchTopCharacters({ signal, token = getAuthToken() } = {}) {
+  const data = await request(`${PUBLIC}/top10`, { signal, token, authenticated:true })
   if (!Array.isArray(data.items) || data.items.length > CHARACTER_DISCOVERY_LIMIT || data.items.some(x => !isCard(x) || !Number.isSafeInteger(x.views_7d) || x.views_7d < 0) || new Set(data.items.map(x=>x.id.toLowerCase())).size !== data.items.length) throw fail('Invalid character list.')
   return data.items
 }
-export async function fetchPublicCharacter(id, { signal } = {}) {
-  const data = await request(`${PUBLIC}/${idPath(id)}`, { signal })
+export async function fetchPublicCharacter(id, { signal, token = getAuthToken() } = {}) {
+  const data = await request(`${PUBLIC}/${idPath(id)}`, { signal, token, authenticated:true })
   const c = data.character
   if (!isCard(c) || c.id.toLowerCase() !== id.toLowerCase() || !Array.isArray(c.gallery_urls) || c.gallery_urls.length > 4 || c.gallery_urls.some(x=>!isUrl(x))) throw fail('Invalid character detail.')
   return c
