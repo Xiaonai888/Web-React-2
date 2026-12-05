@@ -3,15 +3,21 @@ import { Link } from 'react-router-dom'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { characterDetailPath } from '../../utils/characterDiscoveryRules'
 import { fetchTopCharacters } from '../../services/characterDiscovery.service'
+import { CharacterAccountNotice, useCharacterSessionKey } from './CharacterAccountGate'
 
 export default function EventCharacterPanel() {
+  const sessionKey = useCharacterSessionKey()
+  return sessionKey ? <AuthenticatedCharacterPanel key={sessionKey} /> : <div className="px-4 py-5"><CharacterAccountNotice /></div>
+}
+function AuthenticatedCharacterPanel() {
   const { t } = useDisplayTranslation(), text=key=>t(`characterDiscovery.${key}`)
-  const [items,setItems]=useState([]), [loading,setLoading]=useState(true), [error,setError]=useState(false), [revision,setRevision]=useState(0)
+  const [items,setItems]=useState([]), [loading,setLoading]=useState(true), [error,setError]=useState(null), [revision,setRevision]=useState(0)
   useEffect(()=>{
-    const controller=new AbortController();setLoading(true);setError(false);setItems([])
-    fetchTopCharacters({signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setItems(data)}).catch(()=>{if(!controller.signal.aborted)setError(true)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    const controller=new AbortController();setLoading(true);setError(null);setItems([])
+    fetchTopCharacters({signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setItems(data)}).catch(err=>{if(!controller.signal.aborted)setError(err)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return()=>controller.abort()
   },[revision])
+  if ([401,403].includes(error?.status)) return <div className="px-4 py-5"><CharacterAccountNotice forbidden={error.status===403} /></div>
   return <section className="px-4 py-5 text-[var(--shadow-text-primary)]" aria-busy={loading}>
     <h2 className="text-base font-bold">{text('top')}</h2><p className="mt-1 text-xs text-[var(--shadow-text-secondary)]">{text('subtitle')}</p>
     {loading ? <p className="py-8 text-center text-sm opacity-70">{text('loading')}</p> : error ? <div className="py-8 text-center text-sm" role="alert">{text('failed')} <button type="button" className="underline" onClick={()=>setRevision(x=>x+1)}>{text('retry')}</button></div> : !items.length ? <p className="py-8 text-center text-sm opacity-70">{text('empty')}</p> : <div className="mt-3 flex snap-x gap-3 overflow-x-auto pb-3">
