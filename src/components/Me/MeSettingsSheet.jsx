@@ -3,6 +3,8 @@ import { setDisplayLanguageId, useDisplayTranslation } from '../../utils/display
 import { getStoryLanguageId, saveStoryLanguagePreference, loadStoryLanguageFromAccount } from '../../utils/storyLanguage'
 import { getStoredTheme, applyTheme } from '../../utils/meTheme'
 import MenuRow from './MeMenuRow'
+import { useNavigate } from 'react-router-dom'
+import SellerProfileEntry from '../seller/SellerProfileEntry.jsx'
 import LanguageSheet, { getLanguageLabel } from './MeLanguageSheet'
 
 const STORY_LANGUAGE_STORAGE_KEY = 'shadow_story_language'
@@ -67,6 +69,7 @@ function LanguageSummaryRow({ storyLanguage, displayLanguage, onClick, tx }) {
 }
 
 export default function SettingsSheet({ open, onClose, isLoggedIn }) {
+  const navigate = useNavigate()
   const [darkMode, setDarkMode] = useState(() => getStoredTheme() === 'dark')
   const [languageOpen, setLanguageOpen] = useState(
   () => new URLSearchParams(window.location.search).get('language') === 'story'
@@ -134,7 +137,17 @@ export default function SettingsSheet({ open, onClose, isLoggedIn }) {
         <div className="max-h-[62vh] overflow-y-auto pb-2">
           <div className="overflow-hidden rounded-[20px] border border-[#eceaf2] bg-white dark:border-white/10 dark:bg-[#171923]">
             <div className="divide-y divide-[#f0eef6] dark:divide-white/10">
-              <MenuRow to={isLoggedIn ? '/profile/edit?from=me-settings' : '/login'} icon="far fa-user" title={tx('editProfile')} subtitle={tx('editProfileSub')} />
+              {isLoggedIn && (
+  <SellerProfileEntry
+    mode="settings"
+    onNavigate={(path) => {
+      onClose?.()
+      navigate(path)
+    }}
+  />
+)}
+
+<MenuRow to={isLoggedIn ? '/profile/edit?from=me-settings' : '/login'} icon="far fa-user" title={tx('editProfile')} subtitle={tx('editProfileSub')} />
               <MenuRow to={isLoggedIn ? '/profile/settings?from=me-settings' : '/login'} icon="fa-solid fa-shield-alt" title={tx('accountSettings')} subtitle={tx('accountSettingsSub')} />
               <ThemeSwitchRow darkMode={darkMode} onChange={() => setDarkMode((value) => !value)} tx={tx} />
               <LanguageSummaryRow
