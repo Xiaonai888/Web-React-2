@@ -2364,7 +2364,7 @@ const activeEvents = [
         <section className="flex gap-7 border-b border-[var(--shadow-border)]">
           <button
             type="button"
-            onClick={() => setActiveTab('author')}
+            onClick={() => handleMainTab('author')}
             className={`relative pb-3 text-[13px] font-extrabold ${
               activeTab === 'author' ? 'text-[var(--shadow-text-primary)]' : 'text-[var(--shadow-text-tertiary)]'
             }`}
@@ -2377,7 +2377,7 @@ const activeEvents = [
 
           <button
             type="button"
-            onClick={() => setActiveTab('event')}
+            onClick={() => handleMainTab('event')}
             className={`relative pb-3 text-[13px] font-extrabold ${
               activeTab === 'event' ? 'text-[var(--shadow-text-primary)]' : 'text-[var(--shadow-text-tertiary)]'
             }`}
@@ -2389,7 +2389,7 @@ const activeEvents = [
           </button>
           <button
   type="button"
-  onClick={() => setActiveTab('vote')}
+  onClick={() => handleMainTab('vote')}
   className={`relative pb-3 text-[13px] font-extrabold ${
     activeTab === 'vote' ? 'text-[var(--shadow-text-primary)]' : 'text-[var(--shadow-text-tertiary)]'
   }`}
