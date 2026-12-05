@@ -10,6 +10,7 @@ import StoryLanguageOnboardingModal from '../../components/StoryLanguageOnboardi
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import MenuRow from '../../components/Me/MeMenuRow'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
+import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { applyTheme, getStoredTheme } from '../../utils/meTheme'
 import { getActiveReaderToken, getActiveReaderUser, getReaderSessionIdentity, saveActiveReaderUser } from '../../utils/readerActiveAccount'
 import { isReaderAccountResponseCurrent, subscribeReaderAccountChanges } from '../../utils/readerAccountSessionManager'
@@ -544,6 +545,14 @@ useEffect(() => {
   const authorPageName = authorPage?.page_name || authorPage?.name || tx('mePage.authorPage')
   const authorPageLogo = authorPage?.avatar_url || authorPage?.profile_image_url || authorPage?.logo_url || ''
   const hasAuthorPage = Boolean(authorPage?.page_username)
+  const sellerContext = useSellerStore()
+
+const hasSellerStore =
+  sellerContext?.enabled === true &&
+  sellerContext?.status === 'ready' &&
+  sellerContext?.store?.status === 'active'
+
+const canSwitchProfile = hasAuthorPage || hasSellerStore
   const authorPageNotificationCount = authorUnreadCount
 
   useEffect(() => {
@@ -808,9 +817,9 @@ const handleOpenProfileSwitcher = (event) => {
     return
   }
 
-  if (hasAuthorPage) {
-    setProfileSwitcherOpen(true)
-  }
+  if (canSwitchProfile) {
+  setProfileSwitcherOpen(true)
+}
 }
 
   const handleViewAuthorPage = () => {
@@ -1025,7 +1034,10 @@ const handleOpenProfileSwitcher = (event) => {
   </p>
 ) : checkingAuthorPage ? (
   <div className="mt-2 h-3 w-24 rounded-full bg-[#eef0f4] dark:bg-white/10" />
-) : hasAuthorPage ? (
+<ProfileSwitcherSheet
+  open={profileSwitcherOpen}
+  activeProfile="reader"
+  showAuthorPage={hasAuthorPage || !hasSellerStore}
   <button
     type="button"
     onClick={handleOpenProfileSwitcher}
