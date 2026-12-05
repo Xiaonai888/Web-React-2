@@ -1,4 +1,6 @@
 import { useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import SellerProfileEntry from '../seller/SellerProfileEntry.jsx'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 
@@ -103,6 +105,7 @@ export default function ProfileSwitcherSheet({
   onManageAccount,
 }) {
   const { t } = useDisplayTranslation()
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!open) return undefined
@@ -179,6 +182,14 @@ export default function ProfileSwitcherSheet({
             </div>
             <SelectionIcon selected={selectedAuthor} />
           </button>
+
+          <SellerProfileEntry
+            activeProfile={activeProfile}
+            onNavigate={(path) => {
+              onClose?.()
+              navigate(path)
+            }}
+          />
         </div>
 
         <button
