@@ -5,28 +5,29 @@ import { uploadCharacterImage } from '../../../utils/authorCharacterMedia'
 import { saveAuthorCharacter } from '../../../services/authorCharacter.service'
 import { getAuthToken } from '../../../config/api'
 import AuthorCharacterRelatedStory from './AuthorCharacterRelatedStory'
+import OwnerCharacterImage from './OwnerCharacterImage'
 
-const asset = url => ({ url: url || '', file: null })
+const asset = (url, media = null) => ({ url: url || '', media, file: null })
 const inputClass = 'w-full rounded-xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-2.5 text-sm text-[var(--shadow-text-primary)]'
 function Photo({ item, label, onChange, onRemove, disabled, profile, text }) {
   const [preview, setPreview] = useState('')
   useEffect(() => {
-    if (!item?.file) { setPreview(item?.url || ''); return undefined }
+    if (!item?.file) { setPreview(''); return undefined }
     const url = URL.createObjectURL(item.file); setPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [item?.file, item?.url])
   return <div className="relative min-w-0">
     <label className={`relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] ${profile ? 'aspect-square w-28' : 'aspect-[3/4] w-full'}`}>
-      {preview ? <img src={preview} alt={label} className={`h-full w-full ${profile ? 'object-cover' : 'object-contain'}`} /> : <><Camera size={20} /><span className="mt-1 px-1 text-center text-[10px]">{text('upload')}</span></>}
+      {item?.file ? <img src={preview || undefined} alt={label} className={`h-full w-full ${profile ? 'object-cover' : 'object-contain'}`} /> : item?.url ? <OwnerCharacterImage imageRef={item.url} media={item.media} kind={profile ? 'profile' : 'gallery'} alt={label} className={`h-full w-full ${profile ? 'object-cover' : 'object-contain'}`} /> : <><Camera size={20} /><span className="mt-1 px-1 text-center text-[10px]">{text('upload')}</span></>}
       <input type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled} aria-label={label} className="sr-only" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onChange(file) }} />
     </label>
-    {preview && <button type="button" disabled={disabled} onClick={onRemove} aria-label={text('remove')} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white"><X size={15}/></button>}
+    {(item?.file || item?.url) && <button type="button" disabled={disabled} onClick={onRemove} aria-label={text('remove')} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white"><X size={15}/></button>}
   </div>
 }
 export default function AuthorCharacterForm({ character, onBack, onSaved, text }) {
   const [draft, setDraft] = useState(() => ({ ...emptyCharacter(), ...character }))
-  const [profile, setProfile] = useState(() => asset(character?.profile_url))
-  const [gallery, setGallery] = useState(() => (character?.gallery_urls || []).slice(0, CHARACTER_POLICY.galleryLimit).map(asset))
+  const [profile, setProfile] = useState(() => asset(character?.profile_url, character?.profile_media))
+  const [gallery, setGallery] = useState(() => (character?.gallery_urls || []).slice(0, CHARACTER_POLICY.galleryLimit).map((url, i) => asset(url, character?.gallery_media?.[i])))
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [dirty, setDirty] = useState(false)
   const token = useRef(getAuthToken()), requestId = useRef(null), task = useRef(null), locked = useRef(false)
   useEffect(() => () => task.current?.abort(), [])
@@ -43,14 +44,16 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, text }
     const options = { signal: controller.signal, token: token.current }
     try {
       if (!requestId.current) requestId.current = crypto.randomUUID()
-      const profileUrl = profile.file ? await uploadCharacterImage(profile.file, 'profile', options) : profile.url
-      if (profile.file) setProfile(asset(profileUrl))
+      const profileUpload = profile.file ? await uploadCharacterImage(profile.file, 'profile', options) : null
+      const profileUrl = profileUpload ? profileUpload.ref : profile.url
+      if (profileUpload) setProfile(asset(profileUrl, profileUpload.media))
       const urls = []
       for (let i = 0; i < gallery.length; i++) {
         const item = gallery[i]
-        const url = item.file ? await uploadCharacterImage(item.file, 'gallery', options) : item.url
+        const uploaded = item.file ? await uploadCharacterImage(item.file, 'gallery', options) : null
+        const url = uploaded ? uploaded.ref : item.url
         urls.push(url)
-        if (item.file) setGallery(old => old.map((value, index) => index === i ? asset(url) : value))
+        if (uploaded) setGallery(old => old.map((value, index) => index === i ? asset(url, uploaded.media) : value))
       }
       await saveAuthorCharacter({ ...draft, profile_url: profileUrl, gallery_urls: urls }, { ...options, id: character?.id, requestId: requestId.current })
       if (!controller.signal.aborted) onSaved()
