@@ -1,13 +1,14 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
+import { isActiveReaderSession } from '../utils/readerActiveAccount'
 import { CHARACTER_POLICY, characterPayload } from '../utils/authorCharacterRules'
 
 const ROOT = `${API_BASE_URL}/api/author-characters/me`
 async function request(path = '', { method = 'GET', body, signal, token = getAuthToken() } = {}) {
-  if (!token || token !== getAuthToken()) throw new Error('Author session changed. Please sign in again.')
-  const response = await fetch(`${ROOT}${path}`, { method, signal, cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
+  if (!isActiveReaderSession(token)) throw new Error('Author session changed. Please sign in again.')
+  const response = await fetch(`${ROOT}${path}`, { method, signal, cache: 'no-store', headers: { Authorization: `Bearer ${getAuthToken()}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) })
   const data = await response.json().catch(() => null)
   if (!response.ok || !data || data.ok === false) throw Object.assign(new Error(data?.message || (response.status === 404 ? 'Character Registration service is not available yet.' : 'Character request failed.')), { status: response.status, code: data?.code })
-  if (token !== getAuthToken()) throw new Error('Author session changed.')
+  if (!isActiveReaderSession(token)) throw new Error('Author session changed.')
   return data
 }
 const idPath = id => `/${encodeURIComponent(String(id))}`
