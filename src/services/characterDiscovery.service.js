@@ -1,5 +1,6 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
 import { isActiveReaderSession } from '../utils/readerActiveAccount'
+import { validCharacterMedia } from '../utils/characterPrivateImage'
 import { CHARACTER_DISCOVERY_LIMIT, validCharacterDiscoveryId } from '../utils/characterDiscoveryRules'
 
 const PUBLIC = `${API_BASE_URL}/api/character-discovery`
@@ -14,10 +15,7 @@ async function request(url, { signal, token, method = 'GET', authenticated = fal
   return data
 }
 function idPath(id) { if (!validCharacterDiscoveryId(id)) throw fail('Invalid character ID.',400); return encodeURIComponent(id.toLowerCase()) }
-function isUrl(value) {
-  try { const u = new URL(value); return typeof value === 'string' && u.protocol === 'https:' && !u.username && !u.password } catch { return false }
-}
-function isCard(x) { return !!x && validCharacterDiscoveryId(x.id) && typeof x.name === 'string' && isUrl(x.profile_url) }
+function isCard(x) { return !!x && validCharacterDiscoveryId(x.id) && typeof x.name === 'string' && validCharacterMedia(x.profile_media, 'profile') }
 export async function fetchTopCharacters({ signal, token = getAuthToken() } = {}) {
   const data = await request(`${PUBLIC}/top10`, { signal, token, authenticated:true })
   if (!Array.isArray(data.items) || data.items.length > CHARACTER_DISCOVERY_LIMIT || data.items.some(x => !isCard(x) || !Number.isSafeInteger(x.views_7d) || x.views_7d < 0) || new Set(data.items.map(x=>x.id.toLowerCase())).size !== data.items.length) throw fail('Invalid character list.')
@@ -26,7 +24,7 @@ export async function fetchTopCharacters({ signal, token = getAuthToken() } = {}
 export async function fetchPublicCharacter(id, { signal, token = getAuthToken() } = {}) {
   const data = await request(`${PUBLIC}/${idPath(id)}`, { signal, token, authenticated:true })
   const c = data.character
-  if (!isCard(c) || c.id.toLowerCase() !== id.toLowerCase() || !Array.isArray(c.gallery_urls) || c.gallery_urls.length > 4 || c.gallery_urls.some(x=>!isUrl(x))) throw fail('Invalid character detail.')
+  if (!isCard(c) || c.id.toLowerCase() !== id.toLowerCase() || !Array.isArray(c.gallery_media) || c.gallery_media.length > 4 || c.gallery_media.some(x=>!validCharacterMedia(x, 'gallery'))) throw fail('Invalid character detail.')
   return c
 }
 export async function recordCharacterView(id, { signal, token = getAuthToken() } = {}) {
