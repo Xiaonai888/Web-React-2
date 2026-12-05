@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import StoriesHeader from '../components/common/StoriesHeader'
+import RecoverableImage from '../components/common/RecoverableImage'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import MangaFeedSections from '../components/MangaFeedSections'
 import ShadowSpotlight from '../components/ShadowSpotlight'
@@ -694,11 +695,12 @@ export default function MangaPage() {
                       onClick={() => navigateSlideBanner(slide.link_url, navigate)}
                       className="relative aspect-[16/9] w-full shrink-0 snap-center overflow-hidden text-left"
                     >
-                      <img
-                        src={slide.image_url}
-                        alt={title || t('mangaPage.mangaSlide')}
-                        className="h-full w-full object-cover"
-                      />
+                     <RecoverableImage
+  publicCover
+  src={slide.image_url}
+  alt={title || t('mangaPage.mangaSlide')}
+  className="h-full w-full object-cover"
+/>
                       {badge || title || slide.subtitle || slide.description ? (
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-4 pb-4 pt-14 text-white">
                           {title ? (
