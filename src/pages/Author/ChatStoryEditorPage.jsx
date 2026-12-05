@@ -768,35 +768,15 @@ async function uploadCharacterImage(token, imageDataUrl, storyId, index, options
     throw new Error(getDisplayText('chatStoryEditor.profileImageTooLarge'))
   }
 
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', file)
-    formData.append('folder', 'chat_story_character')
-
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-      signal,
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      const error = new Error(data.message || getDisplayText('chatStoryEditor.failedUploadCharacterImage'))
-      error.status = response.status
-      throw error
-    }
-    return data
-  }
-
-  const data = await uploadMediaWithFallback({
+    const data = await uploadMediaWithFallback({
     file,
     category: 'chat_story_character',
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
     signal: options.signal,
     onProgress: options.onProgress,
   })
+  
   const imageUrl = String(data?.image_url || data?.imageUrl || '').trim()
   if (!/^https?:\/\//i.test(imageUrl)) {
     throw new Error(getDisplayText('chatStoryEditor.missingImageUrl'))
@@ -812,33 +792,13 @@ async function uploadEpisodeImage(token, file) {
     if (['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw error
   }
 
-  const legacyUpload = async ({ signal } = {}) => {
-    const formData = new FormData()
-    formData.append('image', selected)
-    formData.append('folder', 'chat_story_episode')
-
-    const response = await fetch(`${API_BASE_URL}/api/story-media/upload-image`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-      signal,
-    })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok || data.ok === false) {
-      const error = new Error(data.message || getDisplayText('chatStoryEditor.failedUploadChatImage'))
-      error.status = response.status
-      throw error
-    }
-    return data
-  }
-
   const data = await uploadMediaWithFallback({
     file: selected,
     category: 'chat_story_episode',
     token,
     apiBaseUrl: API_BASE_URL,
-    legacyUpload,
   })
+  
   const imageUrl = data.image_url || data.imageUrl || ''
   if (!/^https?:\/\//i.test(imageUrl)) {
     throw new Error(getDisplayText('chatStoryEditor.missingImageUrl'))
