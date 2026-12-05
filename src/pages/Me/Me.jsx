@@ -16,6 +16,7 @@ import { isReaderAccountResponseCurrent, subscribeReaderAccountChanges } from '.
 import { listRememberedReaderAccounts, forgetRememberedReaderAccount, rememberReaderAccount } from '../../utils/readerRememberedAccounts'
 import { beginReaderAccountSwitch, clearReaderAccountSwitchIntent } from '../../utils/readerAccountSwitchIntent'
 import ReaderAccountChooser from '../../components/reader-account/ReaderAccountChooser'
+import { logoutActiveReader, readerLogoutErrorMessage } from '../../utils/readerLogout'
 
 const SettingsSheet = lazy(() => import('../../components/Me/MeSettingsSheet'))
 
@@ -712,9 +713,13 @@ useEffect(() => {
       })
   }
 
-  const handleLogout = () => {
-    clearReaderSession()
-    navigate('/login', { replace: true })
+  const handleLogout = async () => {
+    const result = await logoutActiveReader()
+    if (!result.ok) {
+      window.alert(readerLogoutErrorMessage(getDisplayLanguageId()))
+      return
+    }
+    if (result.navigate) navigate('/login', { replace: true })
   }
 
   const handleAuthorDashboard = async () => {
