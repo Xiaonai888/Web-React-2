@@ -3,6 +3,11 @@ import { useAuthorThemeScope } from './utils/useAuthorThemeScope'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { SmartRefreshProvider } from './providers/SmartRefreshProvider'
+import {
+  SellerRuntimeProvider,
+  SellerRoute,
+  SELLER_RUNTIME_READY
+} from './providers/SellerRuntime.jsx'
 import { AuthorPageNotificationProvider } from './providers/AuthorPageNotificationProvider'
 import { getDisplayLanguageId, useDisplayTranslation } from './utils/displayLanguage'
 import { getStoryLanguageId } from './utils/storyLanguage'
@@ -2030,6 +2035,18 @@ const shouldShowOpeningAds =
         <Route path="/author/page/:pageUsername/help" element={<LazyPage><AuthorPageHelpPage /></LazyPage>} />
         <Route path="/store" element={<ReaderStorePage />} />
         <Route path="/me" element={<Me />} />
+
+{SELLER_RUNTIME_READY && (
+  <>
+    <Route path="/seller/create" element={<SellerRoute page="create" />} />
+    <Route path="/seller/store/:slug" element={<SellerRoute page="store" />} />
+    <Route path="/seller/store/:slug/book/:storyId" element={<SellerRoute page="detail" />} />
+    <Route path="/seller/manage/books" element={<SellerRoute page="books" />} />
+    <Route path="/seller/manage/categories" element={<SellerRoute page="categories" />} />
+    <Route path="/seller/manage/finance" element={<SellerRoute page="finance" />} />
+    <Route path="/seller/manage/settings" element={<SellerRoute page="settings" />} />
+  </>
+)}
         <Route path="/my-frame" element={<LazyPage><MyFramePage /></LazyPage>} />
         <Route path="/music" element={<LazyPage><MusicPage /></LazyPage>} />
         <Route path="/author/top-supporters" element={<AuthorTopSupportersPage />} />
@@ -2107,7 +2124,9 @@ export default function App() {
     <SmartRefreshProvider>
   <WorkMaintenanceGuard>
   <AuthorPageFooterShell>
-    <AppShell />
+    <SellerRuntimeProvider>
+  <AppShell />
+</SellerRuntimeProvider>
   </AuthorPageFooterShell>
 </WorkMaintenanceGuard>
 </SmartRefreshProvider>
