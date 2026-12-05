@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import SellerProfileEntry from '../components/seller/SellerProfileEntry.jsx'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 
@@ -502,6 +503,10 @@ navigate(backPath)
         </header>
 
         <section className="px-4 pb-8 pt-5">
+  <SellerProfileEntry
+    mode="settings"
+    onNavigate={(path) => navigate(path)}
+  />
           {message ? (
             <div className="mb-4 rounded-[14px] bg-[#fff1f1] px-4 py-3 text-[12px] font-bold text-[#e5484d] dark:bg-[#e5484d]/10">
               {message}
