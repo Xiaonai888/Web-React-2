@@ -936,9 +936,10 @@ const handleOpenProfileSwitcher = (event) => {
         </div>
       ) : null}
       <ProfileSwitcherSheet
-        open={profileSwitcherOpen}
-        activeProfile="reader"
-        onClose={() => {
+  open={profileSwitcherOpen}
+  activeProfile="reader"
+  showAuthorPage={hasAuthorPage || !hasSellerStore}
+  onClose={() => {
   setProfileSwitcherOpen(false)
   if (new URLSearchParams(window.location.search).get('switch-account') === '1') {
     navigate('/me', { replace: true })
@@ -1034,10 +1035,7 @@ const handleOpenProfileSwitcher = (event) => {
   </p>
 ) : checkingAuthorPage ? (
   <div className="mt-2 h-3 w-24 rounded-full bg-[#eef0f4] dark:bg-white/10" />
-<ProfileSwitcherSheet
-  open={profileSwitcherOpen}
-  activeProfile="reader"
-  showAuthorPage={hasAuthorPage || !hasSellerStore}
+) : canSwitchProfile ? (
   <button
     type="button"
     onClick={handleOpenProfileSwitcher}
