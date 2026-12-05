@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import EventCharacterPanel from '../components/events/EventCharacterPanel'
 import { addStoryLanguageParam } from '../utils/storyLanguage'
 import BlackSundayEventTab from '../components/events/BlackSundayEventTab'
 import WriterWednesdayEventCard from '../components/events/WriterWednesdayEventCard'
@@ -372,6 +373,7 @@ const AUTHOR_CENTER_SECTION_KEY = 'author_center'
 
 const shortcutItems = [
   { label: 'Write', icon: 'fa-pen-nib', type: 'primary' },
+  { label: 'Character', icon: 'fa-id-card' },
   { label: 'Group', icon: 'fa-users' },
   { label: 'Ranking', icon: 'fa-trophy' },
   { label: 'Reward', icon: 'fa-gift' },
@@ -1396,7 +1398,10 @@ function UpcomingEventsSection({ events, now }) {
 export default function EventPage() {
   const navigate = useNavigate()
   const { t } = useDisplayTranslation()
-  const [activeTab, setActiveTab] = useState('author')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const characterSelected = searchParams.get('author') === 'character'
+  const [mainTab, setActiveTab] = useState('author')
+  const activeTab = characterSelected ? 'author' : mainTab
   const [loading, setLoading] = useState(false)
   const [topAuthorsLoading, setTopAuthorsLoading] = useState(true)
   const [message, setMessage] = useState('')
@@ -2104,9 +2109,25 @@ const activeEvents = [
     }
   }
 
+  const handleMainTab = (tab) => {
+    setActiveTab(tab)
+
+    if (characterSelected) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('author')
+      setSearchParams(next)
+    }
+  }
+
   const handleShortcut = (label) => {
     if (label === 'Write') {
       handleStartYourWork()
+    } else if (label === 'Character' && !characterSelected) {
+      setActiveTab('author')
+
+      const next = new URLSearchParams(searchParams)
+      next.set('author', 'character')
+      setSearchParams(next)
     }
   }
 
@@ -2391,20 +2412,35 @@ const activeEvents = [
                     key={item.label}
                     type="button"
                     onClick={() => handleShortcut(item.label)}
-                    disabled={item.label !== 'Write'}
+                    disabled={!['Write', 'Character'].includes(item.label)}
+                    aria-pressed={
+                      item.label === 'Character'
+                        ? characterSelected
+                        : undefined
+                    }
                     className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[12px] font-extrabold active:scale-95 ${
-                      item.type === 'primary'
+                      (item.type === 'primary' && !characterSelected) ||
+                      (item.label === 'Character' && characterSelected)
                         ? 'bg-black text-white dark:bg-white dark:text-[#111827]'
                         : 'border border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] text-[var(--shadow-text-tertiary)]'
-                    } ${item.label !== 'Write' ? 'cursor-not-allowed opacity-50' : ''}`}
+                    } ${!['Write', 'Character'].includes(item.label) ? 'cursor-not-allowed opacity-50' : ''}`}
                   >
                     <i className={`fas ${item.icon} text-[10px]`} />
-                    {t(`eventPage.${SHORTCUT_LABEL_KEYS[item.label]}`)}
+
+                    {item.label === 'Character'
+                      ? t('characterDiscovery.tab')
+                      : t(`eventPage.${SHORTCUT_LABEL_KEYS[item.label]}`)}
                   </button>
                 ))}
               </div>
             </section>
 
+                        {characterSelected ? (
+              <div className="-mx-4">
+                <EventCharacterPanel />
+              </div>
+            ) : (
+              <>
             <section className="py-8 text-center">
               <h2 className="text-[28px] font-extrabold text-[var(--shadow-text-primary)]">{t('eventPage.becomeWriter')}</h2>
 
@@ -2508,6 +2544,8 @@ const activeEvents = [
              
               <MostReadThisWeekSection />
             </section>
+              </>
+            )}
           </>
         ) : activeTab === 'vote' ? (
           <MonthlyVoteTab />
