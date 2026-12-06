@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { loadHomeDailyPicksSource } from '../services/homeDailyPicksData'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
+import RecoverableImage from './common/RecoverableImage'
 
 registerTranslationNamespace('dailyPicksSection', {
   en: {
@@ -372,16 +373,18 @@ function DailyPickCard({ book, t }) {
   className="group block min-w-0"
 >
       <div className="relative aspect-[1.42/1] overflow-hidden rounded-[8px] bg-[#202124] shadow-sm">
-        <img
-          src={book.image}
-          alt={displayTitle}
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-          loading="lazy"
-          decoding="async"
-          onError={(event) => {
-            event.currentTarget.style.display = 'none'
-          }}
-        />
+        <RecoverableImage
+  publicCover
+  hideOnFailure
+  src={book.image}
+  alt={displayTitle}
+  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+  loading="lazy"
+  decoding="async"
+  onError={(event) => {
+    event.currentTarget.style.display = 'none'
+  }}
+/>
 
         {book.isAdult ? (
           <div className="absolute left-2 top-2 rounded-full bg-[#e5484d] px-2.5 py-1 text-[10px] font-extrabold text-white">
