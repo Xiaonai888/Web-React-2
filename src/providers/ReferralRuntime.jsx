@@ -7,12 +7,12 @@ import {getDisplayLanguageId,useDisplayTranslation} from '../utils/displayLangua
 import {createReferralRuntimeRequest,referralData} from '../services/referralRuntimeRequest.js'
 import {createReferralIntentJournal} from '../services/referralIntentJournal.js'
 
-// All flags default off. Withdrawal deliberately remains closed until the
-// independent payment evidence/settlement path passes end-to-end tests.
+// All flags default off. Test withdrawal with an isolated staging database
+// only until payment settlement and the release checks are verified.
 export const REFERRAL_RUNTIME_READY=import.meta.env.VITE_SHADOW_REFERRAL_READ_READY==='true'
 const WRITES_READY=import.meta.env.VITE_SHADOW_REFERRAL_WRITE_READY==='true'
 const QR_READY=import.meta.env.VITE_SHADOW_REFERRAL_QR_READY==='true'
-const WITHDRAWAL_READY=false
+const WITHDRAWAL_READY=REFERRAL_RUNTIME_READY&&WRITES_READY&&QR_READY&&import.meta.env.VITE_SHADOW_REFERRAL_WITHDRAWAL_READY==='true'
 const pages={overview:lazy(()=>import('../pages/ReferralProgramPage.jsx')),transfer:lazy(()=>import('../pages/ReferralTransferPage.jsx')),withdraw:lazy(()=>import('../pages/ReferralWithdrawalPage.jsx')),payment:lazy(()=>import('../pages/ReferralBankQrPage.jsx'))}
 function subscribe(listener){const off=subscribeReaderAccountChanges(listener);window.addEventListener('focus',listener);return ()=>{off();window.removeEventListener('focus',listener)}}
 export function ReferralRoute({page='overview'}){
