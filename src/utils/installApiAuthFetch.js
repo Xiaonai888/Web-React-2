@@ -11,6 +11,84 @@ let lastShownReport = ''
 
 const AUTH_POPUP_ENABLED = false
 
+// Suppress only known background requests after a confirmed terminal 401.
+// Exact-token matching keeps a newly logged-in or renewed token unaffected.
+const TERMINAL_READER_AUTH_CODES = new Set([
+  'READER_SESSION_EXPIRED',
+  'READER_SESSION_REVOKED',
+  'TOKEN_EXPIRED',
+])
+
+const READER_BACKGROUND_ROUTES = new Set([
+  'GET /api/reader/offline-control',
+  'GET /api/authors/me/page-notifications/unread-count',
+  'GET /api/authors/me/page-notifications/stream',
+  'GET /api/authors/me/49-day-event',
+  'GET /api/authors/me/daily-80-event',
+  'GET /api/authors/me/daily-50-event',
+  'GET /api/authors/me/dashboard-badges',
+  'POST /api/reader-presence/heartbeat',
+  'GET /api/reading-progress',
+  'GET /api/tasks/check-in',
+  'GET /api/notifications/unread-count',
+  'GET /api/purchase/premium/status',
+  'GET /api/reader/subscriptions/unread-today-count',
+  'GET /api/purchase/credit-notices/next',
+])
+
+const rejectedReaderTokens = new Map()
+const MAX_REJECTED_READER_TOKENS = 8
+
+function rememberRejectedReaderToken(token, code) {
+  if (!getReaderSessionIdentity(token)) return
+  if (!TERMINAL_READER_AUTH_CODES.has(code)) return
+  if (rejectedReaderTokens.has(token)) return
+
+  rejectedReaderTokens.set(token, {
+    code,
+    rejectedAt: new Date().toISOString(),
+    blocked: 0,
+  })
+
+  while (rejectedReaderTokens.size > MAX_REJECTED_READER_TOKENS) {
+    rejectedReaderTokens.delete(rejectedReaderTokens.keys().next().value)
+  }
+}
+
+function blockRejectedReaderRequest(token, path, method, signal) {
+  if (!token || !READER_BACKGROUND_ROUTES.has(`${method} ${path}`)) return null
+  const rejected = rejectedReaderTokens.get(token)
+  if (!rejected) return null
+
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason || new DOMException('Request aborted', 'AbortError'))
+  }
+
+  rejected.blocked += 1
+  if (rejected.blocked === 1 || rejected.blocked % 25 === 0) {
+    writeDiagnostic('shadow_reader_request_guard_v1', {
+      code: rejected.code,
+      rejected_at: rejected.rejectedAt,
+      last_blocked_at: new Date().toISOString(),
+      last_route: `${method} ${path}`,
+      blocked_requests: rejected.blocked,
+    })
+  }
+
+  return Promise.resolve(new Response(JSON.stringify({
+    ok: false,
+    code: rejected.code,
+    message: 'Reader session is invalid or expired',
+  }), {
+    status: 401,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Shadow-Local-Guard': '1',
+    },
+  }))
+}
+
 
 function tokenStatus(token) {
   if (!token) return 'MISSING'
@@ -201,8 +279,11 @@ function alignReaderAuthorization(headers, activeToken, path) {
 
 function inspectAuthResponse(response, requestToken, path) {
   if (response.status !== 401 && response.status !== 403) return
-  response.clone().json().then((data) => {
+  return response.clone().json().then((data) => {
     const code = String(data?.code || '')
+    if (response.status === 401 && TERMINAL_READER_AUTH_CODES.has(code)) {
+      rememberRejectedReaderToken(requestToken, code)
+    }
     if (![
       'TOKEN_REQUIRED',
       'TOKEN_INVALID',
@@ -241,9 +322,9 @@ function inspectAuthResponse(response, requestToken, path) {
 
 
 function handleReaderSessionResponse(fetchPromise, requestToken, path) {
-  return fetchPromise.then((response) => {
+  return fetchPromise.then(async (response) => {
     if (path === '/api/users/login' || path === '/api/users/login/verify') inspectLoginResponse(response)
-    inspectAuthResponse(response, requestToken, path)
+    await inspectAuthResponse(response, requestToken, path)
     const renewedToken = response.headers.get('X-Reader-Token')
     if (renewedToken && (tokenStatus(renewedToken) !== 'SESSION_FIELDS_PRESENT' || !isSameReaderSession(requestToken, renewedToken))) {
       reportAuthFailure('INVALID_RENEWAL_TOKEN_RECEIVED', {
@@ -319,6 +400,15 @@ export function installApiAuthFetch() {
       new Headers(init.headers || {}).forEach((value, key) => originalHeaders.set(key, value))
       const authorization = originalHeaders.get('Authorization') || ''
       const explicitToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
+
+      const blockedResponse = blockRejectedReaderRequest(
+        explicitToken,
+        url.pathname,
+        method,
+        init.signal || (input instanceof Request ? input.signal : undefined)
+      )
+      if (blockedResponse) return blockedResponse
+
       if (url.pathname.startsWith('/api/') && alreadyRequiresPreflight(method, originalHeaders)) {
         if (!originalHeaders.has('X-Shadow-Page')) originalHeaders.set('X-Shadow-Page', pageAttributionValue())
         if (!originalHeaders.has('X-Shadow-Visibility')) originalHeaders.set('X-Shadow-Visibility', document.visibilityState)
@@ -345,6 +435,15 @@ if (!headers.has('X-Shadow-Visibility') && url.pathname.startsWith('/api/')) {
 
 const authorization = headers.get('Authorization') || ''
     const requestToken = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
+
+    const blockedResponse = blockRejectedReaderRequest(
+      requestToken,
+      url.pathname,
+      method,
+      init.signal || (input instanceof Request ? input.signal : undefined)
+    )
+    if (blockedResponse) return blockedResponse
+
     if (input instanceof Request) {
       return handleReaderSessionResponse(nativeFetch(new Request(input, { ...init, headers })), requestToken, url.pathname)
     }
