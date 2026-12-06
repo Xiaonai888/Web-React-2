@@ -22,6 +22,9 @@ import { listRememberedReaderAccounts, forgetRememberedReaderAccount, rememberRe
 import { beginReaderAccountSwitch, clearReaderAccountSwitchIntent } from '../../utils/readerAccountSwitchIntent'
 import ReaderAccountChooser from '../../components/reader-account/ReaderAccountChooser'
 import { logoutActiveReader, readerLogoutErrorMessage } from '../../utils/readerLogout'
+import {
+  seoOnboardingDestination
+} from '../../seo/seoReturnTo.js'
 
 const SettingsSheet = lazy(() => import('../../components/Me/MeSettingsSheet'))
 
@@ -371,7 +374,13 @@ const finishStoryOnboarding = (reason) => {
 
   setStoryOnboardingId('')
 
-  const destination = sellerOnboardingDestination(
+  const destination =
+  sellerOnboardingDestination(
+    location.state,
+    activeReaderId,
+    reason
+  ) ||
+  seoOnboardingDestination(
     location.state,
     activeReaderId,
     reason
