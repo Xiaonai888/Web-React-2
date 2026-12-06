@@ -8,6 +8,8 @@ import {
   loadHomeCache,
   saveHomeCache,
 } from '../utils/homeDataCache'
+import RecoverableImage from './common/RecoverableImage'
+
 
 registerTranslationNamespace('trendingNowSection', {
   en: {
@@ -102,17 +104,19 @@ function TrendingBookCard({ book, onOpen, t }) {
       className="group block w-full min-w-0 border-0 bg-transparent p-0 text-left"
     >
       <div className="relative aspect-[2/3] overflow-hidden rounded-[8px] bg-[#202124] shadow-sm">
-        <img
-          src={book.image}
-          alt={displayTitle}
-          className="pointer-events-none h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-          loading="lazy"
-          decoding="async"
-          draggable="false"
-          onError={(event) => {
-            event.currentTarget.src = '/assets/New Arrival/New Arrival 1.jpg'
-          }}
-        />
+        <RecoverableImage
+  publicCover
+  fallbackSrc="/assets/New Arrival/New Arrival 1.jpg"
+  src={book.image}
+  alt={displayTitle}
+  className="pointer-events-none h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+  loading="lazy"
+  decoding="async"
+  draggable="false"
+  onError={(event) => {
+    event.currentTarget.src = '/assets/New Arrival/New Arrival 1.jpg'
+  }}
+/>
 
         {book.isAdult ? (
           <div className="absolute bottom-2 left-2 rounded-full bg-[#e5484d] px-2.5 py-1 text-[10px] font-extrabold text-white">
