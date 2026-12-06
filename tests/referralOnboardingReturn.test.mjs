@@ -1,0 +1,11 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {readReferralAuthState,buildReferralOnboardingState,referralOnboardingDestination} from '../src/utils/referralOnboardingReturn.js'
+const reader='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222'
+const target='/me/referral?ref=ABCD1234',state={returnTo:target}
+test('preserves canonical referral route across auth links',()=>assert.deepEqual(readReferralAuthState({...state,returnState:{untrusted:true}}),state))
+test('accepts valid boundary lengths',()=>{assert.ok(readReferralAuthState({returnTo:'/me/referral?ref='+'A'.repeat(32)}));assert.equal(readReferralAuthState({returnTo:'/me/referral?ref='+'A'.repeat(33)}),null)})
+test('rejects external and malformed paths',()=>{for(const returnTo of ['https://example.com/me/referral?ref=ABCD1234','//evil.test','/me/referral/transfer?ref=ABCD1234','/me/referral?ref=ABCD1234&ref=ZZZZ9999','/me/referral?ref=ABCD1234#x','/me/referral?ref=ABCD1234\n','/me/referral?ref=abcd1234','/me/referral?ref=%41BCD1234','/me/referral?ref=ABC','/story/x',null])assert.equal(readReferralAuthState({returnTo}),null)})
+test('scopes continuation to registered reader',()=>{const pending=buildReferralOnboardingState(state,reader);assert.equal(pending.referralOnboardingReturn.readerId,reader);assert.deepEqual(referralOnboardingDestination(pending,reader,'continue'),{path:target,state:null});assert.equal(referralOnboardingDestination(pending,other,'continue'),null)})
+test('skip continues without binding, settings does not redirect',()=>{const pending=buildReferralOnboardingState(state,reader);assert.deepEqual(referralOnboardingDestination(pending,reader,'skip'),{path:target,state:null});assert.equal(referralOnboardingDestination(pending,reader,'settings'),null)})
+test('rejects invalid IDs, missing state and modified metadata',()=>{assert.equal(buildReferralOnboardingState(state,'guest'),null);assert.equal(buildReferralOnboardingState(null,reader),null);assert.equal(referralOnboardingDestination(null,reader),null);assert.equal(referralOnboardingDestination({referralOnboardingReturn:{version:2,readerId:reader,returnTo:target}},reader),null);assert.equal(referralOnboardingDestination({referralOnboardingReturn:{version:1,readerId:reader,returnTo:'//evil.test'}},reader),null)})
