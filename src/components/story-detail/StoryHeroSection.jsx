@@ -4,6 +4,7 @@ import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { Link } from 'react-router-dom'
 import { Download } from 'lucide-react'
+import RecoverableImage from '../common/RecoverableImage'
 
 registerTranslationNamespace('storyHeroSection', {
   en: {
@@ -285,12 +286,14 @@ export default function StoryHeroSection({ story, episodeCount, onBack, bookmark
       <div className="relative h-[56.25vw] min-h-[200px] max-h-[520px] w-full overflow-hidden">
         <div className="absolute inset-0">
           {activeSlide?.image_url ? (
-            <img
-              key={activeSlide.image_url}
-              src={activeSlide.image_url}
-              alt={story?.title || t('storyHeroSection.storySlide')}
-              className="h-full w-full object-cover transition-opacity duration-700"
-            />
+            <RecoverableImage
+  publicCover
+  priority
+  key={activeSlide.image_url}
+  src={activeSlide.image_url}
+  alt={story?.title || t('storyHeroSection.storySlide')}
+  className="h-full w-full object-cover transition-opacity duration-700"
+/>
           ) : (
             <div className="h-full w-full bg-gradient-to-br from-[#111827] via-[#1f2937] to-[#312e81]" />
           )}
