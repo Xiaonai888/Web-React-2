@@ -1,4 +1,4 @@
-import { mangaApiOrigin, traceMangaUpload } from './mangaUploadConsoleTrace'
+import { traceMangaUpload } from './mangaUploadConsoleTrace'
 
 export const MANGA_MAX_PAGES = 100
 export const MANGA_MIN_PUBLISH_PAGES = 10
@@ -16,8 +16,6 @@ const STANDARD_OPTIMIZE_TARGET_BYTES = 1536 * 1024
 const STANDARD_OPTIMIZE_MAX_WIDTH = 1440
 const STANDARD_OPTIMIZE_MAX_PIXELS = 16_000_000
 const STANDARD_OPTIMIZE_QUALITIES = [0.92, 0.9, 0.88, 0.86]
-const MANGA_V2_JOB_POLL_MS = 5000
-const MANGA_V2_JOB_TIMEOUT_MS = 30 * 60 * 1000
 
 function createObjectUrl(file) {
   return URL.createObjectURL(file)
@@ -449,274 +447,11 @@ function normalizeMangaUploadResult(data) {
   }
 }
 
-function waitForMangaPoll(ms, signal) {
-  if (signal?.aborted) {
-    return Promise.reject(
-      new Error('Upload canceled.')
-    )
-  }
-
-  return new Promise((resolve, reject) => {
-    let timer = null
-
-    const cleanup = () => {
-      if (timer) {
-        clearTimeout(timer)
-      }
-
-      signal?.removeEventListener(
-        'abort',
-        onAbort
-      )
-    }
-
-    const onAbort = () => {
-      cleanup()
-      reject(new Error('Upload canceled.'))
-    }
-
-    timer = setTimeout(() => {
-      cleanup()
-      resolve()
-    }, ms)
-
-    signal?.addEventListener(
-      'abort',
-      onAbort,
-      { once: true }
-    )
-  })
-}
-
-function mangaV2PollDelay(startedAt) {
-  const elapsed = Date.now() - startedAt
-  if (elapsed >= 120000) return 15000
-  if (elapsed >= 30000) return 10000
-  return MANGA_V2_JOB_POLL_MS
-}
-
-async function waitForMangaV2Job({
-  apiBaseUrl,
-  token,
-  jobId,
-  statusUrl,
-  signal,
-  onJobStatus,
-}) {
-  const safeJobId = String(jobId || '').trim()
-
-  if (!safeJobId) {
-    throw new Error(
-      'The server queued the manga page without a job ID. [queue: MANGA_JOB_ID_MISSING]'
-    )
-  }
-
-  const relativeStatusUrl =
-    String(statusUrl || '').trim() ||
-    `/api/story-media/manga-page-v2/jobs/${safeJobId}`
-
-  const requestUrl =
-    /^https?:\/\//i.test(relativeStatusUrl)
-      ? relativeStatusUrl
-      : `${apiBaseUrl}${relativeStatusUrl}`
-
-  const startedAt = Date.now()
-  let networkFailures = 0
-  traceMangaUpload('job-poll', {
-    state: 'start',
-    jobTag: safeJobId.slice(-8),
-    apiOrigin: mangaApiOrigin(requestUrl),
-  })
-
-  while (
-    Date.now() - startedAt <
-    MANGA_V2_JOB_TIMEOUT_MS
-  ) {
-    if (signal?.aborted) {
-      throw new Error('Upload canceled.')
-    }
-
-    let response
-
-    try {
-      response = await fetch(requestUrl, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        cache: 'no-store',
-        signal,
-      })
-    } catch (error) {
-      if (signal?.aborted) {
-        throw new Error('Upload canceled.')
-      }
-      networkFailures += 1
-      traceMangaUpload('job-poll-network', {
-        state: 'retry',
-        jobTag: safeJobId.slice(-8),
-        errorName: String(error?.name || ''),
-        message: String(error?.message || ''),
-        retryCount: networkFailures,
-        waitSeconds: Math.round((Date.now() - startedAt) / 1000),
-        apiOrigin: mangaApiOrigin(requestUrl),
-      }, 'warn')
-
-      await waitForMangaPoll(
-        mangaV2PollDelay(startedAt),
-        signal
-      )
-      continue
-    }
-
-      const data =
-      await response
-        .json()
-        .catch(() => ({}))
-
-    const jobStatus = String(data?.status || data?.stage || 'unknown').toLowerCase()
-    const diagnostics = data?.queue_diagnostic
-    const hasDiagnostic = Boolean(diagnostics && typeof diagnostics === 'object' && diagnostics.code)
-    traceMangaUpload('job-poll-response', {
-      state: 'received',
-      jobTag: safeJobId.slice(-8),
-      apiOrigin: mangaApiOrigin(requestUrl),
-      httpStatus: response.status,
-      jobStatus,
-      code: String(diagnostics?.code || data?.error?.code || data?.code || ''),
-      attempts: Number(data?.attempt_count || 0),
-      maxAttempts: Number(data?.max_attempts || 0),
-      diagnosticPresent: hasDiagnostic,
-      workerState: String(diagnostics?.worker_state || 'unknown'),
-      admissionReason: String(diagnostics?.admission_reason || 'unknown'),
-      memoryUsedMb: Number(diagnostics?.memory?.used_mb || 0),
-      memoryLimitMb: Number(diagnostics?.memory?.limit_mb || 0),
-      waitSeconds: Math.round((Date.now() - startedAt) / 1000),
-    }, !response.ok || data?.ok === false ? 'warn' : 'info')
-    if (response.ok && jobStatus === 'queued' && !hasDiagnostic) {
-      traceMangaUpload('job-diagnostics-missing', {
-        state: 'backend-response-missing-field',
-        jobTag: safeJobId.slice(-8),
-        apiOrigin: mangaApiOrigin(requestUrl),
-        httpStatus: response.status,
-        code: 'MANGA_QUEUE_DIAGNOSTIC_MISSING',
-        message: 'Job is queued, but Backend response has no queue_diagnostic.code. This does NOT identify the reason Worker did not claim it.',
-      }, 'warn')
-    }
-
-    if (response.ok && data?.ok !== false && typeof onJobStatus === 'function') {
-      try { onJobStatus(data) } catch {}
-    }
-
-    if (
-      !response.ok ||
-      data.ok === false
-    ) {
-      const stage = String(
-        data.stage || 'status'
-      )
-      const code = String(
-        data.code ||
-        `HTTP_${response.status}`
-      )
-      const message =
-        data.message ||
-        'Manga processing status could not be loaded.'
-
-      if (
-        response.status >= 500 &&
-        response.status < 600
-      ) {
-        await waitForMangaPoll(
-          mangaV2PollDelay(startedAt),
-          signal
-        )
-        continue
-      }
-
-      throw new Error(
-        `${message} [${stage}: ${code}]`
-      )
-    }
-
-    const status =
-      String(
-        data.status ||
-        data.stage ||
-        ''
-      )
-        .trim()
-        .toLowerCase()
-
-    if (status === 'done') {
-      traceMangaUpload('job-complete', {
-        jobTag: safeJobId.slice(-8),
-        state: 'done',
-        waitSeconds: Math.round((Date.now() - startedAt) / 1000),
-      })
-      return normalizeMangaUploadResult(
-        data
-      )
-    }
-
-    if (
-      status === 'failed' ||
-      status === 'cancelled'
-    ) {
-      const errorData =
-        data.error &&
-        typeof data.error === 'object'
-          ? data.error
-          : {}
-      const code =
-        String(
-          errorData.code ||
-          data.code ||
-          'MANGA_PROCESSING_FAILED'
-        )
-      const message =
-        errorData.message ||
-        data.message ||
-        'The manga page could not be processed.'
-
-      traceMangaUpload('job-failed', {
-        jobTag: safeJobId.slice(-8),
-        state: 'failed',
-        code,
-        message,
-        waitSeconds: Math.round((Date.now() - startedAt) / 1000),
-      }, 'error')
-      throw new Error(
-        `${message} [process: ${code}]`
-      )
-    }
-
-    await waitForMangaPoll(
-      mangaV2PollDelay(startedAt),
-      signal
-    )
-  }
-
-  traceMangaUpload('job-timeout', {
-    state: 'timeout',
-    code: 'MANGA_PROCESSING_TIMEOUT',
-    jobTag: safeJobId.slice(-8),
-    waitSeconds: Math.round((Date.now() - startedAt) / 1000),
-    apiOrigin: mangaApiOrigin(requestUrl),
-  }, 'error')
-  throw new Error(
-    'Manga processing is taking longer than expected. Please try again later. [queue: MANGA_PROCESSING_TIMEOUT]'
-  )
-}
-
-
 export async function uploadMangaPageFile({
   token,
   file,
   onProgress,
-  onJobStatus,
   signal,
-  useV2 = true,
 }) {
   if (!file) {
     throw new Error('Choose a manga page first.')
@@ -743,73 +478,66 @@ export async function uploadMangaPageFile({
       : 'https://shadow-backend-kucw.onrender.com'
   )).replace(/\/+$/, '')
 
-  const {
-    stageMangaDirectUpload,
-    stageMangaDevicePartsUpload,
-  } = await import('./mangaDirectUploadClient')
+  // Device-only: a failed device upload must never enqueue a Render media job.
+  try {
+    const { stageMangaDevicePartsUpload } =
+      await import('./mangaDirectUploadClient')
 
-  if (import.meta.env.VITE_MANGA_DEVICE_PARTS_ENABLED === 'true') {
+    const deviceResult = await stageMangaDevicePartsUpload({
+      token,
+      file,
+      apiBaseUrl,
+      signal,
+      onProgress,
+    })
+
+    const normalized = normalizeMangaUploadResult(deviceResult)
+
+    traceMangaUpload('device-first-complete', {
+      state: 'done',
+      partCount: normalized.parts?.length || 0,
+    })
+
     try {
-      const deviceResult = await stageMangaDevicePartsUpload({
-        token,
-        file,
-        apiBaseUrl,
-        signal,
-        onProgress,
+      onProgress?.({
+        loaded: normalized.fileSize || file.size,
+        total: normalized.fileSize || file.size,
+        percent: 100,
+        processing: false,
+        deviceFirst: true,
       })
+    } catch {}
 
-      const normalized = normalizeMangaUploadResult(deviceResult)
+    return normalized
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') throw error
 
-      traceMangaUpload('device-first-complete', {
-        state: 'done',
-        partCount: normalized.parts?.length || 0,
-      })
+    const failure = error instanceof Error
+      ? error
+      : new Error(String(error?.message || error || 'Manga upload failed.'))
 
-      try {
-        onProgress?.({
-          loaded: normalized.fileSize || file.size,
-          total: normalized.fileSize || file.size,
-          percent: 100,
-          processing: false,
-          deviceFirst: true,
-        })
-      } catch {}
+    // Stop automatic queue retries; the author may retry the device path manually.
+    failure.permanent = true
+    failure.code = String(error?.code || 'MANGA_DEVICE_UPLOAD_FAILED')
+    failure.stage = String(error?.stage || 'upload')
+    if (error?.status != null) failure.status = error.status
 
-      return normalized
-    } catch (error) {
-      if (signal?.aborted) throw error
-
-      if (error?.fallbackSafe !== true) {
-        if (error && typeof error === 'object') {
-          error.permanent = true
-        }
-        throw error
-      }
-
-      traceMangaUpload('device-first-fallback', {
-        state: 'fallback',
-        code: String(error?.code || 'DEVICE_NOT_SUPPORTED'),
-        message: String(error?.message || '').slice(0, 160),
-      }, 'warn')
+    // Older device processors may still emit a legacy worker suggestion.
+    // Preserve its diagnostic code but never recommend the retired path.
+    if (failure.code === 'DEVICE_IMAGE_TOO_LARGE_USE_WORKER') {
+      failure.message = 'This Manga image exceeds the device limit. Split it into smaller images and retry. [device_process: DEVICE_IMAGE_TOO_LARGE_USE_WORKER]'
+    } else if (/must use the existing server worker/i.test(failure.message)) {
+      failure.message = `This Manga image cannot be processed on this device. Use a supported image or split it into smaller images and retry. [device_process: ${failure.code}]`
     }
+
+    traceMangaUpload('device-only-failed', {
+      state: 'failed',
+      code: failure.code,
+      message: failure.message.slice(0, 160),
+    }, 'warn')
+
+    throw failure
   }
-
-  const staged = await stageMangaDirectUpload({
-    token,
-    file,
-    apiBaseUrl,
-    signal,
-    onProgress,
-  })
-
-  return waitForMangaV2Job({
-    apiBaseUrl,
-    token,
-    jobId: staged.job_id,
-    statusUrl: staged.status_url,
-    signal,
-    onJobStatus,
-  })
 }
 
 
