@@ -69,11 +69,15 @@ export default function AuthorDaily80DashboardCard() {
     let release80Request = () => {}
     let release49Request = () => {}
     let lastRefreshAt = 0
+    let inFlight = false
 
     async function loadEvent(force = false) {
+      if (ignore || inFlight) return
+
       const token = getAuthToken()
       if (!token) return
 
+      inFlight = true
       lastRefreshAt = Date.now()
       release80Request()
       release49Request()
@@ -124,6 +128,7 @@ export default function AuthorDaily80DashboardCard() {
         release49Request()
         release80Request = () => {}
         release49Request = () => {}
+        inFlight = false
       }
     }
 
@@ -132,7 +137,7 @@ export default function AuthorDaily80DashboardCard() {
         document.visibilityState === 'visible' &&
         Date.now() - lastRefreshAt >= 5 * 60 * 1000
       ) {
-        void loadEvent(true)
+        void loadEvent()
       }
     }
 
