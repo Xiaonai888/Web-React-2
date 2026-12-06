@@ -1276,11 +1276,12 @@ navigate('/me', {
               />
               <span>
                 {t('registerPage.agreeTo')}{' '}
-                                <Link
+                               <Link
   to="/terms"
   className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
-                  {t('registerPage.termsPolicies')}
-                </Link>
+>
+  {t('registerPage.termsPolicies')}
+</Link>
                 .
               </span>
             </label>
