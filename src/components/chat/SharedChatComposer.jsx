@@ -19,7 +19,6 @@ export default function SharedChatComposer({
   onComingSoon,
   receiptAction = null,
   variant = 'reader',
-  variant = 'reader',
   labels,
   theme,
 }) {
