@@ -1,7 +1,5 @@
 import { mangaApiOrigin, traceMangaUpload } from './mangaUploadConsoleTrace'
 
-const MAX_MANGA_BYTES = 5 * 1024 * 1024
-const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const MANGA_DIRECT_ENDPOINT = '/api/story-media/manga-direct'
 const INIT_TIMEOUT_MS = 20000
 const FINALIZE_TIMEOUT_MS = 45000
@@ -48,27 +46,30 @@ function isPermanentResponse(code, status, stage) {
     'MANGA_DIRECT_RATE_LIMIT',
     'MANGA_DIRECT_TOKEN_INVALID',
     'MANGA_DIRECT_OWNER_MISMATCH',
+    'MANGA_DEVICE_PARTS_DISABLED',
+    'MANGA_SERVER_PROCESSING_RETIRED',
   ].includes(code)) {
     return code !== 'MANGA_DIRECT_RATE_LIMIT'
   }
-  if ([400, 401, 403, 404, 405, 413, 415, 422].includes(status)) return true
-  if (stage === 'init' && status >= 500) return true
+  if ([400, 401, 403, 404, 405, 410, 413, 415, 422].includes(status)) return true
+  if ((stage === 'init' || stage === 'device-parts/init') && status >= 500) return true
   if (stage === 'put' && status >= 500) return true
   return false
 }
 
 function requestTimeout(route) {
-  if (route === 'init' || route === 'device-parts/init') {
-    return INIT_TIMEOUT_MS
-  }
-
-  if (route === 'finalize' || route === 'device-parts/finalize') {
-    return FINALIZE_TIMEOUT_MS
-  }
-
+  if (route === 'device-parts/init') return INIT_TIMEOUT_MS
+  if (route === 'device-parts/finalize') return FINALIZE_TIMEOUT_MS
   return CANCEL_TIMEOUT_MS
 }
+
 async function postJson(baseUrl, route, token, body, signal) {
+  // Only metadata APIs and cancellation of an existing legacy session are allowed.
+  if (!['device-parts/init', 'device-parts/finalize', 'cancel'].includes(route)) {
+    throw uploadError('Server-side Manga processing has been retired.', {
+      code: 'MANGA_SERVER_PROCESSING_RETIRED', stage: route, status: 410, permanent: true,
+    })
+  }
   if (signal?.aborted) throw canceled(route)
 
   const startedAt = Date.now()
@@ -120,7 +121,7 @@ async function postJson(baseUrl, route, token, body, signal) {
       })
     }
 
-        traceMangaUpload(`backend-${route}`, {
+    traceMangaUpload(`backend-${route}`, {
       state: 'response',
       httpStatus: response.status,
       code: String(data.code || ''),
@@ -152,16 +153,16 @@ async function postJson(baseUrl, route, token, body, signal) {
       elapsedMs: Date.now() - startedAt,
       apiOrigin: mangaApiOrigin(baseUrl),
     }, signal?.aborted ? 'warn' : 'error')
-    if (error?.code) throw error
     if (signal?.aborted) throw canceled(route)
     if (timedOut) {
       throw uploadError(`Manga ${route} request timed out.`, {
         code: `MANGA_DIRECT_${route.toUpperCase()}_TIMEOUT`,
         stage: route,
         status: 408,
-        permanent: route === 'finalize',
+        permanent: route === 'device-parts/finalize',
       })
     }
+    if (error?.code) throw error
     throw uploadError('Could not reach the Manga direct upload server. Check your connection.', {
       code: `MANGA_DIRECT_${route.toUpperCase()}_NETWORK_ERROR`,
       stage: route,
@@ -271,6 +272,7 @@ export function isMangaDirectFallbackSafe() {
   return false
 }
 
+// Existing-session cleanup only. Never starts a new upload or processing job.
 export async function cancelMangaDirectUpload({ token, uploadToken, apiBaseUrl } = {}) {
   if (!token || !uploadToken) return false
   const result = await postJson(backendBaseUrl(apiBaseUrl), 'cancel', token, {
@@ -279,127 +281,15 @@ export async function cancelMangaDirectUpload({ token, uploadToken, apiBaseUrl }
   return result.ok === true
 }
 
-export async function stageMangaDirectUpload({
-  token,
-  file,
-  apiBaseUrl,
-  signal,
-  onProgress,
-} = {}) {
-  if (!token) {
-    throw uploadError('Sign in before uploading Manga pages.', {
-      code: 'MANGA_DIRECT_UNAUTHORIZED',
-      stage: 'init',
-      status: 401,
-      permanent: true,
-    })
-  }
-
-  if (!(file instanceof Blob) || file.size < 16 || file.size > MAX_MANGA_BYTES) {
-    throw uploadError('Manga page must be 5 MB or smaller.', {
-      code: 'MANGA_DIRECT_SIZE_INVALID',
-      stage: 'init',
-      status: 413,
-      permanent: true,
-    })
-  }
-
-  const mimeType = String(file.type || '').trim().toLowerCase()
-  if (!ALLOWED_TYPES.has(mimeType)) {
-    throw uploadError('Manga Direct Upload supports JPEG, PNG and WebP images.', {
-      code: 'MANGA_DIRECT_TYPE_UNSUPPORTED',
-      stage: 'init',
-      status: 415,
-      permanent: true,
-    })
-  }
-
-  if (signal?.aborted) throw canceled('init')
-
-  const baseUrl = backendBaseUrl(apiBaseUrl)
-  const session = await postJson(baseUrl, 'init', token, {
-    file_name: String(file.name || 'manga-page').slice(0, 240),
-    file_size: file.size,
-    mime_type: mimeType,
-  }, signal)
-
-  const signedUrl = String(session.upload_url || '')
-  const uploadToken = String(session.upload_token || '')
-  const requiredType = String(session.required_headers?.['Content-Type'] || mimeType).toLowerCase()
-
-  if (!/^https:\/\//i.test(signedUrl) || !uploadToken || requiredType !== mimeType) {
-    throw uploadError('Direct Manga upload session is incomplete.', {
-      code: 'MANGA_DIRECT_SESSION_INVALID',
-      stage: 'init',
-      permanent: true,
-    })
-  }
-
-  let fileUploaded = false
-
-  try {
-    await uploadSignedFile({
-      url: signedUrl,
-      file,
-      mimeType,
-      signal,
-      onProgress,
-    })
-    fileUploaded = true
-
-    if (signal?.aborted) throw canceled('put')
-
-    const result = await postJson(baseUrl, 'finalize', token, {
-      upload_token: uploadToken,
-    }, signal)
-
-    const jobId = String(result.job_id || '')
-    if (!jobId || !result.status_url) {
-      throw uploadError('Manga processing job was not returned.', {
-        code: 'MANGA_DIRECT_JOB_MISSING',
-        stage: 'finalize',
-        permanent: true,
-      })
-    }
-
-        traceMangaUpload('finalize-job', {
-      state: 'queued',
-      jobStatus: String(result.status || 'queued'),
-      code: String(result.code || ''),
-      jobTag: jobId.slice(-8),
-    })
-
-    try {
-      onProgress?.({
-        loaded: file.size,
-        total: file.size,
-        percent: 100,
-        speedBytesPerSecond: 0,
-        processing: true,
-      })
-    } catch {}
-
-    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('shadow-manga-r2-accepted', {
-        detail: { jobId, uploadId: String(result.upload_id || '') },
-      }))
-    }
-
-    return result
-  } catch (error) {
-    if (!fileUploaded) {
-      try {
-        await cancelMangaDirectUpload({
-          token,
-          uploadToken,
-          apiBaseUrl: baseUrl,
-        })
-      } catch {}
-    }
-    throw error
-  }
+// Compatibility export for older callers; no network request is made.
+export async function stageMangaDirectUpload() {
+  throw uploadError('Manga must be processed on your device. Refresh Shadow and try again.', {
+    code: 'MANGA_SERVER_PROCESSING_RETIRED',
+    stage: 'device_process',
+    status: 410,
+    permanent: true,
+  })
 }
-
 
 function isTrustedMangaDeviceUploadUrl(value) {
   try {
@@ -421,13 +311,11 @@ export async function stageMangaDevicePartsUpload({
   const baseUrl = backendBaseUrl(apiBaseUrl)
 
   if (import.meta.env.VITE_MANGA_DEVICE_PARTS_ENABLED !== 'true') {
-    const error = uploadError('Manga device-first is not enabled in this build.', {
+    throw uploadError('Manga device upload is not enabled in this build.', {
       code: 'MANGA_DEVICE_PARTS_DISABLED',
       stage: 'init',
       permanent: true,
     })
-    error.fallbackSafe = true
-    throw error
   }
 
   if (!token) {
@@ -441,7 +329,6 @@ export async function stageMangaDevicePartsUpload({
   if (signal?.aborted) throw canceled('device_process')
 
   let prepared
-
   try {
     const { prepareMangaDeviceParts } = await import('./mangaDevicePartProcessor')
 
@@ -460,8 +347,13 @@ export async function stageMangaDevicePartsUpload({
     }
   } catch (error) {
     if (signal?.aborted || error?.name === 'AbortError') throw error
-    if (error && typeof error === 'object') error.fallbackSafe = true
-    throw error
+    const code = String(error?.code || 'MANGA_DEVICE_PROCESS_FAILED')
+    const message = /USE_WORKER|SOURCE_DIMENSIONS|INPUT_SIZE/.test(code)
+      ? 'This Manga image exceeds the device processing limits. Resize or split the source image and try again.'
+      : /FORMAT_UNSUPPORTED/.test(code)
+        ? 'Use a JPEG, PNG or WebP image supported by your device.'
+        : String(error?.message || 'Your device could not process this Manga image.')
+    throw uploadError(message, { code, stage: 'device_process', permanent: true })
   }
 
   const sourceParts = prepared.parts
@@ -480,29 +372,16 @@ export async function stageMangaDevicePartsUpload({
     })),
   }
 
-  let session
-
-  try {
-    session = await postJson(baseUrl, 'device-parts/init', token, { manifest }, signal)
-  } catch (error) {
-    if (['MANGA_DEVICE_PARTS_DISABLED', 'HTTP_404'].includes(String(error?.code))) {
-      error.fallbackSafe = true
-    }
-    throw error
-  }
-
+  const session = await postJson(baseUrl, 'device-parts/init', token, { manifest }, signal)
   const uploadToken = String(session.upload_token || '')
   const signedParts = Array.isArray(session.parts) ? session.parts : []
 
   if (!uploadToken || signedParts.length !== sourceParts.length) {
-    const error = uploadError('Manga device upload session is incomplete.', {
+    throw uploadError('Manga device upload session is incomplete.', {
       code: 'MANGA_DEVICE_SESSION_INVALID',
       stage: 'init',
       permanent: true,
     })
-
-    error.fallbackSafe = true
-    throw error
   }
 
   const uploads = signedParts.map((signed, index) => {
@@ -514,14 +393,11 @@ export async function stageMangaDevicePartsUpload({
       String(signed.required_headers?.['Content-Type'] || '').toLowerCase() !== 'image/webp' ||
       !isTrustedMangaDeviceUploadUrl(signed.upload_url)
     ) {
-      const error = uploadError('Manga device part upload URL is invalid.', {
+      throw uploadError('Manga device part upload URL is invalid.', {
         code: 'MANGA_DEVICE_SIGNED_URL_INVALID',
         stage: 'init',
         permanent: true,
       })
-
-      error.fallbackSafe = true
-      throw error
     }
 
     return { url: signed.upload_url, file: part.file }
@@ -540,12 +416,7 @@ export async function stageMangaDevicePartsUpload({
       signal,
       onProgress: (progress) => {
         if (signal?.aborted) return
-
-        const loaded = Math.min(
-          totalBytes,
-          uploadedBytes + Number(progress.loaded || 0)
-        )
-
+        const loaded = Math.min(totalBytes, uploadedBytes + Number(progress.loaded || 0))
         onProgress?.({
           loaded,
           total: totalBytes,
@@ -560,7 +431,6 @@ export async function stageMangaDevicePartsUpload({
   }
 
   let result
-
   try {
     result = await postJson(baseUrl, 'device-parts/finalize', token, {
       upload_token: uploadToken,
