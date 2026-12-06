@@ -8,6 +8,7 @@ import { getReaderDeviceKey, persistReaderDeviceKey } from '../../utils/readerDe
 import { activateReaderAccount } from '../../utils/readerAccountSessionManager'
 import { getReaderAccountSwitchIntent, clearReaderAccountSwitchIntent } from '../../utils/readerAccountSwitchIntent'
 import DisplayLanguageMenu from '../../components/common/DisplayLanguageMenu'
+import { getReaderNetworkTicket } from '../../utils/readerNetworkTicket'
 
 registerTranslationNamespace('loginPage', {
   en: {
@@ -222,6 +223,8 @@ export default function LoginPage() {
         throw new Error(t('loginPage.switchAccountMismatch'))
       }
       const deviceKey = await getReaderDeviceKey()
+      const networkTicket = await getReaderNetworkTicket(deviceKey)
+
       const response = await fetch(`${API_BASE_URL}/api/users/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -229,6 +232,7 @@ export default function LoginPage() {
           identifier,
           password,
           deviceKey,
+          networkTicket,
         }),
       })
       const data = await response.json().catch(() => ({}))
@@ -270,12 +274,17 @@ export default function LoginPage() {
     loginPendingRef.current = true
     try {
       setLoading(true)
+            const networkTicket = await getReaderNetworkTicket(
+        challenge.deviceKey
+      )
+
       const response = await fetch(`${API_BASE_URL}/api/users/login/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           challenge_id: challenge.challengeId,
           deviceKey: challenge.deviceKey,
+          networkTicket,
           code: challenge.emailRequired ? emailCode : '',
           pin: challenge.pinRequired ? pin : '',
         }),
