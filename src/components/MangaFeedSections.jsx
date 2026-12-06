@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
+import RecoverableImage from './common/RecoverableImage'
 
 registerTranslationNamespace('mangaFeedSections', {
   en: {
@@ -131,16 +132,18 @@ function MangaCard({ story, onOpen }) {
         className="relative aspect-[2/3] w-full overflow-hidden rounded-[10px] shadow-sm"
         style={{ background: 'var(--shadow-bg-soft)' }}
       >
-        <img
-          src={story.cover_url || '/assets/New Arrival/New Arrival 1.jpg'}
-          alt={story.title || 'Manga cover'}
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.035]"
-          loading="lazy"
-          decoding="async"
-          onError={(event) => {
-            event.currentTarget.src = '/assets/New Arrival/New Arrival 1.jpg'
-          }}
-        />
+       <RecoverableImage
+  publicCover
+  fallbackSrc="/assets/New Arrival/New Arrival 1.jpg"
+  src={story.cover_url || '/assets/New Arrival/New Arrival 1.jpg'}
+  alt={story.title || 'Manga cover'}
+  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.035]"
+  loading="lazy"
+  decoding="async"
+  onError={(event) => {
+    event.currentTarget.src = '/assets/New Arrival/New Arrival 1.jpg'
+  }}
+/>
 
         {story.is_adult ? (
           <span
