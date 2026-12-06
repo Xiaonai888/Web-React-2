@@ -11,7 +11,7 @@ export default function ReferralProgramPage(props) {
   if(!props.userScope || typeof props.request!=='function') return <p role="status">{props.locale==='km'?km.disabled:en.disabled}</p>
   return <ReferralPageInner key={String(props.userScope)} {...props}/>
 }
-function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,locale='en',labels,rewardPolicy,initialReferralCode=''}) {
+function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,locale='en',labels,rewardPolicy,initialReferralCode='',writesReady=false}) {
   const t={...(locale==='km'?km:en),...labels}
   const api=useMemo(()=>createReferralApi(request),[request])
   const [tab,setTab]=useState('overview'),[page,setPage]=useState(1),[revision,setRevision]=useState(0)
@@ -29,9 +29,12 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
   const loadTab=useCallback(signal=>api[tab](page,signal),[api,tab,page])
   const list=useReferralQuery(userScope,tab==='overview'||overview.status!=='success'?null:loadTab,revision)
   const o=overview.data
-  const link=o?.referral_code&&validCode(o.referral_code)?`https://www.shadowerabook.site/?ref=${encodeURIComponent(o.referral_code)}`:''
+  const link =
+  o?.referral_code && validCode(o.referral_code)
+    ? `${window.location.origin}/me/referral?ref=${encodeURIComponent(o.referral_code)}`
+    : ''
   async function mutate(fn,clearBinding=false){
-    if(mutation.current)return
+    if(!writesReady || mutation.current)return
     const c=new AbortController();mutation.current=c;setBusy(true);setNotice('')
     try{await fn(c.signal);if(!c.signal.aborted){if(clearBinding){setCode('');setConsent(false)}refresh()}}
     catch{if(!c.signal.aborted){setNotice(t.failed);refresh()}}
@@ -57,12 +60,12 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
       <nav className="sr-tabs" aria-label={t.title}>{tabs.map(k=><button type="button" key={k} aria-current={tab===k?'page':undefined} onClick={()=>changeTab(k)}>{t[k]}</button>)}</nav>
       {tab==='overview'?<>
         <section className="sr-card"><div className="sr-split"><div><h2>{t.invite}</h2><p className="sr-muted">{t.inviteDesc}</p></div><strong className="sr-rate">10%</strong></div>
-          {link?<><label className="sr-label" htmlFor="sr-code">{t.code}</label><input id="sr-code" readOnly value={o.referral_code}/><label className="sr-label" htmlFor="sr-link">{t.linkLabel}</label><input id="sr-link" readOnly value={link}/><button type="button" className="sr-button sr-primary" onClick={copy}>{t.copy}</button></>:<button type="button" disabled={busy} className="sr-button sr-primary" onClick={()=>mutate(api.ensureCode)}>{t.createCode}</button>}
+          {link?<><label className="sr-label" htmlFor="sr-code">{t.code}</label><input id="sr-code" readOnly value={o.referral_code}/><label className="sr-label" htmlFor="sr-link">{t.linkLabel}</label><input id="sr-link" readOnly value={link}/><button type="button" className="sr-button sr-primary" onClick={copy}>{t.copy}</button></>:<button type="button" disabled={busy||!writesReady} className="sr-button sr-primary" onClick={()=>mutate(api.ensureCode)}>{t.createCode}</button>}
         </section>
         {!o.milestone_granted&&<section className="sr-card"><div className="sr-split"><h2>{t.rewardTitle}</h2><strong>{slots}/10</strong></div><p className="sr-muted">{t.rewardDesc}</p><progress value={slots} max="10" aria-label={t.rewardTitle}/><div className="sr-slots">{Array.from({length:10},(_,i)=><span key={i} className={i<slots?'sr-done':''}>{i<slots?'✓':i+1}</span>)}</div>
           {rewardPolicy?<><div className="sr-metrics"><div><span>{t.reader}</span><strong>{decimal(rewardPolicy.coinsPerReader)} {t.coins}</strong><span>{decimal(rewardPolicy.vouchersPerReader)} {t.vouchers}</span></div><div><span>10 / 10</span><strong>{decimal(rewardPolicy.milestoneCoins)} {t.coins}</strong><span>{decimal(rewardPolicy.milestoneVouchers)} {t.vouchers}</span></div></div></>:<p className="sr-muted">{t.rewardNote}</p>}
         </section>}
-        {o.ever_bound===false&&<section className="sr-card"><h2>{t.join}</h2><form onSubmit={e=>{e.preventDefault();if(validCode(code)&&consent&&!busy)mutate(signal=>api.bind(code,signal),true)}}><input aria-label={t.join} value={code} maxLength={32} autoComplete="off" onChange={e=>setCode(e.target.value.toUpperCase())}/><label className="sr-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{t.consent}</span></label><button type="submit" className="sr-button sr-primary" disabled={busy||!consent||!validCode(code)}>{t.connect}</button></form></section>}
+        {o.ever_bound===false&&<section className="sr-card"><h2>{t.join}</h2><form onSubmit={e=>{e.preventDefault();if(validCode(code)&&consent&&!busy)mutate(signal=>api.bind(code,signal),true)}}><input aria-label={t.join} value={code} maxLength={32} autoComplete="off" onChange={e=>setCode(e.target.value.toUpperCase())}/><label className="sr-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{t.consent}</span></label><button type="submit" className="sr-button sr-primary" disabled={!writesReady||busy||!consent||!validCode(code)}>{t.connect}</button></form></section>}
       </>:<section className="sr-card"><h2>{t[tab]}</h2><StateMessage state={list} t={t} onRetry={refresh}/>{list.status==='success'&&<>{rows.length===0&&<p className="sr-muted">{t.empty}</p>}{rows.map(row=>tab==='readers'?<article className="sr-record" key={row.reader_id}><div><strong>{t.reader} · {String(row.reader_id).slice(0,8)}</strong><small>{t.joined}: {dateText(row.linked_at,locale)}</small><small>{t.expires}: {dateText(row.expires_at,locale)}</small><small>{row.qualified?t.qualified:t.pending}</small></div><div><Diamond value={row.net_commission_diamonds} t={t}/><small>{row.status==='active'?t.active:row.status==='expired'?t.expired:row.status}</small></div></article>:tab==='history'?<article className="sr-record" key={row.id}><div><strong>{t[row.event_kind]||row.event_kind.replaceAll('_',' ')}</strong><small>{dateText(row.created_at,locale)}</small></div><div><Diamond value={row.balance_delta} t={t}/>{Number(row.reserved_delta)!==0&&<small>{t.reserved}: {decimal(row.reserved_delta)}</small>}</div></article>:<article className="sr-record" key={row.id}><div><strong>{row.reward_kind==='milestone'?'10 / 10':`${t.reader} ${row.reward_slot}`}</strong><small>{dateText(row.created_at,locale)}</small></div><div><strong>{decimal(row.coins)} {t.coins}</strong><small>{decimal(row.vouchers)} {t.vouchers}</small></div></article>)}</>}
       <Pager data={list.data} page={page} onPage={setPage} t={t} busy={list.status==='loading'}/></section>}
     </>}
