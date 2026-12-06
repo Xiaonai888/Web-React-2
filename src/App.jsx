@@ -103,6 +103,7 @@ import AuthorTopSupportersPage from './pages/Author/AuthorTopSupportersPage'
 import AuthorMonthlyEarningsPage from './pages/Author/AuthorMonthlyEarningsPage'
 import { syncReaderOneSignalIdentity } from './services/readerOneSignal.service'
 import { AuthorMenuNavigationGuard } from './utils/authorMenuNavigation'
+import MemberContentGate from './components/security/MemberContentGate.jsx'
 
 
 const AuthorAdsCampaignDetailPage = lazy(() => import('./pages/Author/AuthorAdsCampaignDetailPage'))
@@ -466,6 +467,20 @@ function CountryLocalAppGuard({ children }) {
         {labels[4]}
       </a>
     </div>
+  )
+}
+
+function SeoMemberRoute({ children }) {
+  if (
+    import.meta.env.VITE_SHADOW_MEMBER_CONTENT_PROTECTION_ENABLED !== 'true'
+  ) {
+    return children
+  }
+
+  return (
+    <MemberContentGate>
+      {children}
+    </MemberContentGate>
   )
 }
 
@@ -1640,15 +1655,16 @@ const shouldShowOpeningAds =
     </LazyPage>
   }
 />
-      <Route
+     <Route
   path="/story/:storyId/top-fans"
   element={
-    <LazyPage>
-      <StoryTopFansPage />
-    </LazyPage>
+    <SeoMemberRoute>
+      <LazyPage>
+        <StoryTopFansPage />
+      </LazyPage>
+    </SeoMemberRoute>
   }
 />
-
       <Route
   path="/story/:storyId/top-fans-guide"
   element={
@@ -1661,18 +1677,22 @@ const shouldShowOpeningAds =
       <Route
   path="/story/:storyId/episode/:episodeId/reactions"
   element={
-    <LazyPage>
-      <EpisodeReactionsPage />
-    </LazyPage>
+    <SeoMemberRoute>
+      <LazyPage>
+        <EpisodeReactionsPage />
+      </LazyPage>
+    </SeoMemberRoute>
   }
 />
 
-      <Route
+<Route
   path="/story/:storyId/episode/:episodeId/echoes"
   element={
-    <LazyPage>
-      <EpisodeEchoesPage />
-    </LazyPage>
+    <SeoMemberRoute>
+      <LazyPage>
+        <EpisodeEchoesPage />
+      </LazyPage>
+    </SeoMemberRoute>
   }
 />
 
@@ -1963,11 +1983,52 @@ const shouldShowOpeningAds =
         <Route path="/profile/edit" element={<EditProfilePage />} />
         <Route path="/profile/edit/links" element={<EditProfileLinksPage />} />
         <Route path="/profile/:username/:listType" element={<ProfileFollowListPage />} />
-        <Route path="/story/:id" element={<StoryDetailPage />} />
-        <Route path="/story/:storyId/download" element={<LazyPage><StoryBulkDownloadPage /></LazyPage>} />
-        <Route path="/story/:storyId/rating" element={<RatingPage />} />
-        <Route path="/story/:storyId/reaction" element={<ReactionPage />} />
-        <Route path="/story/:storyId/episode/:episodeId" element={<ReaderPage />} />
+        <Route
+  path="/story/:id"
+  element={
+    <SeoMemberRoute>
+      <StoryDetailPage />
+    </SeoMemberRoute>
+  }
+/>
+
+<Route
+  path="/story/:storyId/download"
+  element={
+    <SeoMemberRoute>
+      <LazyPage>
+        <StoryBulkDownloadPage />
+      </LazyPage>
+    </SeoMemberRoute>
+  }
+/>
+
+<Route
+  path="/story/:storyId/rating"
+  element={
+    <SeoMemberRoute>
+      <RatingPage />
+    </SeoMemberRoute>
+  }
+/>
+
+<Route
+  path="/story/:storyId/reaction"
+  element={
+    <SeoMemberRoute>
+      <ReactionPage />
+    </SeoMemberRoute>
+  }
+/>
+
+<Route
+  path="/story/:storyId/episode/:episodeId"
+  element={
+    <SeoMemberRoute>
+      <ReaderPage />
+    </SeoMemberRoute>
+  }
+/>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/terms" element={<TermsPoliciesPage />} />
