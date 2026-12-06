@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { sellerOnboardingDestination } from '../../utils/sellerOnboardingReturn.js'
+import { referralOnboardingDestination } from '../../utils/referralOnboardingReturn.js'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { useAuthorPageNotifications } from '../../providers/AuthorPageNotificationProvider'
 import ShadowInstallCard from '../../components/ShadowInstallCard.jsx'
@@ -381,6 +382,11 @@ const finishStoryOnboarding = (reason) => {
     reason
   ) ||
   seoOnboardingDestination(
+    location.state,
+    activeReaderId,
+    reason
+  ) ||
+  referralOnboardingDestination(
     location.state,
     activeReaderId,
     reason
