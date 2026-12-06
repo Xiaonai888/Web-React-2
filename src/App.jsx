@@ -38,6 +38,10 @@ import ReactionPage from './pages/ReactionPage'
 import LoginPage from './pages/Auth/LoginPage'
 import RegisterPage from './pages/Auth/RegisterPage'
 import Me from './pages/Me/Me'
+import {
+  ReferralRoute,
+  REFERRAL_RUNTIME_READY
+} from './providers/ReferralRuntime.jsx'
 import CreateAuthorPage from './pages/Author/CreateAuthorPage'
 import AuthorDashboardPage from './pages/Author/AuthorDashboardPage'
 import AuthorProfilePage from './pages/Author/AuthorProfilePage'
@@ -657,6 +661,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   new URLSearchParams(location.search).get('source') === 'me'
 
   const shouldHideFooter =
+  location.pathname.startsWith('/me/referral') ||
   hideFooterPaths.includes(location.pathname) ||
   location.pathname === '/author/auto-post' ||
   location.pathname.startsWith('/author/auto-post/') ||
@@ -2035,6 +2040,27 @@ const shouldShowOpeningAds =
         <Route path="/author/page/:pageUsername/help" element={<LazyPage><AuthorPageHelpPage /></LazyPage>} />
         <Route path="/store" element={<ReaderStorePage />} />
         <Route path="/me" element={<Me />} />
+
+{REFERRAL_RUNTIME_READY && (
+  <>
+    <Route
+      path="/me/referral"
+      element={<ReferralRoute page="overview" />}
+    />
+    <Route
+      path="/me/referral/transfer"
+      element={<ReferralRoute page="transfer" />}
+    />
+    <Route
+      path="/me/referral/withdraw"
+      element={<ReferralRoute page="withdraw" />}
+    />
+    <Route
+      path="/me/referral/payment"
+      element={<ReferralRoute page="payment" />}
+    />
+  </>
+)}
 
 {SELLER_RUNTIME_READY && (
   <>
