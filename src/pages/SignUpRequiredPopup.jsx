@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { sellerReaderAuthState } from '../utils/sellerReaderNavigation.js'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 
@@ -98,6 +99,7 @@ export default function SignUpRequiredPopup({ open = false, onClose = () => {} }
   const { t } = useDisplayTranslation()
   const navigate = useNavigate()
   const location = useLocation()
+  const sellerAuth = sellerReaderAuthState(location.pathname, location.state)
   const closeRef = useRef(null)
   const dialogRef = useRef(null)
 
@@ -198,7 +200,9 @@ export default function SignUpRequiredPopup({ open = false, onClose = () => {} }
         <div className="mt-6 flex flex-col gap-2.5 sm:mt-7">
           <button
             type="button"
-            onClick={() => navigate('/register')}
+            onClick={() => navigate('/register',
+  sellerAuth ? { state: sellerAuth } : undefined
+)}
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#9254ef] to-[#5936cf] px-5 py-3 text-[13px] font-extrabold text-white shadow-[0_8px_18px_rgba(105,65,201,0.22)] transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8254e9] sm:text-[15px]"
           >
             <i className="fa-solid fa-user-plus" aria-hidden="true" />
@@ -207,7 +211,9 @@ export default function SignUpRequiredPopup({ open = false, onClose = () => {} }
           </button>
           <button
             type="button"
-            onClick={() => navigate('/login', { state: { returnTo: location.pathname } })}
+            onClick={() => navigate('/login', {
+  state: sellerAuth || { returnTo: location.pathname }
+})}
             className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#e3ddf0] bg-white px-5 py-3 text-[12px] font-extrabold text-[#3c3556] shadow-sm transition hover:bg-[#f7f3ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8254e9] dark:border-[#5b4b70] dark:bg-[#332841] dark:text-[#f4effc] dark:hover:bg-[#453455] sm:text-[14px]"
           >
             <i className="fa-solid fa-right-to-bracket" aria-hidden="true" />
