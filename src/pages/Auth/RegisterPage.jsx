@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { readSellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
 import { buildSellerOnboardingState } from '../../utils/sellerOnboardingReturn.js'
+import { buildReferralOnboardingState, readReferralAuthState } from '../../utils/referralOnboardingReturn.js'
 import TurnstileBox from '../../components/TurnstileBox'
 import Cropper from 'react-easy-crop'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
@@ -861,6 +862,10 @@ navigate('/me', {
     buildSeoOnboardingState(
       location.search,
       newReaderId
+    ) ||
+    buildReferralOnboardingState(
+      location.state,
+      newReaderId
     )
 })
     } catch (error) {
@@ -1271,11 +1276,9 @@ navigate('/me', {
               />
               <span>
                 {t('registerPage.agreeTo')}{' '}
-                <Link
-  
-  state={readSellerReaderAuthState(location.state) || undefined}
+                                <Link
+  to="/terms"
   className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
-                >
                   {t('registerPage.termsPolicies')}
                 </Link>
                 .
@@ -1300,6 +1303,7 @@ navigate('/me', {
   'login',
   readSeoReturnTo(location.search)
 )}
+              state={readSellerReaderAuthState(location.state) || readReferralAuthState(location.state) || undefined}
               className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
             >
               {t('registerPage.login')}
