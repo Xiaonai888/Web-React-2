@@ -1,0 +1,18 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createReferralRuntimeRequest,referralData,referralQrUploadUrl} from '../src/services/referralRuntimeRequest.js'
+import {createReferralIntentJournal} from '../src/services/referralIntentJournal.js'
+const user='00000000-0000-4000-8000-000000000001',review='00000000-0000-4000-8000-000000000002'
+const calls=[]
+const options={ready:true,baseUrl:'https://shadow-backend-kucw.onrender.com',getToken:()=> 'reader-token',isCurrent:()=>true,fetcher:async(url,init)=>{calls.push({url,init});return {ok:true,json:async()=>({ok:true,data:{}})}}}
+const make=(opts={})=>createReferralRuntimeRequest({...options,...opts})
+test('default disabled',async()=>{await assert.rejects(make({ready:false})({path:'/api/referral/overview'}),/NOT_READY/);assert.equal(calls.length,0)})
+test('overview authenticated and noncached',async()=>{assert.deepEqual(referralData(await make()({path:'/api/referral/overview'})),{});const c=calls.at(-1);assert.equal(c.init.headers.Authorization,'Bearer reader-token');assert.equal(c.init.cache,'no-store');assert.equal(c.init.redirect,'error')})
+test('existing history filter supported',async()=>assert.deepEqual(referralData(await make()({path:'/api/referral/history?page=1&kind=transfer'})),{}))
+test('reject cross origin, normalization, arbitrary paths or user injection',async()=>{for(const path of ['https://evil.test/api/referral/overview','/api/referral/../admin/referral/overview','/api/referral/overview?user_id=x','/api/referral/history?page=1&page=2','/api/referral/unknown'])await assert.rejects(make()({path}),/INVALID_REQUEST/)})
+test('write, QR, withdrawal gates independent',async()=>{for(const path of ['code','bind','transfer','withdrawals','payment/profile/init'])await assert.rejects(make()({path:`/api/referral/${path}`,method:'POST',body:{}}),/NOT_READY/);await make({writesReady:true})({path:'/api/referral/code',method:'POST',body:{}});await assert.rejects(make({writesReady:true})({path:'/api/referral/withdrawals',method:'POST',body:{}}),/NOT_READY/);await make({qrReady:true})({path:'/api/referral/payment/profile/review'})})
+test('reject stale account before network',async()=>await assert.rejects(make({isCurrent:()=>false})({path:'/api/referral/overview'}),/SESSION_CHANGED/))
+test('reject response after account switch',async()=>{let current=true;const request=make({isCurrent:()=>current,fetcher:async()=>{current=false;return {ok:true,json:async()=>({ok:true,data:{}})}}});await assert.rejects(request({path:'/api/referral/overview'}),/SESSION_CHANGED/)})
+test('do not retry after uncertain transport error',async()=>{let count=0;await assert.rejects(make({writesReady:true,fetcher:async()=>{count++;throw Error('network')}})({path:'/api/referral/transfer',method:'POST',body:{diamonds:'10',key:review}}),/network/);assert.equal(count,1)})
+test('private R2 upload exact scope and signed headers',()=>{const u=`https://example.r2.cloudflarestorage.com/private/referral-qr-temp/${user}/${review}.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc&X-Amz-SignedHeaders=content-type%3Bcontent-length%3Bhost`;assert.equal(referralQrUploadUrl(u,user,review,'image/png'),u);for(const bad of [u.replace('example.r2.cloudflarestorage.com','evil.test'),u.replace(review,user),u.replace('content-length%3B','')])assert.throws(()=>referralQrUploadUrl(bad,user,review,'image/png'),/QR_UNAVAILABLE/)})
+test('journal missing storage fails closed, not in-memory fallback',async()=>{const journal=createReferralIntentJournal({userId:user,scope:'scope',isCurrent:()=>true,indexedDB:null});await assert.rejects(journal.read('scope','transfer'),/JOURNAL_UNAVAILABLE/);await assert.rejects(journal.read('wrong','transfer'),/SESSION_CHANGED/)})
