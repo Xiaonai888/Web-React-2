@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { readSellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { API_BASE_URL } from '../../config/api'
@@ -415,7 +416,11 @@ export default function LoginPage() {
               </form>
               <div className="mt-6 text-center text-[13px] text-[#8d94a1] dark:text-[var(--shadow-text-secondary)]">
                 {t('loginPage.noAccount')}{' '}
-                <Link to="/register" className="font-extrabold text-[#111827] transition hover:text-[#f6b800] dark:text-[var(--shadow-text-primary)]">
+                <Link
+  to="/register"
+  state={readSellerReaderAuthState(location.state) || undefined}
+  className="font-extrabold text-[#111827] transition hover:text-[#f6b800] dark:text-[var(--shadow-text-primary)]"
+>
                   {t('loginPage.signUp')}
                 </Link>
               </div>
