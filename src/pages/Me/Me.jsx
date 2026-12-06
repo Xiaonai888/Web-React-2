@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { sellerOnboardingDestination } from '../../utils/sellerOnboardingReturn.js'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { useAuthorPageNotifications } from '../../providers/AuthorPageNotificationProvider'
 import ShadowInstallCard from '../../components/ShadowInstallCard.jsx'
@@ -336,6 +337,7 @@ function MeReaderAvatar({ avatarUrl, avatarLetter, displayName, frameUrl, logged
 
 export default function Me() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { t: tx } = useDisplayTranslation()
   const { authorUnreadCount } = useAuthorPageNotifications()
   const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(window.location.search).get('settings') === '1')
@@ -345,8 +347,14 @@ const [storyOnboardingId, setStoryOnboardingId] = useState(
   getPendingStoryOnboardingId
 )
 
-const finishStoryOnboarding = () => {
+const finishStoryOnboarding = (reason) => {
   if (!storyOnboardingId) return
+
+  const activeReaderId = String(
+    getStoredReaderUser()?.id || ''
+  )
+
+  if (activeReaderId !== storyOnboardingId) return
 
   try {
     localStorage.setItem(
@@ -359,6 +367,19 @@ const finishStoryOnboarding = () => {
   } catch {}
 
   setStoryOnboardingId('')
+
+  const destination = sellerOnboardingDestination(
+    location.state,
+    activeReaderId,
+    reason
+  )
+
+  if (destination) {
+    navigate(destination.path, {
+      replace: true,
+      state: destination.state
+    })
+  }
 }
   const [profileSwitcherOpen, setProfileSwitcherOpen] = useState(
   () => new URLSearchParams(window.location.search).get('switch-account') === '1'
