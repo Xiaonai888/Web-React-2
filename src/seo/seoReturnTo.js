@@ -25,3 +25,44 @@ export function buildSeoAuthPath(kind, returnTo) {
   const safePath = normalizeSeoReturnTo(returnTo)
   return `/${kind}${safePath ? `?returnTo=${encodeURIComponent(safePath)}` : ''}`
 }
+
+// Router state only, scoped to the newly registered reader.
+export function buildSeoOnboardingState(search, readerId) {
+  const id = normalizeStoryId(readerId)
+  const path = readSeoReturnTo(search)
+
+  return id && path
+    ? {
+        seoOnboardingReturn: {
+          version: 1,
+          readerId: id,
+          path
+        }
+      }
+    : null
+}
+
+export function seoOnboardingDestination(
+  state,
+  activeReaderId,
+  reason
+) {
+  if (
+    reason !== undefined &&
+    reason !== 'continue' &&
+    reason !== 'skip'
+  ) return null
+
+  const pending = state?.seoOnboardingReturn
+  const id = normalizeStoryId(activeReaderId)
+
+  if (
+    !id ||
+    pending?.version !== 1 ||
+    pending.readerId !== id
+  ) return null
+
+  const path = normalizeSeoReturnTo(pending.path)
+
+  return path ? { path, state: null } : null
+}
