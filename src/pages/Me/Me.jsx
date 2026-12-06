@@ -10,6 +10,9 @@ import DiamondPurchaseSuccessModal from '../../components/Shop/DiamondPurchaseSu
 import StoryLanguageOnboardingModal from '../../components/StoryLanguageOnboardingModal'
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import MenuRow from '../../components/Me/MeMenuRow'
+import {
+  REFERRAL_RUNTIME_READY
+} from '../../providers/ReferralRuntime.jsx'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { applyTheme, getStoredTheme } from '../../utils/meTheme'
@@ -1148,6 +1151,25 @@ const handleOpenProfileSwitcher = (event) => {
   title={tx('mePage.shadowMall')}
   divider
 />
+           {REFERRAL_RUNTIME_READY && (
+  <MenuRow
+    to="/me/referral"
+    customIcon={
+      <img
+        src="/assets/Icons/Diamond.svg"
+        alt=""
+        className="h-[16px] w-[16px] object-contain"
+      />
+    }
+    title={
+      getDisplayLanguageId() === 'km'
+        ? 'កម្មវិធីណែនាំ'
+        : 'Referral Program'
+    }
+    divider
+  />
+)}
+
             <MenuRow
   to="/comments"
   icon="far fa-comment-dots"
