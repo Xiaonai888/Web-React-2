@@ -13,7 +13,7 @@ import { getReaderDeviceKey, persistReaderDeviceKey } from '../../utils/readerDe
 import { activateReaderAccount, isReaderAccountResponseCurrent } from '../../utils/readerAccountSessionManager'
 import { getActiveReaderToken, saveActiveReaderUser } from '../../utils/readerActiveAccount'
 import DisplayLanguageMenu from '../../components/common/DisplayLanguageMenu'
-
+import { getReaderNetworkTicket } from '../../utils/readerNetworkTicket'
 
 
 registerTranslationNamespace('registerPage', {
@@ -797,6 +797,7 @@ export default function RegisterPage() {
     try {
       setLoading(true)
       const deviceKey = await getReaderDeviceKey()
+      const networkTicket = await getReaderNetworkTicket(deviceKey)
 
       const response = await fetch(`${API_BASE_URL}/api/users/register`, {
         method: 'POST',
@@ -805,6 +806,7 @@ export default function RegisterPage() {
         },
         body: JSON.stringify({
           deviceKey,
+          networkTicket,
           name,
           username,
           email,
