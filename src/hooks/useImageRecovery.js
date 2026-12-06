@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getRetryDelay, isVisibleRecoveryTarget } from '../utils/imageRecoveryPolicy.js'
 import { imageRecoveryQueue } from '../utils/imageRecoveryQueue.js'
 
+// Local event only; the existing sampled diagnostic collector owns all networking.
+function reportRecovery(field) {
+  try { window.dispatchEvent(new CustomEvent('shadow:image-recovery-metric', { detail: field })) } catch {}
+}
+
 // Mount one hook per source (the component keys its child by src).
 // A retry remounts the image with its original URL; it never changes a cache key.
 export function useImageRecovery() {
@@ -32,6 +37,7 @@ export function useImageRecovery() {
     if (!alive.current || terminal.current) return
     terminal.current = true
     stop()
+    if (count.current > 0) reportRecovery('recovery_failed')
     setFailed(true)
   }, [stop])
 
@@ -39,6 +45,7 @@ export function useImageRecovery() {
     if (event.currentTarget !== imageRef.current || terminal.current) return
     terminal.current = true
     stop()
+    if (count.current > 0) reportRecovery('recovery_succeeded')
   }, [stop])
 
   const onError = useCallback((event) => {
@@ -57,6 +64,7 @@ export function useImageRecovery() {
         if (!alive.current || terminal.current) { done(); return }
         release.current = done
         count.current += 1
+        reportRecovery('recovery_started')
         setAttempt(count.current)
       },
       onSkip: () => { pending.current = null; exhaust() },
