@@ -112,7 +112,7 @@ const skip = () => {
 }
 
 const openSettings = () => {
-  onFinish?.()
+  onFinish?.('settings')
   window.location.assign('/me?settings=1&language=story')
 }
 
