@@ -11,6 +11,27 @@ const MAX_EVENTS_PER_GROUP = 400
 const SESSION_KEY = 'shadow_image_diag_v1'
 const IMAGE_EXTENSION = /\.(?:png|jpe?g|webp|gif|avif|svg|ico)(?:$|[?#])/i
 const MAX_ROWS_PER_SEND = 6
+const RECOVERY_EVENT = 'shadow:image-recovery-metric'
+const RECOVERY_FIELDS = ['recovery_started', 'recovery_succeeded', 'recovery_failed']
+
+function environmentGroup(nav, media) {
+  const ua = String(nav.userAgent || '')
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (nav.platform === 'MacIntel' && Number(nav.maxTouchPoints) > 1)
+  const android = /Android/i.test(ua)
+  let app = nav.standalone === true
+  try { app = app || media('(display-mode: standalone)').matches || media('(display-mode: fullscreen)').matches } catch {}
+  if (ios) {
+    if (app) return 'IOS_APP'
+    if (/FBAN|FBAV|Instagram|MicroMessenger|Line\/|TikTok/i.test(ua)) return 'IOS_WEBVIEW'
+    if (/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|GSA\//i.test(ua)) return 'IOS_OTHER_BROWSER'
+    if (/Safari\//i.test(ua) && /Version\//i.test(ua)) return 'IOS_SAFARI'
+    return 'IOS_WEBVIEW'
+  }
+  if (android) return app ? 'ANDROID_APP' : 'ANDROID_BROWSER'
+  if (app) return 'OTHER_APP'
+  if (/Windows NT|Macintosh|X11|CrOS|Linux x86_64/i.test(ua)) return 'DESKTOP_BROWSER'
+  return ua ? 'OTHER_BROWSER' : 'UNKNOWN'
+}
 
 function sessionState() {
   try {
@@ -71,7 +92,13 @@ function blankGroup(source, page) {
     timing_phase_unavailable: 0, ttfb_samples: 0, sum_ttfb_ms: 0,
     ttfb_slow_800: 0, transfer_samples: 0, sum_transfer_ms: 0,
     transfer_slow_1500: 0,
+    recovery_started: 0, recovery_succeeded: 0, recovery_failed: 0,
   }
+}
+
+function eventCount(group) {
+  return group.timed + group.unavailable + group.load_errors +
+    group.recovery_started + group.recovery_succeeded + group.recovery_failed
 }
 
 export function installImageLoadDiagnostics() {
@@ -83,6 +110,7 @@ export function installImageLoadDiagnostics() {
   storeSession(state)
   if (!state.sampled || state.reports >= MAX_REPORTS_PER_TAB) return
 
+  const environment = environmentGroup(navigator, window.matchMedia?.bind(window))
   const groups = new Map()
   let pendingEvents = 0
 
@@ -144,24 +172,38 @@ export function installImageLoadDiagnostics() {
     pendingEvents += 1
   }
 
+  // Recovery is opt-in for public R2 covers only. No URL, token or raw UA is sent.
+  const observeRecovery = (event) => {
+    const field = event.detail
+    if (!RECOVERY_FIELDS.includes(field) || state.reports >= MAX_REPORTS_PER_TAB) return
+    const group = getGroup('CLOUDFLARE_R2', pageGroup())
+    if (group[field] >= MAX_EVENTS_PER_GROUP) return
+    group[field] += 1
+    pendingEvents += 1
+  }
+
   const flush = (onPageHide = false) => {
     const now = Date.now()
     if (!navigator.onLine || pendingEvents <= 0 ||
         state.reports >= MAX_REPORTS_PER_TAB ||
         now - state.last_sent_ms < SEND_GAP_MS) return
-    const rows = [...groups.entries()].filter(([, group]) =>
-      group.timed + group.unavailable + group.load_errors > 0).slice(0, MAX_ROWS_PER_SEND)
+    const rows = [...groups.entries()].filter(([, group]) => eventCount(group) > 0).slice(0, MAX_ROWS_PER_SEND)
     if (!rows.length) return
     if (pendingEvents < (onPageHide ? 4 : 8) &&
-        !rows.some(([, group]) => group.load_errors > 0 || group.slow_3000 > 0)) return
+        !rows.some(([, group]) => group.load_errors > 0 || group.slow_3000 > 0 ||
+          RECOVERY_FIELDS.some((field) => group[field] > 0))) return
 
-    const payload = JSON.stringify({ version: 2, groups: rows.map(([, group]) => group) })
+    const serialize = () => JSON.stringify({ version: 3, environment, groups: rows.map(([, group]) => group) })
+    let payload = serialize()
+    while (payload.length > 3800 && rows.length > 1) {
+      rows.pop()
+      payload = serialize()
+    }
     if (payload.length > 3800) return
     try {
       if (!navigator.sendBeacon(REPORT_URL, new Blob([payload], { type: 'text/plain' }))) return
       for (const [key] of rows) groups.delete(key)
-      pendingEvents = [...groups.values()].reduce((sum, item) =>
-        sum + item.timed + item.unavailable + item.load_errors, 0)
+      pendingEvents = [...groups.values()].reduce((sum, item) => sum + eventCount(item), 0)
       state.last_sent_ms = now
       state.reports += 1
       storeSession(state)
@@ -169,6 +211,7 @@ export function installImageLoadDiagnostics() {
   }
 
   document.addEventListener('error', observeImageError, true)
+  window.addEventListener(RECOVERY_EVENT, observeRecovery)
 
   if (typeof PerformanceObserver === 'function') {
     try {
