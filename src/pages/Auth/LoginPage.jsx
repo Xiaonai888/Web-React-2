@@ -119,7 +119,7 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '请输入6位邮箱验证码。',
     pinRequired: '请输入6位 PIN。',
     verificationFailed: '登录验证失败。',
-        recoveryLimit: '设备数量已达上限。请重新登录，验证邮箱并替换旧设备。',
+    recoveryLimit: '设备数量已达上限。请重新登录，验证邮箱并替换旧设备。',
     recoveryStart: '恢复设备登录',
     recoveryChoose: '选择要退出登录的设备',
     recoveryAvailable: '已有空余名额，可继续登录。',
@@ -157,7 +157,7 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '6桁の認証コードを入力してください。',
     pinRequired: '6桁のPINを入力してください。',
     verificationFailed: 'ログイン認証に失敗しました。',
-        recoveryLimit: '端末数の上限に達しました。再ログインしてメールを認証し、古い端末を解除してください。',
+    recoveryLimit: '端末数の上限に達しました。再ログインしてメールを認証し、古い端末を解除してください。',
     recoveryStart: '端末ログインを復旧',
     recoveryChoose: 'ログアウトする端末を選択',
     recoveryAvailable: '空きがあります。ログインを続けてください。',
@@ -195,7 +195,7 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '이메일 인증번호 6자리를 입력해 주세요.',
     pinRequired: '6자리 PIN을 입력해 주세요.',
     verificationFailed: '로그인 인증에 실패했습니다.',
-        recoveryLimit: '기기 한도에 도달했습니다. 다시 로그인하여 이메일을 인증하고 기존 기기를 교체하세요.',
+    recoveryLimit: '기기 한도에 도달했습니다. 다시 로그인하여 이메일을 인증하고 기존 기기를 교체하세요.',
     recoveryStart: '기기 로그인 복구',
     recoveryChoose: '로그아웃할 기기 선택',
     recoveryAvailable: '빈 자리가 있습니다. 로그인을 계속하세요.',
@@ -287,7 +287,7 @@ export default function LoginPage() {
         }),
       })
       const data = await response.json().catch(() => ({}))
-            if (data.code === 'READER_SESSION_LIMIT_REACHED') {
+      if (data.code === 'READER_SESSION_LIMIT_REACHED') {
         setRecoveryMode(true)
         setMessage(t('loginPage.recoveryLimit'))
         return
@@ -300,7 +300,7 @@ export default function LoginPage() {
           challengeId: data.challenge_id,
           deviceKey: data.deviceKey,
           emailRequired: Boolean(data.email_required),
-                    pinRequired: Boolean(data.pin_required),
+          pinRequired: Boolean(data.pin_required),
           recovery: Boolean(data.device_recovery),
         })
         setEmailCode('')
@@ -311,7 +311,7 @@ export default function LoginPage() {
       finishLogin(data)
     } catch (error) {
       setMessage(error.message === 'Failed to fetch' ? t('loginPage.serverStarting') : error.message || t('loginPage.loginFailed'))
-        } finally {
+    } finally {
       loginPendingRef.current = false
       setLoading(false)
     }
@@ -320,12 +320,12 @@ export default function LoginPage() {
   const handleVerify = async (event) => {
     event.preventDefault()
     setMessage('')
-        if (!challenge) return
+    if (!challenge) return
 
     if (
       challenge.recoveryProof &&
       challenge.needsTarget &&
-      !targetDeviceId
+      !challenge.devices?.some(device => device.id === targetDeviceId)
     ) {
       setMessage(t('loginPage.recoverySelect'))
       return
@@ -339,11 +339,11 @@ export default function LoginPage() {
       setMessage(t('loginPage.pinRequired'))
       return
     }
-      if (loginPendingRef.current) return
+    if (loginPendingRef.current) return
     loginPendingRef.current = true
     try {
       setLoading(true)
-            const networkTicket = await getReaderNetworkTicket(
+      const networkTicket = await getReaderNetworkTicket(
         challenge.deviceKey
       )
 
@@ -355,7 +355,7 @@ export default function LoginPage() {
           deviceKey: challenge.deviceKey,
           networkTicket,
           code: challenge.emailRequired ? emailCode : '',
-                    pin: challenge.pinRequired ? pin : '',
+          pin: challenge.pinRequired ? pin : '',
 
           ...(challenge.recoveryProof ? {
             recovery_proof: challenge.recoveryProof,
@@ -367,7 +367,7 @@ export default function LoginPage() {
       })
       const data = await response.json().catch(() => ({}))
 
-              if (
+      if (
         data.code === 'READER_SESSION_LIMIT_REACHED' ||
         data.code === 'READER_RECOVERY_RESTART_REQUIRED'
       ) {
@@ -387,13 +387,27 @@ export default function LoginPage() {
       }
 
       if (!response.ok || data.ok === false) {
-        if (['READER_LOGIN_CHALLENGE_EXPIRED'
-        , 'READER_LOGIN_RESTART_REQUIRED', 'READER_SECURITY_CODE_EXPIRED', 'READER_SESSION_LIMIT_REACHED'].includes(data.code)) {
+        if (['READER_LOGIN_CHALLENGE_EXPIRED', 'READER_LOGIN_RESTART_REQUIRED', 'READER_SECURITY_CODE_EXPIRED'].includes(data.code)) {
           setChallenge(null)
           setPin('')
           setEmailCode('')
         }
         throw new Error(data.message || t('loginPage.verificationFailed'))
+      }
+      if (data.recovery_selection_required === true) {
+        if (!challenge.recovery || !data.recovery_proof || !Array.isArray(data.devices)) {
+          throw new Error(t('loginPage.verificationFailed'))
+        }
+        if (switchIntent && String(data.recovery_user_id || '') !== switchIntent.userId) {
+          setChallenge(null)
+          throw new Error(t('loginPage.switchAccountMismatch'))
+        }
+        setTargetDeviceId('')
+        setEmailCode('')
+        setPin('')
+        setChallenge({ ...challenge, emailRequired: false, pinRequired: false,
+          recoveryProof: data.recovery_proof, needsTarget: Boolean(data.needs_target), devices: data.devices })
+        return
       }
       finishLogin(data)
     } catch (error) {
@@ -410,7 +424,8 @@ export default function LoginPage() {
         <div className="mb-6 flex items-start justify-between gap-3">
           <button
             type="button"
-            onClick={() => challenge ? (setChallenge(null), setMessage(''), setPin(''), setEmailCode('')) : (clearReaderAccountSwitchIntent(), navigate(-1))}
+            disabled={loading}
+            onClick={() => challenge ? (setChallenge(null), setRecoveryMode(false), setTargetDeviceId(''), setMessage(''), setPin(''), setEmailCode('')) : (clearReaderAccountSwitchIntent(), navigate(-1))}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#111827] shadow-sm ring-1 ring-black/5 transition hover:-translate-x-0.5 hover:bg-[#f7f7fb] active:scale-95 dark:bg-[var(--shadow-bg-surface)] dark:text-[var(--shadow-text-primary)] dark:ring-white/10 dark:hover:bg-[var(--shadow-bg-hover)]"
             aria-label={t('loginPage.goBack')}
           >
@@ -425,10 +440,10 @@ export default function LoginPage() {
               <img src="/assets/Icons/Shadow%20Logo.svg" alt="Shadow" className="h-full w-full object-cover" />
             </div>
             <h1 className="text-[26px] font-extrabold tracking-tight text-[#111827] dark:text-[var(--shadow-text-primary)]">
-              {t(challenge ? 'loginPage.verificationTitle' : 'loginPage.welcomeBack')}
+              {t(challenge?.recoveryProof || recoveryMode ? 'loginPage.recoveryStart' : challenge ? 'loginPage.verificationTitle' : 'loginPage.welcomeBack')}
             </h1>
             <p className="mt-2 text-[13px] leading-5 text-[#8d94a1] dark:text-[var(--shadow-text-secondary)]">
-              {t(challenge ? 'loginPage.verificationSubtitle' : 'loginPage.subtitle')}
+              {t(challenge?.recoveryProof ? (challenge.needsTarget ? 'loginPage.recoveryChoose' : 'loginPage.recoveryAvailable') : challenge ? 'loginPage.verificationSubtitle' : recoveryMode ? 'loginPage.recoveryLimit' : 'loginPage.subtitle')}
             </p>
           </div>
 
@@ -453,6 +468,21 @@ export default function LoginPage() {
 
           {challenge ? (
             <form onSubmit={handleVerify}>
+              {challenge.recoveryProof && challenge.needsTarget ? (
+                <fieldset className="mb-4 space-y-2" disabled={loading}>
+                  <legend className="mb-2 text-[13px] font-bold">{t('loginPage.recoveryChoose')}</legend>
+                  {challenge.devices.map(device => (
+                    <label key={device.id} className="flex cursor-pointer items-center gap-3 rounded-[14px] border border-[#e5e7eb] p-3 dark:border-[var(--shadow-border)]">
+                      <input type="radio" name="reader-recovery-device" value={device.id}
+                        checked={targetDeviceId === device.id} onChange={() => setTargetDeviceId(device.id)} />
+                      <span className="min-w-0">
+                        <span className="block break-words text-[13px] font-bold">{device.device_label}</span>
+                        {device.last_seen_at ? <span className="block text-[11px] opacity-70">{new Date(device.last_seen_at).toLocaleString()}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              ) : null}
               {challenge.emailRequired ? (
                 <>
                   <label htmlFor="reader-email-code" className="mb-2 block text-[13px] font-extrabold text-[#111827] dark:text-[var(--shadow-text-primary)]">
@@ -475,10 +505,10 @@ export default function LoginPage() {
               ) : null}
               <button type="submit" disabled={loading}
                 className="h-12 w-full rounded-[16px] bg-[#111827] text-[14px] font-extrabold text-white transition active:scale-[0.99] disabled:opacity-60 dark:bg-gradient-to-r dark:from-[#7c3aed] dark:to-[#a78bfa]">
-                {t(loading ? 'loginPage.verifying' : 'loginPage.verify')}
+                {t(loading ? 'loginPage.verifying' : challenge.recoveryProof && challenge.needsTarget ? 'loginPage.recoveryConfirm' : 'loginPage.verify')}
               </button>
               <button type="button" disabled={loading}
-                onClick={() => { setChallenge(null); setMessage(''); setEmailCode(''); setPin('') }}
+                onClick={() => { setChallenge(null); setRecoveryMode(false); setTargetDeviceId(''); setMessage(''); setEmailCode(''); setPin('') }}
                 className="mt-3 h-11 w-full rounded-[14px] border border-[#e5e7eb] text-[13px] font-bold text-[#111827] dark:border-[var(--shadow-border)] dark:text-[var(--shadow-text-primary)] disabled:opacity-60">
                 {t('loginPage.cancelVerification')}
               </button>
@@ -517,8 +547,14 @@ export default function LoginPage() {
                 </div>
                 <button type="submit" disabled={loading}
                   className="h-12 w-full rounded-[16px] bg-[#111827] text-[14px] font-extrabold text-white shadow-[0_12px_26px_rgba(17,24,39,0.18)] transition hover:-translate-y-0.5 hover:bg-[#1b2233] active:scale-[0.99] disabled:opacity-60 dark:bg-gradient-to-r dark:from-[#7c3aed] dark:to-[#a78bfa]">
-                  {t(loading ? 'loginPage.loggingIn' : 'loginPage.login')}
+                  {t(loading ? 'loginPage.loggingIn' : recoveryMode ? 'loginPage.recoveryStart' : 'loginPage.login')}
                 </button>
+                {recoveryMode ? (
+                  <button type="button" disabled={loading} className="mt-3 h-11 w-full rounded-[14px] border border-[#e5e7eb] text-[13px] font-bold dark:border-[var(--shadow-border)]"
+                    onClick={() => { setRecoveryMode(false); setMessage(''); setTargetDeviceId('') }}>
+                    {t('loginPage.cancelVerification')}
+                  </button>
+                ) : null}
               </form>
               <div className="mt-6 text-center text-[13px] text-[#8d94a1] dark:text-[var(--shadow-text-secondary)]">
                 {t('loginPage.noAccount')}{' '}
