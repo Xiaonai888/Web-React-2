@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { getActiveReaderToken, getReaderSessionIdentity } from '../../utils/readerActiveAccount.js'
 import { subscribeReaderAccountChanges } from '../../utils/readerAccountSessionManager.js'
 import { buildSeoAuthPath, normalizeSeoReturnTo } from '../../seo/seoReturnTo.js'
+import { sellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
 
 function readReaderToken() {
   try {
@@ -38,5 +39,18 @@ export default function MemberContentGate({ children, guestFallback = null }) {
   if (token) return children
   if (guestFallback !== null) return guestFallback
   const returnTo = normalizeSeoReturnTo(location.pathname)
-  return <Navigate replace to={buildSeoAuthPath('login', returnTo)} state={returnTo ? { returnTo } : undefined} />
+
+const authState = returnTo
+  ? sellerReaderAuthState(returnTo, location.state) || {
+      returnTo
+    }
+  : undefined
+
+return (
+  <Navigate
+    replace
+    to={buildSeoAuthPath('login', returnTo)}
+    state={authState}
+  />
+)
 }
