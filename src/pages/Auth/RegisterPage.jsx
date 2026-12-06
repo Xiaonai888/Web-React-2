@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { readSellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
+import { buildSellerOnboardingState } from '../../utils/sellerOnboardingReturn.js'
 import TurnstileBox from '../../components/TurnstileBox'
 import Cropper from 'react-easy-crop'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
@@ -688,6 +690,7 @@ function AddProfileStep({
 
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { t } = useDisplayTranslation()
 
   const [step, setStep] = useState(1)
@@ -841,7 +844,13 @@ if (newReaderId) {
   } catch {}
 }
 
-navigate('/me', { replace: true })
+navigate('/me', {
+  replace: true,
+  state: buildSellerOnboardingState(
+    location.state,
+    newReaderId
+  )
+})
     } catch (error) {
       setTurnstileToken('')
       setTurnstileRefreshKey((value) => value + 1)
@@ -1246,8 +1255,9 @@ navigate('/me', { replace: true })
               <span>
                 {t('registerPage.agreeTo')}{' '}
                 <Link
-                  to="/terms"
-                  className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
+  to="/login"
+  state={readSellerReaderAuthState(location.state) || undefined}
+  className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
                 >
                   {t('registerPage.termsPolicies')}
                 </Link>
