@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { readSellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
+import { readReferralAuthState } from '../../utils/referralOnboardingReturn.js'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { API_BASE_URL } from '../../config/api'
@@ -440,7 +441,7 @@ export default function LoginPage() {
   'register',
   readSeoReturnTo(location.search)
 )}
-  state={readSellerReaderAuthState(location.state) || undefined}
+  state={readSellerReaderAuthState(location.state) || readReferralAuthState(location.state) || undefined}
   className="font-extrabold text-[#111827] transition hover:text-[#f6b800] dark:text-[var(--shadow-text-primary)]"
 >
                   {t('loginPage.signUp')}
