@@ -43,6 +43,8 @@ export function inspectMangaDeviceEligibility(file, width = 0, height = 0) {
   }
 
   if (w * h > MANGA_DEVICE_POLICY.maxDevicePixels) {
+    // Keep the historical diagnostic code for existing callers and logs.
+    // This is a rejection, never permission to use a server worker.
     return { eligible: false, reason: 'DEVICE_IMAGE_TOO_LARGE_USE_WORKER' }
   }
 
@@ -54,10 +56,18 @@ export function isMangaDeviceAbort(error) {
 }
 
 export function createMangaDeviceError(code, message) {
-  const error = new Error(message)
+  let description = message
+  if (code === 'DEVICE_IMAGE_TOO_LARGE_USE_WORKER') {
+    description = 'This Manga image exceeds the device limit. Split it into smaller images and retry.'
+  } else if (/must use the existing server worker/i.test(String(message || ''))) {
+    description = 'This Manga image cannot be processed on this device. Choose a supported image or split it into smaller images and retry.'
+  }
+
+  const error = new Error(description)
   error.name = 'MangaDeviceError'
   error.code = code
   error.stage = 'device_process'
-  error.fallbackSafe = true
+  // Device-only: a processing error must never authorize server fallback.
+  error.fallbackSafe = false
   return error
 }
