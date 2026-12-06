@@ -72,11 +72,15 @@ export default function AuthorDaily50DashboardCard() {
     let release180Request = () => {}
     let release50Request = () => {}
     let lastRefreshAt = 0
+    let inFlight = false
 
     async function loadEvent(force = false) {
+      if (ignore || inFlight) return
+
       const token = getAuthToken()
       if (!token) return
 
+      inFlight = true
       lastRefreshAt = Date.now()
       release49Request()
       release180Request()
@@ -141,6 +145,7 @@ export default function AuthorDaily50DashboardCard() {
         release49Request = () => {}
         release180Request = () => {}
         release50Request = () => {}
+        inFlight = false
       }
     }
 
@@ -149,7 +154,7 @@ export default function AuthorDaily50DashboardCard() {
         document.visibilityState === 'visible' &&
         Date.now() - lastRefreshAt >= 5 * 60 * 1000
       ) {
-        void loadEvent(true)
+        void loadEvent()
       }
     }
 
