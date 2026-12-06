@@ -14,6 +14,11 @@ import { activateReaderAccount, isReaderAccountResponseCurrent } from '../../uti
 import { getActiveReaderToken, saveActiveReaderUser } from '../../utils/readerActiveAccount'
 import DisplayLanguageMenu from '../../components/common/DisplayLanguageMenu'
 import { getReaderNetworkTicket } from '../../utils/readerNetworkTicket'
+import {
+  buildSeoOnboardingState,
+  buildSeoAuthPath,
+  readSeoReturnTo
+} from '../../seo/seoReturnTo.js'
 
 
 registerTranslationNamespace('registerPage', {
@@ -848,10 +853,15 @@ if (newReaderId) {
 
 navigate('/me', {
   replace: true,
-  state: buildSellerOnboardingState(
-    location.state,
-    newReaderId
-  )
+  state:
+    buildSellerOnboardingState(
+      location.state,
+      newReaderId
+    ) ||
+    buildSeoOnboardingState(
+      location.search,
+      newReaderId
+    )
 })
     } catch (error) {
       setTurnstileToken('')
@@ -869,9 +879,14 @@ navigate('/me', {
     const user = createdUser
 
     if (!token) {
-      navigate('/login')
-      return
-    }
+  navigate(
+    buildSeoAuthPath(
+      'login',
+      readSeoReturnTo(location.search)
+    )
+  )
+  return
+}
 
     if (!avatarPreview) {
       setAvatarMessage(t('registerPage.uploadCropFirst'))
@@ -1257,7 +1272,7 @@ navigate('/me', {
               <span>
                 {t('registerPage.agreeTo')}{' '}
                 <Link
-  to="/login"
+  
   state={readSellerReaderAuthState(location.state) || undefined}
   className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
                 >
@@ -1281,7 +1296,10 @@ navigate('/me', {
           <div className="mt-6 text-center text-[13px] text-[#8d94a1]">
             {t('registerPage.alreadyAccount')}{' '}
             <Link
-              to="/login"
+              to={buildSeoAuthPath(
+  'login',
+  readSeoReturnTo(location.search)
+)}
               className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
             >
               {t('registerPage.login')}
