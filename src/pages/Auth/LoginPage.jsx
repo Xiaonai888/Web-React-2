@@ -9,6 +9,10 @@ import { activateReaderAccount } from '../../utils/readerAccountSessionManager'
 import { getReaderAccountSwitchIntent, clearReaderAccountSwitchIntent } from '../../utils/readerAccountSwitchIntent'
 import DisplayLanguageMenu from '../../components/common/DisplayLanguageMenu'
 import { getReaderNetworkTicket } from '../../utils/readerNetworkTicket'
+import {
+  readSeoReturnTo,
+  buildSeoAuthPath
+} from '../../seo/seoReturnTo.js'
 
 registerTranslationNamespace('loginPage', {
   en: {
@@ -206,10 +210,16 @@ export default function LoginPage() {
       user: data.user,
       remember: rememberMe,
     })
-    navigate(switchIntent?.returnTo || location.state?.returnTo || '/me', {
-      replace: true,
-      state: location.state?.returnState,
-    })
+    navigate(
+  switchIntent?.returnTo ||
+  location.state?.returnTo ||
+  readSeoReturnTo(location.search) ||
+  '/me',
+  {
+    replace: true,
+    state: location.state?.returnState,
+  }
+)
   }
 
   const handleSubmit = async (event) => {
@@ -426,7 +436,10 @@ export default function LoginPage() {
               <div className="mt-6 text-center text-[13px] text-[#8d94a1] dark:text-[var(--shadow-text-secondary)]">
                 {t('loginPage.noAccount')}{' '}
                 <Link
-  to="/register"
+  to={buildSeoAuthPath(
+  'register',
+  readSeoReturnTo(location.search)
+)}
   state={readSellerReaderAuthState(location.state) || undefined}
   className="font-extrabold text-[#111827] transition hover:text-[#f6b800] dark:text-[var(--shadow-text-primary)]"
 >
