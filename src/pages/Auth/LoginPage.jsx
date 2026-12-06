@@ -43,6 +43,13 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: 'Please enter the 6-digit email code.',
     pinRequired: 'Please enter your 6-digit PIN.',
     verificationFailed: 'Login verification failed.',
+    recoveryLimit: 'Device limit reached. Sign in again to verify your email and replace an old device.',
+    recoveryStart: 'Recover login device',
+    recoveryChoose: 'Choose a device to log out',
+    recoveryAvailable: 'A slot is available. Continue to sign in.',
+    recoverySelect: 'Select a device first.',
+    recoveryRestart: 'Recovery expired or the device list changed. Sign in again.',
+    recoveryConfirm: 'Log out selected device and sign in',
     selectedAccount: 'Selected account',
     useDifferentAccount: 'Use a different account',
     switchAccountMismatch: 'This login does not match the selected account. Choose the correct account or use a different account.',
@@ -74,6 +81,13 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: 'សូមបញ្ចូលលេខកូដអ៊ីមែល ៦ ខ្ទង់។',
     pinRequired: 'សូមបញ្ចូល PIN ៦ ខ្ទង់។',
     verificationFailed: 'ផ្ទៀងផ្ទាត់ការចូលគណនីមិនបានទេ។',
+    recoveryLimit: 'ឧបករណ៍ពេញ ៥។ សូមចូលគណនីម្តងទៀត ដើម្បីផ្ទៀងផ្ទាត់អ៊ីមែល និងដកឧបករណ៍ចាស់។',
+    recoveryStart: 'ស្ដារការចូលគណនី',
+    recoveryChoose: 'ជ្រើសរើសឧបករណ៍ដែលចង់ដកចេញ',
+    recoveryAvailable: 'មានកន្លែងទំនេរ។ អាចបន្តចូលគណនីបាន។',
+    recoverySelect: 'សូមជ្រើសរើសឧបករណ៍ជាមុន។',
+    recoveryRestart: 'ការស្ដារផុតកំណត់ ឬបញ្ជីឧបករណ៍បានផ្លាស់ប្តូរ។ សូមចូលគណនីម្តងទៀត។',
+    recoveryConfirm: 'ដកឧបករណ៍ដែលបានជ្រើស និងចូលគណនី',
     selectedAccount: 'គណនីដែលបានជ្រើស',
     useDifferentAccount: 'ប្រើគណនីផ្សេង',
     switchAccountMismatch: 'ព័ត៌មាន Login មិនត្រូវនឹងគណនីដែលបានជ្រើសទេ។ សូមប្រើគណនីត្រឹមត្រូវ ឬជ្រើសប្រើគណនីផ្សេង។',
@@ -105,6 +119,13 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '请输入6位邮箱验证码。',
     pinRequired: '请输入6位 PIN。',
     verificationFailed: '登录验证失败。',
+        recoveryLimit: '设备数量已达上限。请重新登录，验证邮箱并替换旧设备。',
+    recoveryStart: '恢复设备登录',
+    recoveryChoose: '选择要退出登录的设备',
+    recoveryAvailable: '已有空余名额，可继续登录。',
+    recoverySelect: '请先选择设备。',
+    recoveryRestart: '恢复已过期或设备列表已变更，请重新登录。',
+    recoveryConfirm: '退出所选设备并登录',
     selectedAccount: '已选账号',
     useDifferentAccount: '使用其他账号',
     switchAccountMismatch: '登录信息与所选账号不符。请使用正确的账号或选择其他账号。',
@@ -136,6 +157,13 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '6桁の認証コードを入力してください。',
     pinRequired: '6桁のPINを入力してください。',
     verificationFailed: 'ログイン認証に失敗しました。',
+        recoveryLimit: '端末数の上限に達しました。再ログインしてメールを認証し、古い端末を解除してください。',
+    recoveryStart: '端末ログインを復旧',
+    recoveryChoose: 'ログアウトする端末を選択',
+    recoveryAvailable: '空きがあります。ログインを続けてください。',
+    recoverySelect: '端末を選択してください。',
+    recoveryRestart: '復旧の期限切れ、または端末一覧が変更されました。再ログインしてください。',
+    recoveryConfirm: '選択した端末を解除してログイン',
     selectedAccount: '選択されたアカウント',
     useDifferentAccount: '別のアカウントを使用',
     switchAccountMismatch: 'ログインしたアカウントが選択したアカウントと一致しません。正しいアカウントか別のアカウントを選択してください。',
@@ -167,6 +195,13 @@ registerTranslationNamespace('loginPage', {
     emailCodeRequired: '이메일 인증번호 6자리를 입력해 주세요.',
     pinRequired: '6자리 PIN을 입력해 주세요.',
     verificationFailed: '로그인 인증에 실패했습니다.',
+        recoveryLimit: '기기 한도에 도달했습니다. 다시 로그인하여 이메일을 인증하고 기존 기기를 교체하세요.',
+    recoveryStart: '기기 로그인 복구',
+    recoveryChoose: '로그아웃할 기기 선택',
+    recoveryAvailable: '빈 자리가 있습니다. 로그인을 계속하세요.',
+    recoverySelect: '먼저 기기를 선택하세요.',
+    recoveryRestart: '복구가 만료되었거나 기기 목록이 변경되었습니다. 다시 로그인하세요.',
+    recoveryConfirm: '선택한 기기 로그아웃 후 로그인',
     selectedAccount: '선택한 계정',
     useDifferentAccount: '다른 계정 사용',
     switchAccountMismatch: '로그인한 계정이 선택한 계정과 일치하지 않습니다. 올바른 계정이나 다른 계정을 선택하세요.',
@@ -186,12 +221,16 @@ export default function LoginPage() {
   const loginPendingRef = useRef(false)
   const [message, setMessage] = useState('')
   const [challenge, setChallenge] = useState(null)
+  const [recoveryMode, setRecoveryMode] = useState(false)
+  const [targetDeviceId, setTargetDeviceId] = useState('')
   const [emailCode, setEmailCode] = useState('')
   const [pin, setPin] = useState('')
 
   const cancelAccountSelection = () => {
     clearReaderAccountSwitchIntent()
     setSwitchIntent(null)
+    setRecoveryMode(false)
+    setTargetDeviceId('')
     setIdentifier('')
     setPassword('')
     setMessage('')
@@ -244,9 +283,16 @@ export default function LoginPage() {
           password,
           deviceKey,
           networkTicket,
+          ...(recoveryMode ? { device_recovery: true } : {}),
         }),
       })
       const data = await response.json().catch(() => ({}))
+            if (data.code === 'READER_SESSION_LIMIT_REACHED') {
+        setRecoveryMode(true)
+        setMessage(t('loginPage.recoveryLimit'))
+        return
+      }
+
       if (!response.ok || data.ok === false) throw new Error(data.message || t('loginPage.loginFailed'))
       if (data.verification_required) {
         if (!data.challenge_id || !data.deviceKey) throw new Error(t('loginPage.loginFailed'))
@@ -254,7 +300,8 @@ export default function LoginPage() {
           challengeId: data.challenge_id,
           deviceKey: data.deviceKey,
           emailRequired: Boolean(data.email_required),
-          pinRequired: Boolean(data.pin_required),
+                    pinRequired: Boolean(data.pin_required),
+          recovery: Boolean(data.device_recovery),
         })
         setEmailCode('')
         setPin('')
@@ -273,6 +320,17 @@ export default function LoginPage() {
   const handleVerify = async (event) => {
     event.preventDefault()
     setMessage('')
+        if (!challenge) return
+
+    if (
+      challenge.recoveryProof &&
+      challenge.needsTarget &&
+      !targetDeviceId
+    ) {
+      setMessage(t('loginPage.recoverySelect'))
+      return
+    }
+
     if (challenge.emailRequired && !/^\d{6}$/.test(emailCode)) {
       setMessage(t('loginPage.emailCodeRequired'))
       return
@@ -297,12 +355,40 @@ export default function LoginPage() {
           deviceKey: challenge.deviceKey,
           networkTicket,
           code: challenge.emailRequired ? emailCode : '',
-          pin: challenge.pinRequired ? pin : '',
+                    pin: challenge.pinRequired ? pin : '',
+
+          ...(challenge.recoveryProof ? {
+            recovery_proof: challenge.recoveryProof,
+            target_device_id: challenge.needsTarget
+              ? targetDeviceId
+              : null,
+          } : {}),
         }),
       })
       const data = await response.json().catch(() => ({}))
+
+              if (
+        data.code === 'READER_SESSION_LIMIT_REACHED' ||
+        data.code === 'READER_RECOVERY_RESTART_REQUIRED'
+      ) {
+        setChallenge(null)
+        setPin('')
+        setEmailCode('')
+        setTargetDeviceId('')
+        setRecoveryMode(true)
+
+        setMessage(t(
+          data.code === 'READER_SESSION_LIMIT_REACHED'
+            ? 'loginPage.recoveryLimit'
+            : 'loginPage.recoveryRestart'
+        ))
+
+        return
+      }
+
       if (!response.ok || data.ok === false) {
-        if (['READER_LOGIN_CHALLENGE_EXPIRED', 'READER_LOGIN_RESTART_REQUIRED', 'READER_SECURITY_CODE_EXPIRED', 'READER_SESSION_LIMIT_REACHED'].includes(data.code)) {
+        if (['READER_LOGIN_CHALLENGE_EXPIRED'
+        , 'READER_LOGIN_RESTART_REQUIRED', 'READER_SECURITY_CODE_EXPIRED', 'READER_SESSION_LIMIT_REACHED'].includes(data.code)) {
           setChallenge(null)
           setPin('')
           setEmailCode('')
