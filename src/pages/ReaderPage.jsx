@@ -6,6 +6,11 @@ import {
   sellerReaderBack,
   sellerReaderAuthState
 } from '../utils/sellerReaderNavigation.js'
+import { sellerReturnState } from '../utils/sellerNavigation.js'
+import { createSellerReaderTracking } from '../utils/sellerReaderTracking.js'
+import { resolveSellerWebFlags } from '../utils/sellerReleaseConfig.js'
+import { createSellerRuntimeRequest } from '../services/sellerRuntimeRequest.js'
+import { API_BASE_URL as SELLER_API_BASE_URL, getAuthToken as getSellerAuthToken } from '../config/api'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { describeReaderLoadFailure } from '../utils/readerLoadDiagnosis'
@@ -52,6 +57,7 @@ import SharedChatThemePage from './SharedChatThemePage'
 import { redeemShadowReadEventFeaturedCards } from '../services/shadowReadEventRewardsClient'
 import { traceRequestOrigin } from '../utils/requestOriginDiagnostics'
 
+const SELLER_TRACKING_READY = resolveSellerWebFlags(import.meta.env).trackingReady
 const SHADOW_READ_EVENT_CARDS_UI_ENABLED = import.meta.env.VITE_SHADOW_READ_EVENT_CARDS_UI_ENABLED === 'true'
 const EVENT_CARD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -7494,6 +7500,47 @@ if (!episodesResponse.ok || episodesData.ok === false) {
     episode?.character_count || episode?.content?.length || 0
   )
 
+  // Keep a single claim attempt per seller story and current reader token.
+  // Ordinary reading and offline mode do not create a tracking request.
+  const sellerTrackingSlug = SELLER_TRACKING_READY
+    ? sellerReaderContext(location.state, storyId)?.sellerReturn?.slug || ''
+    : ''
+  const sellerTrackingToken = sellerTrackingSlug && !offlineMode
+    ? getSellerAuthToken()
+    : ''
+  const sellerTrackingRef = useRef(null)
+
+  useEffect(() => {
+    if (!sellerTrackingSlug || !sellerTrackingToken || offlineMode ||
+        sellerTrackingToken !== getReaderToken()) return undefined
+    let entry
+    try {
+      const request = createSellerRuntimeRequest({
+        ready: SELLER_TRACKING_READY,
+        baseUrl: SELLER_API_BASE_URL,
+        token: sellerTrackingToken,
+        getToken: getSellerAuthToken,
+        fetcher: readerFetch,
+      })
+      const tracker = createSellerReaderTracking({
+        ready: SELLER_TRACKING_READY,
+        request,
+        state: sellerReturnState(sellerTrackingSlug, storyId),
+        storyId,
+        authenticated: true,
+        online: true,
+      })
+      entry = { token: sellerTrackingToken, tracker }
+      sellerTrackingRef.current = entry
+    } catch {
+      return undefined
+    }
+    return () => {
+      entry.tracker.dispose()
+      if (sellerTrackingRef.current === entry) sellerTrackingRef.current = null
+    }
+  }, [sellerTrackingSlug, sellerTrackingToken, storyId, offlineMode])
+
   useEffect(() => {
     const token = getReaderToken()
     const viewDiagnostic = (event, details = {}) => {
@@ -7565,6 +7612,22 @@ if (!episodesResponse.ok || episodesData.ok === false) {
     let finished = false
 
     async function requestView(mode) {
+      let viewBody = { mode }
+      const tracking = sellerTrackingRef.current
+      if (tracking?.token === token && getSellerAuthToken() === token) {
+        try {
+          if (mode === 'fast') {
+            // Never delay the existing fast-view request for attribution.
+            void tracking.tracker.claimOnce()
+          } else if (mode === 'qualified') {
+            viewBody = await tracking.tracker.viewBody(mode)
+            if (cancelled || sellerTrackingRef.current !== tracking ||
+                getSellerAuthToken() !== token || getReaderToken() !== token) return {}
+          }
+        } catch {
+          viewBody = { mode }
+        }
+      }
       const startedAt = Date.now()
       const response = await readerFetch(
         `${API_BASE_URL}/api/public/stories/${storyId}/episodes/${episodeId}/view`,
@@ -7574,7 +7637,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
             ...readerAuthHeaders(),
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ mode }),
+          body: JSON.stringify(viewBody),
         }
       )
 
