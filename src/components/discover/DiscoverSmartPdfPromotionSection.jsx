@@ -9,6 +9,7 @@ import {
   getPersonalizedSmartPdfPromotion,
   queueSmartPdfVisibleOffers,
   queueSmartPdfOfferClick,
+  isSmartPdfPromotionFresh,
 } from '../../services/smartPdfPromotionAdapter'
 import { buildSmartPdfCartItem } from '../../services/smartPdfPromotionCart'
 
@@ -183,8 +184,12 @@ export default function DiscoverSmartPdfPromotionSection() {
     const tick = () => {
       const time = Date.now()
       setNow(time)
-      if (document.visibilityState === 'visible' &&
-          (!latestRef.current || latestRef.current.expiresAt <= time)) void load(false)
+      if (
+        document.visibilityState === 'visible' &&
+        !isSmartPdfPromotionFresh(latestRef.current, time)
+      ) {
+        void load(false)
+      }
     }
     const timer = window.setInterval(tick, 1000)
     window.addEventListener('focus', onVisible)
@@ -205,7 +210,9 @@ export default function DiscoverSmartPdfPromotionSection() {
     }
   }, [language, load])
 
-  const offers = selection?.promotions || []
+    const offers = isSmartPdfPromotionFresh(selection, now)
+    ? selection?.promotions || []
+    : []
   const offer = offers.length ? offers[activeIndex % offers.length] : null
   const rotationKey = String(selection?.rotation_key || '')
   const remainingSeconds = selection?.expiresAt
@@ -282,8 +289,13 @@ export default function DiscoverSmartPdfPromotionSection() {
   }
 
   async function buyProduct(product) {
-    if (!product || !selection || remainingSeconds <= 0 ||
-        Date.now() < suppressClickRef.current || actionRef.current) return
+    if (
+      !product ||
+      !isSmartPdfPromotionFresh(selection) ||
+      remainingSeconds <= 0 ||
+      Date.now() < suppressClickRef.current ||
+      actionRef.current
+    ) return
     if (!hasAuthorStoreReaderSession()) {
       navigate('/login', { state: { from: location.pathname + location.search + location.hash } })
       return
