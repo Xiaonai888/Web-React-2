@@ -1,19 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { resolveSellerWebFlags } from '../utils/sellerReleaseConfig.js'
-const all = {
-  VITE_SHADOW_SELLER_RUNTIME_READY:'true', VITE_SHADOW_SELLER_TRACKING_READY:'true',
-  VITE_SHADOW_SELLER_WALLET_READY:'true', VITE_SHADOW_REFERRAL_READ_READY:'true',
-  VITE_SHADOW_REFERRAL_WRITE_READY:'true', VITE_SHADOW_REFERRAL_QR_READY:'true',
-  VITE_SHADOW_REFERRAL_WITHDRAWAL_READY:'true', VITE_SHADOW_SELLER_AVATAR_READY:'true',
-}
-test('default disabled',()=>assert.deepEqual(resolveSellerWebFlags(),{ready:false,trackingReady:false,walletReady:false,avatarReady:false}))
-test('all explicit flags',()=>assert.deepEqual(resolveSellerWebFlags(all),{ready:true,trackingReady:true,walletReady:true,avatarReady:true}))
-test('master gate required for every operation',()=>assert.deepEqual(resolveSellerWebFlags({...all,VITE_SHADOW_SELLER_RUNTIME_READY:'false'}),{ready:false,trackingReady:false,walletReady:false,avatarReady:false}))
-test('only exact string true',()=>{for(const value of [true,1,'TRUE','1',' true',undefined])assert.equal(resolveSellerWebFlags({...all,VITE_SHADOW_SELLER_RUNTIME_READY:value}).ready,false)})
-test('tracking independently gated',()=>assert.deepEqual(resolveSellerWebFlags({...all,VITE_SHADOW_SELLER_TRACKING_READY:'false'}),{ready:true,trackingReady:false,walletReady:true,avatarReady:true}))
-test('every referral and seller wallet prerequisite required',()=>{for(const key of Object.keys(all).filter(k=>k.includes('REFERRAL')||k.includes('WALLET')))assert.equal(resolveSellerWebFlags({...all,[key]:'false'}).walletReady,false,key)})
-test('config read-only, no mutation',()=>{const env=Object.freeze({...all});assert.equal(Object.isFrozen(resolveSellerWebFlags(env)),true);assert.deepEqual(env,all)})
-test('avatar flag independent and defaults off',()=>{const {VITE_SHADOW_SELLER_AVATAR_READY,...rest}=all;assert.equal(resolveSellerWebFlags(rest).avatarReady,false);assert.equal(resolveSellerWebFlags(rest).walletReady,true)})
-test('avatar flag only exact true',()=>{for(const value of [true,1,'TRUE','1',' true',undefined])assert.equal(resolveSellerWebFlags({...all,VITE_SHADOW_SELLER_AVATAR_READY:value}).avatarReady,false)})
-test('avatar flag cannot enable seller runtime by itself',()=>assert.equal(resolveSellerWebFlags({VITE_SHADOW_SELLER_AVATAR_READY:'true'}).avatarReady,false))
+import {resolveSellerWebFlags,loadSellerWebFlags,SELLER_WEB_OFF} from '../utils/sellerReleaseConfig.js'
+const all={ready:true,trackingReady:true,avatarReady:true,walletReady:true}
+const referral=Object.fromEntries(['READ','WRITE','QR','WITHDRAWAL'].map(k=>[`VITE_SHADOW_REFERRAL_${k}_READY`,'true']))
+test('defaults off and old Seller ENV cannot enable UI',()=>{assert.deepEqual(resolveSellerWebFlags(),SELLER_WEB_OFF);assert.deepEqual(resolveSellerWebFlags({VITE_SHADOW_SELLER_RUNTIME_READY:'true'}),SELLER_WEB_OFF)})
+test('only explicit backend booleans accepted',()=>{for(const value of [null,[],{}, {...all,ready:'true'},{...all,trackingReady:'true'},{...all,avatarReady:1},{...all,walletReady:null}])assert.deepEqual(resolveSellerWebFlags(value,referral),SELLER_WEB_OFF)})
+test('backend capability and existing referral UI readiness required',()=>{assert.deepEqual(resolveSellerWebFlags(all,referral),all);for(const k of Object.keys(referral))assert.equal(resolveSellerWebFlags(all,{...referral,[k]:'false'}).walletReady,false);assert.equal(resolveSellerWebFlags({...all,walletReady:false},referral).walletReady,false)})
+test('output is frozen and ignores extra fields',()=>{const result=resolveSellerWebFlags({...all,secret:'ignore'},referral);assert.deepEqual(result,all);assert.equal(Object.isFrozen(result),true)})
+test('fetches only runtime endpoint without credential or auth header',async()=>{const result=await loadSellerWebFlags({baseUrl:'https://api.example.com',referralEnv:referral,fetcher:async(url,init)=>{assert.equal(url,'https://api.example.com/api/seller/runtime');assert.equal(init.method,'GET');assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');assert.equal(init.cache,'no-store');assert.deepEqual(init.headers,{Accept:'application/json'});return {ok:true,json:async()=>({ok:true,data:all})}}});assert.deepEqual(result,all)})
+test('unsafe base or failed response does not turn on UI',async()=>{for(const baseUrl of ['https://user:pass@api.example.com','https://api.example.com/path','http://api.example.com','https://api.example.com/?a=1'])assert.deepEqual(await loadSellerWebFlags({baseUrl,fetcher:()=>assert.fail()}),SELLER_WEB_OFF);for(const fetcher of [async()=>{throw Error()},async()=>({ok:false}),async()=>({ok:true,json:async()=>({ok:false,data:all})})])assert.deepEqual(await loadSellerWebFlags({baseUrl:'https://api.example.com',fetcher}),SELLER_WEB_OFF)})
+test('aborted response fails closed',async()=>{const c=new AbortController();const result=await loadSellerWebFlags({baseUrl:'https://api.example.com',signal:c.signal,fetcher:async()=>({ok:true,json:async()=>{c.abort();return {ok:true,data:all}}})});assert.deepEqual(result,SELLER_WEB_OFF)})
