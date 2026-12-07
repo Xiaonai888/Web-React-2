@@ -1,0 +1,33 @@
+name: Repair npm lock file
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repair-lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Generate lock file
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Verify clean install
+        run: npm ci --no-audit --no-fund
+
+      - name: Downloadable lock file
+        uses: actions/upload-artifact@v4
+        with:
+          name: fixed-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 3
