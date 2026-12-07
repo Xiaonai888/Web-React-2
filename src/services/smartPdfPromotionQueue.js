@@ -86,6 +86,7 @@ export function saveSmartPdfPromotionQueue({ placement, language, selection, rea
       language,
       rotation_key: key,
       expires_at: selection.expires_at,
+      validatedAt: Number(selection.validatedAt || 0),
       promotions: selection.promotions,
     }))
     return true
