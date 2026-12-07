@@ -8,7 +8,7 @@ import {
 } from '../utils/sellerReaderNavigation.js'
 import { sellerReturnState } from '../utils/sellerNavigation.js'
 import { createSellerReaderTracking } from '../utils/sellerReaderTracking.js'
-import { resolveSellerWebFlags } from '../utils/sellerReleaseConfig.js'
+import { useSellerCapabilities } from '../providers/SellerRuntime.jsx'
 import { createSellerRuntimeRequest } from '../services/sellerRuntimeRequest.js'
 import { API_BASE_URL as SELLER_API_BASE_URL, getAuthToken as getSellerAuthToken } from '../config/api'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../utils/displayLanguage'
@@ -57,7 +57,7 @@ import SharedChatThemePage from './SharedChatThemePage'
 import { redeemShadowReadEventFeaturedCards } from '../services/shadowReadEventRewardsClient'
 import { traceRequestOrigin } from '../utils/requestOriginDiagnostics'
 
-const SELLER_TRACKING_READY = resolveSellerWebFlags(import.meta.env).trackingReady
+
 const SHADOW_READ_EVENT_CARDS_UI_ENABLED = import.meta.env.VITE_SHADOW_READ_EVENT_CARDS_UI_ENABLED === 'true'
 const EVENT_CARD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -5926,6 +5926,7 @@ export default function ReaderPage() {
 }
 
 function ReaderPageContent() {
+  const SELLER_TRACKING_READY = useSellerCapabilities().trackingReady
   const { t } = useDisplayTranslation()
   const SHOW_READER_COVER = false
   const SHOW_READER_INFO = false
@@ -7539,7 +7540,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
       entry.tracker.dispose()
       if (sellerTrackingRef.current === entry) sellerTrackingRef.current = null
     }
-  }, [sellerTrackingSlug, sellerTrackingToken, storyId, offlineMode])
+  }, [SELLER_TRACKING_READY, sellerTrackingSlug, sellerTrackingToken, storyId, offlineMode])
 
   useEffect(() => {
     const token = getReaderToken()
