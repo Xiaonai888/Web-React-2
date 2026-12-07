@@ -6,7 +6,6 @@ import { SmartRefreshProvider } from './providers/SmartRefreshProvider'
 import {
   SellerRuntimeProvider,
   SellerRoute,
-  SELLER_RUNTIME_READY
 } from './providers/SellerRuntime.jsx'
 import { AuthorPageNotificationProvider } from './providers/AuthorPageNotificationProvider'
 import { getDisplayLanguageId, useDisplayTranslation } from './utils/displayLanguage'
@@ -2123,7 +2122,6 @@ const shouldShowOpeningAds =
   </>
 )}
 
-{SELLER_RUNTIME_READY && (
   <>
     <Route path="/seller/create" element={<SellerRoute page="create" />} />
     <Route path="/seller/store/:slug" element={<SellerRoute page="store" />} />
@@ -2133,7 +2131,6 @@ const shouldShowOpeningAds =
     <Route path="/seller/manage/finance" element={<SellerRoute page="finance" />} />
     <Route path="/seller/manage/settings" element={<SellerRoute page="settings" />} />
   </>
-)}
         <Route path="/my-frame" element={<LazyPage><MyFramePage /></LazyPage>} />
         <Route path="/music" element={<LazyPage><MusicPage /></LazyPage>} />
         <Route path="/author/top-supporters" element={<AuthorTopSupportersPage />} />
