@@ -6,7 +6,10 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import DiscoverSpecialPromotionCard from './DiscoverSpecialPromotionCard'
 import { getStoryLanguageId } from '../../utils/storyLanguage'
 import { getSmartAdReaderKey } from '../../services/smartAdClient'
-import { getSmartPromotionCache, loadSmartPromotionShelf, clearSmartPromotionCache } from '../../services/smartPromotionClient'
+import {
+  getSmartPromotionCache, loadSmartPromotionShelf, clearSmartPromotionCache,
+  isSmartPromotionFresh,
+} from '../../services/smartPromotionClient'
 
 registerTranslationNamespace('discoverSpecialPromotionCheckout', {
   en: {
@@ -186,6 +189,8 @@ export default function DiscoverSpecialPromotionSection() {
   const expiryReloadRef = useRef(0)
   const readerScopeRef = useRef(`${getSmartAdReaderKey()}:${getStoryLanguageId()}`)
   const [rotation, setRotation] = useState(() => readCachedRotation())
+  const rotationRef = useRef(rotation)
+  rotationRef.current = rotation
   const [activeIndex, setActiveIndex] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [quote, setQuote] = useState(null)
@@ -200,8 +205,11 @@ export default function DiscoverSpecialPromotionSection() {
     let mounted = true
     const requestScope = readerScopeRef.current
 
+    expiryReloadRef.current = Date.now()
     loadActivePromotions().then((result) => {
       if (mounted && readerScopeRef.current === requestScope) setRotation(result)
+    }).catch(() => {
+      if (mounted && readerScopeRef.current === requestScope) setRotation(null)
     })
 
     return () => {
@@ -238,19 +246,22 @@ export default function DiscoverSpecialPromotionSection() {
         setRotation(readCachedRotation())
         void loadActivePromotions().then((updated) => {
           if (mounted && readerScopeRef.current === nextScope) setRotation(updated)
+        }).catch(() => {
+          if (mounted && readerScopeRef.current === nextScope) setRotation(null)
         })
         return
       }
 
       if (
-        (!rotation?.expiresAt || currentTime >= rotation.expiresAt) &&
+        document.visibilityState === 'visible' &&
+        !isSmartPromotionFresh(rotationRef.current, currentTime) &&
         currentTime - expiryReloadRef.current >= RETRY_DELAY_MS
       ) {
         expiryReloadRef.current = currentTime
-        loadActivePromotions(true).then((updated) => {
-          if (mounted && readerScopeRef.current === nextScope && updated?.expiresAt > Date.now()) {
-            setRotation(updated)
-          }
+        loadActivePromotions().then((updated) => {
+          if (mounted && readerScopeRef.current === nextScope) setRotation(updated || null)
+        }).catch(() => {
+          if (mounted && readerScopeRef.current === nextScope) setRotation(null)
         })
       }
     }
@@ -262,7 +273,7 @@ export default function DiscoverSpecialPromotionSection() {
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [rotation?.expiresAt])
+  }, [])
 
   function startPurchase(offer) {
     if (!getReaderToken()) {
@@ -270,7 +281,7 @@ export default function DiscoverSpecialPromotionSection() {
       return
     }
 
-    if (purchaseInFlightRef.current || !rotation || rotation.expiresAt <= Date.now()) return
+    if (purchaseInFlightRef.current || !isSmartPromotionFresh(rotation)) return
 
     const storyId = offer?.story_id || offer?.story?.id
     const price = Number(offer?.discounted_price_diamonds)
@@ -441,7 +452,9 @@ export default function DiscoverSpecialPromotionSection() {
     }
   }
 
-  const promotions = rotation?.promotions || []
+  const promotions = isSmartPromotionFresh(rotation, now)
+    ? rotation.promotions || []
+    : []
   const visibleIndex = promotions.length ? activeIndex % promotions.length : 0
   const promotion = promotions[visibleIndex] || null
   const storyId = promotion?.story_id || promotion?.story?.id
@@ -531,7 +544,7 @@ export default function DiscoverSpecialPromotionSection() {
     event.stopPropagation()
   }
 
-  if (!promotion && !notice) return null
+  if (!promotion && !notice && !quote) return null
 
   return (
     <>
