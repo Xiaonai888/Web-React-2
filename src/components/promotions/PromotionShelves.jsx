@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getPromotionShelfCache, loadPromotionShelf } from '../../services/promotionShelfData'
 import { getStoryLanguageId } from '../../utils/storyLanguage'
 import { getSmartAdReaderKey } from '../../services/smartAdClient'
+import { isSmartPromotionFresh } from '../../services/smartPromotionClient'
 import StoryPromotionShelf from './StoryPromotionShelf'
 import SmartPdfStoreShelf from './SmartPdfStoreShelf'
 
@@ -31,8 +32,13 @@ export default function PromotionShelves() {
       }
       return
     }
-    const result = await loadPromotionShelf(kind, { force, language: selectedLanguage })
-        if (
+    let result = null
+    try {
+      result = await loadPromotionShelf(kind, { force, language: selectedLanguage })
+    } catch {
+      // A failed or obsolete request must not expose stale offers.
+    }
+    if (
       !mountedRef.current ||
       getStoryLanguageId() !== selectedLanguage ||
       languageRef.current !== selectedLanguage ||
@@ -85,13 +91,13 @@ export default function PromotionShelves() {
         void load('story')
       }
 
-      for (const kind of ['story', 'store']) {
-        if (kind === 'store' && languageRef.current !== 'km') continue
-        const rotation = kind === 'story' ? storyRef.current : storeRef.current
-        if (rotation?.expiresAt > current) continue
-        if (current - attemptsRef.current[kind] < RETRY_MS) continue
-        attemptsRef.current[kind] = current
-        void load(kind, true)
+      if (
+        document.visibilityState === 'visible' &&
+        !isSmartPromotionFresh(storyRef.current, current) &&
+        current - attemptsRef.current.story >= RETRY_MS
+      ) {
+        attemptsRef.current.story = current
+        void load('story')
       }
     }
 
@@ -121,7 +127,7 @@ export default function PromotionShelves() {
     void load('story', true)
   }, [load])
 
-  const storyRemaining = storyRotation?.expiresAt
+  const storyRemaining = isSmartPromotionFresh(storyRotation, now)
     ? Math.max(0, Math.ceil((storyRotation.expiresAt - now) / 1000))
     : 0
   const storeRemaining = storeRotation?.expiresAt
