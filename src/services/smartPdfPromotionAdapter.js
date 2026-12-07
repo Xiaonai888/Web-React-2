@@ -13,9 +13,8 @@ const VALID_PLACEMENTS = new Set(['stories', 'manga', 'discover'])
 const PROOF = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
 const inFlight = new Map()
 const RETRY_MS = 10000
-const PARTIAL_RETRY_MS = 5 * 60 * 1000
+const PDF_VALIDATION_MS = 5 * 60 * 1000
 const retryAfter = new Map()
-const partialRetryAfter = new Map()
 const issuedProofs = new Map()
 
 function validatePlacement(placement) {
@@ -63,71 +62,180 @@ function identityScope(placement) {
   return { placement, language: getStoryLanguageId(), readerKey: getSmartPdfPromotionReaderKey() }
 }
 
+export function isSmartPdfPromotionFresh(
+  selection,
+  now = Date.now()
+) {
+  const validatedAt = Number(
+    selection?.validatedAt || 0
+  )
+
+  const expiresAt = Date.parse(
+    selection?.expires_at || ''
+  )
+
+  return Boolean(
+    selection &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > now &&
+    validatedAt > 0 &&
+    validatedAt <= now &&
+    now - validatedAt < PDF_VALIDATION_MS
+  )
+}
+
 export async function getPersonalizedSmartPdfPromotion({
-  placement, interests = {}, force = false, signal,
+  placement,
+  interests = {},
+  force = false,
+  signal,
 } = {}) {
   const scope = identityScope(placement)
-  const scopeKey = `${scope.readerKey}:${scope.language}:${placement}`
-  if (inFlight.has(scopeKey)) return inFlight.get(scopeKey)
+  const scopeKey =
+    `${scope.readerKey}:${scope.language}:${placement}`
+
+  if (inFlight.has(scopeKey)) {
+    return inFlight.get(scopeKey)
+  }
+
+  function assertCurrentScope() {
+    if (
+      scope.readerKey !== getSmartPdfPromotionReaderKey() ||
+      scope.language !== getStoryLanguageId()
+    ) {
+      throw new Error(
+        'PDF reader identity changed during loading'
+      )
+    }
+  }
+
   const request = (async () => {
-    const version = await fetchSmartPdfPromotionVersion({ signal })
-    if (scope.readerKey !== getSmartPdfPromotionReaderKey() || scope.language !== getStoryLanguageId()) {
-      throw new Error('PDF reader identity changed during loading')
-    }
-    const loaded = readSmartPdfPromotionQueue({ ...scope, rotationKey: version.rotation_key })
-    const cached = loaded && hasTrackingProofs(loaded.promotions) ? loaded : null
-    const survivors = cached ? await remainingOwnedSafe(cached.promotions) : []
-    const fullyCached = cached && cached.promotions.length === 3 && survivors.length === 3
-    const recentlyCheckedPartial = cached && cached.promotions.length > 0 &&
-      survivors.length === cached.promotions.length && Date.now() < (partialRetryAfter.get(scopeKey) || 0)
-    if (fullyCached || recentlyCheckedPartial) {
-      storeIssuedProofs(scope, cached)
-      return { ok: true, ...cached, promotion: cached.promotions[0] || null }
-    }
-    const reserve = getSmartPdfReservedIds({
-      language: scope.language, rotationKey: version.rotation_key,
-      readerKey: scope.readerKey, excludePlacement: placement,
+    const version =
+      await fetchSmartPdfPromotionVersion({ signal })
+
+    assertCurrentScope()
+
+    const loaded = readSmartPdfPromotionQueue({
+      ...scope,
+      rotationKey: version.rotation_key,
     })
-    const excluded = [...new Set([...survivors.map((offer) => offer.product_id),
-      ...(cached ? cached.promotions.map((offer) => offer.product_id) : []), ...reserve])].slice(0, 90)
-    if (Date.now() < (retryAfter.get(scopeKey) || 0)) {
-      if (survivors.length) {
-        const result = { ok: true, ...cached, promotions: survivors, promotion: survivors[0] }
-        storeIssuedProofs(scope, result)
-        return result
+
+    const cached =
+      loaded && hasTrackingProofs(loaded.promotions)
+        ? loaded
+        : null
+
+    if (!force && isSmartPdfPromotionFresh(cached)) {
+      const survivors = await remainingOwnedSafe(
+        cached.promotions
+      )
+
+      assertCurrentScope()
+
+      if (
+        survivors.length === cached.promotions.length &&
+        isSmartPdfPromotionFresh(cached)
+      ) {
+        storeIssuedProofs(scope, cached)
+
+        return {
+          ok: true,
+          ...cached,
+          promotion: cached.promotions[0] || null,
+        }
       }
-      throw new Error('PDF recommendation is temporarily unavailable')
     }
+
+    if (Date.now() < (retryAfter.get(scopeKey) || 0)) {
+      throw new Error(
+        'PDF recommendation is temporarily unavailable'
+      )
+    }
+
+    const reserve = getSmartPdfReservedIds({
+      language: scope.language,
+      rotationKey: version.rotation_key,
+      readerKey: scope.readerKey,
+      excludePlacement: placement,
+    })
+
+    const excluded = [...new Set(reserve)].slice(0, 90)
+
+    const selectedInterests =
+      interests &&
+      typeof interests === 'object' &&
+      !Array.isArray(interests) &&
+      Object.keys(interests).length
+        ? interests
+        : getSmartFreeUnlockInterests()
+
+    const validatedAt = Date.now()
+
     let fresh
+
     try {
-      const selectedInterests = interests && typeof interests === 'object' && !Array.isArray(interests) && Object.keys(interests).length
-  ? interests
-  : getSmartFreeUnlockInterests()
-fresh = await fetchSmartPdfPromotion({ placement, interests: selectedInterests, excludeProductIds: excluded, signal })
+      fresh = await fetchSmartPdfPromotion({
+        placement,
+        interests: selectedInterests,
+        excludeProductIds: excluded,
+        signal,
+      })
+
       retryAfter.delete(scopeKey)
     } catch (error) {
-      retryAfter.set(scopeKey, Date.now() + RETRY_MS)
+      retryAfter.set(
+        scopeKey,
+        Date.now() + RETRY_MS
+      )
+
       throw error
     }
-    if (scope.readerKey !== getSmartPdfPromotionReaderKey() || scope.language !== getStoryLanguageId() ||
-      fresh.rotation_key !== version.rotation_key || fresh.expires_at !== version.expires_at) {
-      throw new Error('PDF promotion scope or rotation changed during loading')
+
+    assertCurrentScope()
+
+    if (
+      fresh.rotation_key !== version.rotation_key ||
+      fresh.expires_at !== version.expires_at
+    ) {
+      throw new Error(
+        'PDF promotion rotation changed during loading'
+      )
     }
-    const seen = new Set()
-    const combined = []
-    for (const offer of [...fresh.promotions, ...survivors]) {
-      if (seen.has(offer.product_id)) continue
-      seen.add(offer.product_id)
-      combined.push({ ...offer, slot_position: combined.length + 1 })
-      if (combined.length === 3) break
+
+    const promotions = fresh.promotions
+      .slice(0, 3)
+      .map((offer, index) => ({
+        ...offer,
+        slot_position: index + 1,
+      }))
+
+    const selection = {
+      ...fresh,
+      validatedAt,
+      promotions,
+      promotion: promotions[0] || null,
     }
-    const selection = { ...fresh, promotions: combined, promotion: combined[0] || null }
+
+    if (!isSmartPdfPromotionFresh(selection)) {
+      throw new Error('PDF promotion validation expired')
+    }
+
     storeIssuedProofs(scope, selection)
-    if (combined.length) saveSmartPdfPromotionQueue({ ...scope, selection })
-    partialRetryAfter.set(scopeKey, combined.length < 3 ? Date.now() + PARTIAL_RETRY_MS : 0)
+
+    saveSmartPdfPromotionQueue({
+      ...scope,
+      selection,
+    })
+
     return selection
-  })().finally(() => { if (inFlight.get(scopeKey) === request) inFlight.delete(scopeKey) })
+  })().finally(() => {
+    if (inFlight.get(scopeKey) === request) {
+      inFlight.delete(scopeKey)
+    }
+  })
+
   inFlight.set(scopeKey, request)
+
   return request
 }
 
