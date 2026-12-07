@@ -6,7 +6,7 @@ import {subscribeReaderAccountChanges} from '../utils/readerAccountSessionManage
 import {getDisplayLanguageId,useDisplayTranslation} from '../utils/displayLanguage'
 import {createReferralRuntimeRequest,referralData} from '../services/referralRuntimeRequest.js'
 import {createReferralIntentJournal} from '../services/referralIntentJournal.js'
-import {resolveSellerWebFlags} from '../utils/sellerReleaseConfig.js'
+import {useSellerCapabilities} from './SellerRuntime.jsx'
 import {sellerWalletBack,sellerWalletPaymentTarget} from '../utils/sellerWalletNavigation.js'
 
 // All flags default off. Test withdrawal with an isolated staging database
@@ -15,10 +15,11 @@ export const REFERRAL_RUNTIME_READY=import.meta.env.VITE_SHADOW_REFERRAL_READ_RE
 const WRITES_READY=import.meta.env.VITE_SHADOW_REFERRAL_WRITE_READY==='true'
 const QR_READY=import.meta.env.VITE_SHADOW_REFERRAL_QR_READY==='true'
 const WITHDRAWAL_READY=REFERRAL_RUNTIME_READY&&WRITES_READY&&QR_READY&&import.meta.env.VITE_SHADOW_REFERRAL_WITHDRAWAL_READY==='true'
-const SELLER_WALLET_READY=resolveSellerWebFlags(import.meta.env).walletReady
+
 const pages={overview:lazy(()=>import('../pages/ReferralProgramPage.jsx')),transfer:lazy(()=>import('../pages/ReferralTransferPage.jsx')),withdraw:lazy(()=>import('../pages/ReferralWithdrawalPage.jsx')),payment:lazy(()=>import('../pages/ReferralBankQrPage.jsx'))}
 function subscribe(listener){const off=subscribeReaderAccountChanges(listener);window.addEventListener('focus',listener);return ()=>{off();window.removeEventListener('focus',listener)}}
 export function ReferralRoute({page='overview'}){
+  const SELLER_WALLET_READY=useSellerCapabilities().walletReady
   const token=useSyncExternalStore(subscribe,getAuthToken,()=>''),identity=getReaderSessionIdentity(token)
   const navigate=useNavigate(),location=useLocation();useDisplayTranslation()
   const scope=identity?`${identity.userId}:${identity.sessionId}:${identity.deviceId}:${identity.jwtId}`:''
