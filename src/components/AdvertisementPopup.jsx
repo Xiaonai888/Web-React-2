@@ -30,7 +30,7 @@ const API_URL =
     : 'https://shadow-backend-kucw.onrender.com')
 
 const SHOW_BLOCKING_LOADING_SCREEN = false
-const SHADOW_LOGO_URL = '/assets/Icons/Logo Shadow 2.svg'
+const SHADOW_LOGO_URL = '/assets/Icons/Logo Shadow 2.webp'
 const BRAND_TEXT = 'STORIES LIVE IN THE SHADOWS.'
 const ADVERTISEMENT_CACHE_MS = 60 * 1000
 const ADVERTISEMENT_CACHE_LIMIT = 20
