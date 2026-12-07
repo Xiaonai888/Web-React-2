@@ -5,8 +5,9 @@ import { getSmartFreeUnlockInterests } from './advertisements/smartFreeUnlockPre
 const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://shadow-backend-kucw.onrender.com').replace(/\/$/, '')
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LANGUAGES = new Set(['km', 'en', 'zh', 'ko', 'ja'])
-const PREFIX = 'shadow_smart_special_promotion_v2'
+const PREFIX = 'shadow_smart_special_promotion_v3'
 const RETRY_MS = 30000
+const PROMOTION_VALIDATION_MS = 5 * 60 * 1000
 const memory = new Map()
 const pending = new Map()
 const retryAfter = new Map()
@@ -62,15 +63,28 @@ function normalize(data, language) {
   }
 }
 
+export function isSmartPromotionFresh(rotation, now = Date.now()) {
+  const validatedAt = Number(rotation?.validatedAt || 0)
+  return Boolean(
+    rotation && Number.isFinite(rotation.expiresAt) &&
+    rotation.expiresAt > now && validatedAt > 0 &&
+    validatedAt <= now && now - validatedAt < PROMOTION_VALIDATION_MS
+  )
+}
+
 function readCache(key, language) {
   const stored = memory.get(key)
-  if (stored?.expiresAt > Date.now()) return stored
+  if (isSmartPromotionFresh(stored)) return stored
   memory.delete(key)
   try {
-    const parsed = normalize(JSON.parse(sessionStorage.getItem(key) || 'null'), language)
+    const raw = JSON.parse(sessionStorage.getItem(key) || 'null')
+    const parsed = normalize(raw, language)
     if (parsed) {
-      memory.set(key, parsed)
-      return parsed
+      const result = { ...parsed, validatedAt: Number(raw?.validatedAt || 0) }
+      if (isSmartPromotionFresh(result)) {
+        memory.set(key, result)
+        return result
+      }
     }
     sessionStorage.removeItem(key)
   } catch {}
@@ -87,6 +101,7 @@ export function clearSmartPromotionCache(language = getStoryLanguageId()) {
   for (const placement of ['stories', 'discover']) {
     const key = scope(language, placement)
     memory.delete(key)
+    pending.delete(key)
     retryAfter.delete(key)
     try { sessionStorage.removeItem(key) } catch {}
   }
@@ -99,12 +114,14 @@ export async function loadSmartPromotionShelf({ force = false, language = getSto
   if (pending.has(key)) return pending.get(key)
   if (!force && Date.now() < (retryAfter.get(key) || 0)) return cached
   const token = getSmartAdAuthToken()
-  const request = (async () => {
-      try {
+  const request = Promise.resolve().then(async () => {
+    try {
       const homeRotation = placement === 'discover'
         ? await loadSmartPromotionShelf({ force, language, signal, placement: 'stories' })
         : null
-      const excludedIds = (homeRotation?.promotions || []).map((offer) => String(offer.story_id))
+      if (pending.get(key) !== request) return null
+      const freshHome = isSmartPromotionFresh(homeRotation) ? homeRotation : null
+      const excludedIds = (freshHome?.promotions || []).map((offer) => String(offer.story_id))
 
       const headers = { 'Content-Type': 'application/json', Accept: 'application/json' }
       if (token) headers.Authorization = `Bearer ${token}`
@@ -114,7 +131,7 @@ export async function loadSmartPromotionShelf({ force = false, language = getSto
         cache: 'no-store',
         credentials: 'omit',
         headers,
-                body: JSON.stringify({
+        body: JSON.stringify({
           story_language: language,
           interests: getSmartFreeUnlockInterests(),
           exclude_story_ids: excludedIds,
@@ -125,17 +142,19 @@ export async function loadSmartPromotionShelf({ force = false, language = getSto
       let result = normalize(await response.json(), language)
       if (!result) throw new Error('Invalid Smart Promotion response')
 
-      if (placement === 'discover' && homeRotation?.slot_key === result.slot_key) {
+      let validatedAt = Date.now()
+      if (placement === 'discover' && isSmartPromotionFresh(freshHome, validatedAt) && freshHome.slot_key === result.slot_key) {
         const combined = [...result.promotions]
         const seen = new Set(combined.map((offer) => String(offer.story_id).toLowerCase()))
 
-        for (const offer of homeRotation.promotions || []) {
+        for (const offer of freshHome.promotions || []) {
           if (combined.length >= 3) break
           const id = String(offer.story_id).toLowerCase()
           if (seen.has(id)) continue
           if (Date.parse(String(offer.expires_at || '')) !== result.expiresAt) continue
           combined.push(offer)
           seen.add(id)
+          validatedAt = Math.min(validatedAt, freshHome.validatedAt)
         }
 
         result = {
@@ -149,6 +168,10 @@ export async function loadSmartPromotionShelf({ force = false, language = getSto
         error.code = 'SMART_PROMOTION_SCOPE_CHANGED'
         throw error
       }
+      // Clearing a cache (e.g. after purchase) must not let an old request restore it.
+      if (pending.get(key) !== request) return null
+      result = { ...result, validatedAt }
+      if (!isSmartPromotionFresh(result)) return null
       memory.set(key, result)
       retryAfter.delete(key)
       try { sessionStorage.setItem(key, JSON.stringify({
@@ -157,11 +180,12 @@ export async function loadSmartPromotionShelf({ force = false, language = getSto
       })) } catch {}
       return result
     } catch (error) {
+      if (pending.get(key) !== request) return null
       if (error?.code === 'SMART_PROMOTION_SCOPE_CHANGED') throw error
       retryAfter.set(key, Date.now() + RETRY_MS)
       return force ? null : getSmartPromotionCache(language, placement)
     }
-  })()
+  })
   pending.set(key, request)
   try {
     return await request
