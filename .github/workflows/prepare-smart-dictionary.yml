@@ -17,7 +17,7 @@ jobs:
       - name: Check source files and Khmer runtime
         run: |
           node src/features/proofreading/khmer/vendor/chuon-nath/chuonNathCoverage.mjs
-          npm run dictionary:test
+          node --test src/features/proofreading/*/*.test.mjs
       - name: Regenerate npm lockfile and install pinned dependencies
         run: |
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
@@ -26,6 +26,8 @@ jobs:
         run: npm run dictionary:prepare -- --install-sources
       - name: Verify real Khmer and Harper engines without runtime network
         run: npm run dictionary:verify
+      - name: Build the actual Shadow website (no deploy)
+        run: npm run build
       - name: Stage files for manual commit
         run: |
           set -euo pipefail
