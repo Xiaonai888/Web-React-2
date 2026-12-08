@@ -110,9 +110,9 @@ function putFile(
       const response = await fetch(url, {
         method: 'PUT',
         headers,
-credentials: 'omit',
-redirect: 'error',
-referrerPolicy: 'no-referrer',
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
         body: file,
         signal: requestSignal,
       })
@@ -145,9 +145,9 @@ referrerPolicy: 'no-referrer',
       request.open('PUT', url)
       request.withCredentials = false
 
-for (const [name, value] of Object.entries(headers)) {
-  request.setRequestHeader(name, value)
-}
+      for (const [name, value] of Object.entries(headers)) {
+        request.setRequestHeader(name, value)
+      }
       request.timeout = 180000
       request.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
@@ -155,13 +155,11 @@ for (const [name, value] of Object.entries(headers)) {
         }
       }
       request.onload = () => {
-        if (
-  request.status >= 200 &&
-  request.status < 300 &&
-  request.responseURL &&
-  new URL(request.responseURL).origin === new URL(url).origin
-) finish()
-        else finish(uploadError('Cloudflare R2 rejected the upload', request.status))
+        if (request.status >= 200 && request.status < 300) {
+          if (!request.responseURL || new URL(request.responseURL).origin !== new URL(url).origin) {
+            finish(uploadError('Invalid upload response', 503, 'DIRECT_UPLOAD_UNAVAILABLE'))
+          } else finish()
+        } else finish(uploadError('Cloudflare R2 rejected the upload', request.status))
       }
       request.onerror = () => finish(uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR'))
       request.ontimeout = () => finish(uploadError('Cloudflare R2 upload timed out', 408))
@@ -186,6 +184,7 @@ export async function uploadMediaWithFallback({
   apiBaseUrl = DEFAULT_API_URL,
   onProgress = null,
   signal = null,
+  assertActive = null,
 }) {
   if (!file || !Number.isSafeInteger(file.size) || file.size <= 0) {
     throw uploadError('Please select a valid image file')
@@ -236,20 +235,31 @@ export async function uploadMediaWithFallback({
 
   const base = String(apiBaseUrl).replace(/\/+$/, '')
 
+  const characterKind = category === 'author_character_profile'
+    ? 'profile'
+    : category === 'author_character_gallery' ? 'gallery' : null
+  const uploadRoot = characterKind
+    ? `${base}/api/author-characters/media`
+    : `${base}/api/media-direct/user`
+
+  assertActive?.()
   reportProgress(onProgress, 0, 'preparing')
 
   const init = await postJson(
-    `${base}/api/media-direct/user/init`,
+    `${uploadRoot}/init`,
     token,
     {
-      category,
+      ...(characterKind ? { kind: characterKind } : { category }),
       mime_type: file.type,
       file_size: file.size,
     },
     signal
   )
 
-  if (!init.upload_url || !init.upload_token) {
+  assertActive?.()
+
+  if (typeof init.upload_url !== 'string' || !init.upload_url ||
+      typeof init.upload_token !== 'string' || !init.upload_token) {
     throw uploadError(
       'Direct upload response is incomplete',
       503,
@@ -257,48 +267,45 @@ export async function uploadMediaWithFallback({
     )
   }
 
-  let destination
-
-  try {
-    destination = new URL(init.upload_url)
-  } catch {
+  if (!isSignedR2Put(init.upload_url, 'PUT')) {
     throw uploadError(
-      'Direct upload destination is invalid',
+      'Unable to upload photo. Please try again.',
       503,
       'DIRECT_UPLOAD_UNAVAILABLE'
     )
   }
 
-  if (
-    destination.protocol !== 'https:' ||
-    destination.username ||
-    destination.password ||
-    !destination.hostname.endsWith('.r2.cloudflarestorage.com')
-  ) {
+  if (characterKind && (
+    init.expires_in_seconds !== 300 ||
+    init.required_headers?.['Content-Type'] !== 'image/webp' ||
+    init.required_headers?.['Cache-Control'] !== 'private, no-store'
+  )) {
     throw uploadError(
-      'Invalid Cloudflare R2 destination',
+      'Unable to upload photo. Please try again.',
       503,
       'DIRECT_UPLOAD_UNAVAILABLE'
     )
   }
 
-  await putFile(
-    init.upload_url,
-    file,
-    onProgress,
-    signal
-  )
+  await putFile(init.upload_url, file, onProgress, signal, {
+    'Content-Type': file.type,
+    ...(characterKind ? { 'Cache-Control': 'private, no-store' } : {})
+  })
+
+  assertActive?.()
 
   reportProgress(onProgress, 95, 'finalizing')
 
   const result = await postJson(
-    `${base}/api/media-direct/user/finalize`,
+    `${uploadRoot}/finalize`,
     token,
     {
       upload_token: init.upload_token,
     },
     signal
   )
+
+  assertActive?.()
 
   if (!/^https?:\/\//i.test(
     String(result.image_url || result.imageUrl || '')
