@@ -9,9 +9,13 @@
     "audit:i18n": "node scripts/i18n-audit.mjs",
     "audit:pages": "node scripts/page-standard-audit.mjs",
     "audit:pages:strict": "node scripts/page-standard-audit.mjs --strict",
-    "check": "npm run audit:pages:strict && npm run build"
+    "check": "npm run audit:pages:strict && npm run build",
+    "dictionary:prepare": "node src/features/proofreading/build/prepareDictionaryBuild.mjs",
+    "dictionary:verify": "node src/features/proofreading/build/verifyDictionaryBuild.mjs",
+    "dictionary:test": "node --test src/features/proofreading/build/dictionaryBuild.test.mjs src/features/proofreading/khmer/khmerEngine.test.mjs src/features/proofreading/english/englishEngine.test.mjs"
   },
   "dependencies": {
+    "harper.js": "2.4.0",
     "heic-to": "1.5.2",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^0.400.0",
