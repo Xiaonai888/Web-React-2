@@ -1,0 +1,16 @@
+/* Paint-only decorations. No editor markup, layout changes or saved HTML. */
+::highlight(shadow-proofreading-wave-spelling) { text-decoration: underline wavy #b64b4b 1.4px; }
+::highlight(shadow-proofreading-wave-grammar) { text-decoration: underline wavy #4777b4 1.4px; }
+::highlight(shadow-proofreading-wave-possible) { text-decoration: underline wavy #a27816 1.4px; }
+::highlight(shadow-proofreading-straight-spelling) { text-decoration: underline solid #b64b4b 1.4px; }
+::highlight(shadow-proofreading-straight-grammar) { text-decoration: underline solid #4777b4 1.4px; }
+::highlight(shadow-proofreading-straight-possible) { text-decoration: underline solid #a27816 1.4px; }
+::highlight(shadow-proofreading-highlight-spelling) { background-color: rgba(182,75,75,.19); }
+::highlight(shadow-proofreading-highlight-grammar) { background-color: rgba(71,119,180,.18); }
+::highlight(shadow-proofreading-highlight-possible) { background-color: rgba(234,179,8,.22); }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-wave-spelling) { text-decoration-color: #ff9292; }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-wave-grammar) { text-decoration-color: #91b8ff; }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-wave-possible) { text-decoration-color: #f1c45b; }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-straight-spelling) { text-decoration-color: #ff9292; }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-straight-grammar) { text-decoration-color: #91b8ff; }
+:is(.dark,[data-theme=dark]) ::highlight(shadow-proofreading-straight-possible) { text-decoration-color: #f1c45b; }
