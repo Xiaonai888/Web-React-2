@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import RichFindReplacePanel from '../../components/Author/RichFindReplacePanel'
 import SmartFindReplacePanel from '../../components/Author/SmartFindReplacePanel'
+import { useEpisodeProofreading } from '../../features/proofreading/integration/useEpisodeProofreading.js'
+import { ENGLISH_VERSION } from '../../features/proofreading/english/englishOptions.js'
 import YouTubeVideoSheet from '../../components/author/YouTubeVideoSheet'
 import AuthorWordsSheet from '../../components/author/AuthorWordsSheet'
 import { limitAuthorNote } from '../../utils/authorNote'
@@ -4083,6 +4085,12 @@ function EpisodeEditorSession() {
   const mangaLocalPreviewUrlsRef = useRef(new Map())
   const [mangaQueuePreparing, setMangaQueuePreparing] = useState(false)
   const editorRef = useRef(null)
+  const [proofreadingRoot, setProofreadingRoot] = useState(null)
+  const bindProofreadingEditor = useCallback((node) => {
+    editorRef.current = node
+    setProofreadingRoot(node)
+  }, [])
+  const [dictionaryReviewOpen, setDictionaryReviewOpen] = useState(false)
   const imageInputRef = useRef(null)
   const savedSelectionRef = useRef(null)
   const isComposingRef = useRef(false)
@@ -5020,11 +5028,11 @@ return true
     resetEditorHistoryGrouping()
   }, [storyId, editEpisodeId])
 
-  const syncEditorContent = (nextHtml, markChanged = true) => {
+  const syncEditorContent = (nextHtml, markChanged = true, previousHtml) => {
     const safeHtml = sanitizeEpisodeHtml(nextHtml)
 
     if (markChanged) {
-      recordEditorSnapshot(editorRef.current?.innerHTML || content)
+      recordEditorSnapshot(previousHtml ?? editorRef.current?.innerHTML ?? content)
       resetEditorHistoryGrouping()
     }
 
@@ -5035,6 +5043,59 @@ return true
     }
 
     if (markChanged) markUnsaved()
+  }
+
+   // Account scope is only a local preference/cache namespace, never authentication.
+  let dictionaryAccountId = ''
+  try {
+    const part = getAuthToken().split('.')[1]
+    if (part) {
+      const encoded = part.replace(/-/g, '+').replace(/_/g, '/')
+      const payload = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, '=')))
+      const id = String(payload.user_id || payload.sub || '').trim()
+      if (id.length <= 200 && !/[\x00-\x1f\x7f]/u.test(id)) dictionaryAccountId = id
+    }
+  } catch { /* No stable account: keep proofreading unavailable. */ }
+
+  const proofreadingEpisodeKey = storyId
+    ? JSON.stringify([storyId, editEpisodeId || currentEpisodeId || 'new'])
+    : ''
+
+  const proofreading = useEpisodeProofreading({
+    root: !isManga && !pageLoading && !localRecoveryOpen ? proofreadingRoot : null,
+    accountId: dictionaryAccountId,
+    episodeId: proofreadingEpisodeKey,
+    versions: { en: ENGLISH_VERSION },
+    onCommit: ({ html, beforeHtml }) => syncEditorContent(html, true, beforeHtml),
+    onIssueClick: () => {
+      setFindReplaceOpen(false)
+      setDictionaryReviewOpen(true)
+      setSmartFindReplaceOpen(true)
+    },
+  })
+
+  const locateDictionaryRange = (range) => {
+    const root = editorRef.current
+
+    if (!root || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return
+
+    setSmartFindReplaceOpen(false)
+
+    window.requestAnimationFrame(() => {
+      if (editorRef.current !== root || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return
+
+      root.focus()
+
+      const selection = root.ownerDocument.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+
+      saveEditorSelection()
+
+      range.startContainer.parentElement?.scrollIntoView({
+        block: 'nearest'
+      })
+    })
   }
 
   useEffect(() => {
@@ -6533,13 +6594,20 @@ releaseOption={releaseOption}
 />
 
 <SmartFindReplacePanel
+  key={JSON.stringify([dictionaryAccountId, proofreadingEpisodeKey])}
   open={smartFindReplaceOpen}
   editorRef={editorRef}
+  editorRevision={content}
+  proofreading={proofreading}
+  dictionaryReviewOpen={dictionaryReviewOpen}
+  onDictionaryReviewChange={setDictionaryReviewOpen}
+  dictionaryLanguage={displayLanguageId}
+  onLocateDictionary={locateDictionaryRange}
   onClose={() => {
     setSmartFindReplaceOpen(false)
     window.setTimeout(() => editorRef.current?.focus(), 60)
   }}
-  onChange={(nextHtml) => syncEditorContent(nextHtml)}
+  onChange={(nextHtml, previousHtml) => syncEditorContent(nextHtml, true, previousHtml)}
 />
         </>
       ) : null}
@@ -6845,10 +6913,10 @@ releaseOption={releaseOption}
   />
 </div>
                 <div
-                  ref={editorRef}
+                  ref={bindProofreadingEditor}
                   contentEditable
-                  spellCheck={storyLanguage === 'English'}
-                  autoCorrect={storyLanguage === 'English' ? 'on' : 'off'}
+                  spellCheck={storyLanguage === 'English' && !proofreading.state.settings.languages.en}
+                  autoCorrect={storyLanguage === 'English' && !proofreading.state.settings.languages.en ? 'on' : 'off'}
                   lang={storyLanguage === 'English' ? 'en' : undefined}
                   suppressContentEditableWarning
                   role="textbox"
