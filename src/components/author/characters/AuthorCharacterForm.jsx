@@ -37,34 +37,170 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, text }
     setError(''); setDirty(true); setter({ file, url: '' })
   }
   const save = async e => {
-    e.preventDefault(); if (locked.current) return
-    if (!draft.name.trim() || (!profile.file && !profile.url)) { setError(text('required')); return }
-    locked.current = true; setBusy(true); setError('')
-    const controller = new AbortController(); task.current = controller
-    const options = { signal: controller.signal, token: token.current }
-let uploading = true
-try {
-      if (!requestId.current) requestId.current = crypto.randomUUID()
-      const profileUpload = profile.file ? await uploadCharacterImage(profile.file, 'profile', options) : null
-      const profileUrl = profileUpload ? profileUpload.ref : profile.url
-      if (profileUpload) setProfile(asset(profileUrl, profileUpload.media))
+    e.preventDefault()
+    if (locked.current) return
+
+    if (!draft.name.trim() || (!profile.file && !profile.url)) {
+      setError(text('required'))
+      return
+    }
+
+    locked.current = true
+    setBusy(true)
+    setError('')
+
+    const controller = new AbortController()
+    task.current = controller
+
+    let uploading = true
+    let photo = 'PROFILE'
+    let stage = 'PREPARE_IMAGE'
+
+    const stages = {
+      'prepare-image': 'PREPARE_IMAGE',
+      preparing: 'UPLOAD_INIT',
+      'validate-destination': 'VALIDATE_URL',
+      uploading: 'UPLOAD_PUT',
+      finalizing: 'UPLOAD_FINALIZE',
+      'verify-result': 'VERIFY_RESULT',
+      complete: 'VERIFY_RESULT',
+    }
+
+    const options = {
+      signal: controller.signal,
+      token: token.current,
+      onProgress: (_, step) => {
+        if (Object.hasOwn(stages, step)) {
+          stage = stages[step]
+        }
+      },
+    }
+
+    try {
+      if (!requestId.current) {
+        requestId.current = crypto.randomUUID()
+      }
+
+      const profileUpload = profile.file
+        ? await uploadCharacterImage(
+            profile.file,
+            'profile',
+            options
+          )
+        : null
+
+      const profileUrl = profileUpload
+        ? profileUpload.ref
+        : profile.url
+
+      if (profileUpload) {
+        setProfile(asset(profileUrl, profileUpload.media))
+      }
+
       const urls = []
+
       for (let i = 0; i < gallery.length; i++) {
+        photo = `GALLERY_${i + 1}`
+        stage = 'PREPARE_IMAGE'
+
         const item = gallery[i]
-        const uploaded = item.file ? await uploadCharacterImage(item.file, 'gallery', options) : null
+
+        const uploaded = item.file
+          ? await uploadCharacterImage(
+              item.file,
+              'gallery',
+              options
+            )
+          : null
+
         const url = uploaded ? uploaded.ref : item.url
         urls.push(url)
-        if (uploaded) setGallery(old => old.map((value, index) => index === i ? asset(url, uploaded.media) : value))
+
+        if (uploaded) {
+          setGallery(old =>
+            old.map((value, index) =>
+              index === i
+                ? asset(url, uploaded.media)
+                : value
+            )
+          )
+        }
       }
-  uploading = false
-      await saveAuthorCharacter({ ...draft, profile_url: profileUrl, gallery_urls: urls }, { ...options, id: character?.id, requestId: requestId.current })
+
+      uploading = false
+      photo = 'CHARACTER'
+      stage = 'SAVE_CHARACTER'
+
+      await saveAuthorCharacter(
+        {
+          ...draft,
+          profile_url: profileUrl,
+          gallery_urls: urls,
+        },
+        {
+          ...options,
+          id: character?.id,
+          requestId: requestId.current,
+        }
+      )
+
       if (!controller.signal.aborted) onSaved()
+
     } catch (err) {
-  if (!controller.signal.aborted) {
-    setError(text(uploading ? 'uploadFailed' : 'failed'))
-  }
-}
-    finally { locked.current = false; if (!controller.signal.aborted) setBusy(false) }
+      if (!controller.signal.aborted) {
+        const safeCode = value =>
+          typeof value === 'string' &&
+          /^[A-Z][A-Z0-9_]{1,63}$/.test(value)
+            ? value
+            : ''
+
+        const backendStages = [
+          'INIT_AUTHOR',
+          'INIT_SIGN',
+          'FINALIZE_STORAGE',
+          'FINALIZE_VERIFY',
+          'FINALIZE_AUTHOR',
+          'FINALIZE_COPY',
+          'FINALIZE_SIGN_READ',
+          'FINALIZE_DATABASE',
+        ]
+
+        const backendStage = backendStages.includes(err?.stage)
+          ? err.stage
+          : ''
+
+        const code =
+          safeCode(err?.code) || `${stage}_FAILED`
+
+        const status = Number(
+          err?.status || err?.statusCode || 0
+        )
+
+        const http =
+          status >= 100 && status <= 599
+            ? `HTTP ${status}`
+            : 'NO_HTTP_STATUS'
+
+        const detail = [
+          photo,
+          stage,
+          backendStage,
+          code,
+          http,
+        ].filter(Boolean).join(' | ')
+
+        console.error('[CharacterRegistration]', detail)
+
+        setError(
+          `${text(uploading ? 'uploadFailed' : 'failed')} [${detail}]`
+        )
+      }
+    } finally {
+      locked.current = false
+      if (!controller.signal.aborted) {
+        setBusy(false)
+      }
+    }
   }
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
     <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={() => { if (!dirty || window.confirm(text('discard'))) onBack() }}><ArrowLeft size={22}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
