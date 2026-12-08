@@ -9,7 +9,7 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 export async function verifyAuthorPreOrderAccess() {
   if (!getAuthToken()) throw Object.assign(new Error('Please sign in first.'), { code: 'LOGIN_REQUIRED' })
-  const settings = await loadCountrySettings({ force: true })
+  const settings = await loadCountrySettings()
   if (!settings) throw Object.assign(new Error('Could not verify your country.'), { code: 'COUNTRY_VERIFICATION_FAILED' })
   if (!canAccessAuthorPreOrder(settings)) throw Object.assign(new Error('Verified Cambodian author access is required.'), { code: 'PRE_ORDER_ACCESS_DENIED' })
   return true
