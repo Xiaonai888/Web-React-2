@@ -20,6 +20,26 @@ export const IMAGE_UPLOAD_PRESETS = Object.freeze({
     qualities: [0.9, 0.86, 0.82, 0.78],
     minSavingsRatio: 0.08,
   },
+  characterProfile: {
+    maxWidth: 768,
+    maxHeight: 768,
+    targetBytes: 200 * KB,
+    minOptimizeBytes: 0,
+    minWidth: 1,
+    widthSteps: [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.15],
+    qualities: [0.9, 0.8, 0.7, 0.6, 0.5],
+    minSavingsRatio: 0,
+  },
+  characterGallery: {
+    maxWidth: 1600,
+    maxHeight: 1600,
+    targetBytes: 500 * KB,
+    minOptimizeBytes: 0,
+    minWidth: 1,
+    widthSteps: [1, 0.85, 0.7, 0.55, 0.4, 0.3, 0.15],
+    qualities: [0.9, 0.8, 0.7, 0.6, 0.5],
+    minSavingsRatio: 0,
+  },
   cover: {
     maxWidth: 1600,
     maxHeight: 2400,
@@ -122,7 +142,7 @@ function fitDimensions(width, height, maxWidth, maxHeight) {
 
 function buildDimensionCandidates(width, height, preset) {
   const base = fitDimensions(width, height, preset.maxWidth, preset.maxHeight)
-  const values = WIDTH_STEPS.map((step) => {
+  const values = (preset.widthSteps || WIDTH_STEPS).map((step) => {
     const nextWidth = Math.max(
       Math.min(preset.minWidth, base.width),
       Math.round(base.width * step)
@@ -274,6 +294,7 @@ export async function optimizeImageForUpload(
   {
     preset = 'default',
     force = false,
+    requireWebp = false,
     signal,
     maxSourceBytes = DEFAULT_MAX_SOURCE_BYTES,
     maxPixels = DEFAULT_MAX_PIXELS,
@@ -291,10 +312,12 @@ export async function optimizeImageForUpload(
   }
 
   if (isGifFile(file)) {
+    if (requireWebp) throw new Error('A WebP-compatible image is required.')
     return originalResult(file, { preset, reason: 'gif-preserved' })
   }
 
   if (!isSupportedRasterFile(file)) {
+    if (requireWebp) throw new Error('A WebP-compatible image is required.')
     return originalResult(file, { preset, reason: 'unsupported-format-preserved' })
   }
 
@@ -305,6 +328,14 @@ export async function optimizeImageForUpload(
   }
   const loaded = await loadImageFile(sourceFile, signal)
   const preserveSupportedSource = (reason) => {
+    if (requireWebp) {
+      if (sourceFile.type === 'image/webp' && sourceFile.size >= 16 &&
+          sourceFile.size <= selectedPreset.targetBytes &&
+          loaded.width <= selectedPreset.maxWidth && loaded.height <= selectedPreset.maxHeight) {
+        return originalResult(sourceFile, { width: loaded.width, height: loaded.height, preset, reason })
+      }
+      throw Object.assign(new Error('Unable to compress this image to WebP within the storage limit.'), { code: 'CHARACTER_COMPRESSION_LIMIT' })
+    }
     if (sourceFile === file) {
       return originalResult(file, { width: loaded.width, height: loaded.height, preset, reason })
     }
@@ -340,7 +371,7 @@ export async function optimizeImageForUpload(
     const needsByteOptimization =
       Number(file.size) >= selectedPreset.minOptimizeBytes
 
-    if (!force && !isHeicFile(file) && !needsResize && !needsByteOptimization) {
+    if (!requireWebp && !force && !isHeicFile(file) && !needsResize && !needsByteOptimization) {
       return originalResult(file, {
         width: loaded.width,
         height: loaded.height,
@@ -438,6 +469,12 @@ export async function optimizeImageForUpload(
       if (best?.finalBytes <= selectedPreset.targetBytes) {
         break
       }
+    }
+
+    if (requireWebp) {
+      if (signal?.aborted) throw new DOMException('Image optimization canceled.', 'AbortError')
+      if (best && best.finalBytes >= 16 && best.finalBytes <= selectedPreset.targetBytes) return best
+      return preserveSupportedSource('compression-limit')
     }
 
     const minimumUsefulBytes =
