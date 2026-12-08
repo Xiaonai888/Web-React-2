@@ -8,7 +8,11 @@ const empty=()=>({settings:normalizeLocalSettings(),status:'disabled',review:{is
 // versions and customOptions are immutable per dictionary release; change inputKey
 // when published data changes. Account or episode changes tear down old workers.
 export function useEpisodeProofreading({root,accountId,episodeId,versions={},customOptions={},inputKey='',onCommit,onIssueClick,localScanner}={}){
-  const latest=useRef({});latest.current={versions,customOptions,onCommit,onIssueClick};
+  // Vite embeds only the verified version string, not the full Khmer dataset.
+  // An unavailable version leaves the cache disabled for Khmer (never guess).
+  const bundledKm=typeof __SHADOW_KHMER_DICTIONARY_VERSION__==='string'?__SHADOW_KHMER_DICTIONARY_VERSION__:undefined;
+  const effectiveVersions=bundledKm?{...versions,km:bundledKm}:versions;
+  const latest=useRef({});latest.current={versions:effectiveVersions,customOptions,onCommit,onIssueClick};
   const [binding,setBinding]=useState(null),[snapshot,setSnapshot]=useState(empty);
   const instance=useRef(null),lastInput=useRef(inputKey);
   useEffect(()=>{
