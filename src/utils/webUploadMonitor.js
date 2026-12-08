@@ -34,7 +34,10 @@ export function isSignedR2Put(value, method, base) {
 function rejectUpload(store, info) {
   const s = store.snapshot
   change(store, { blocked: s.blocked + 1, blockedBytes: s.blockedBytes + info.bytes })
-  return Object.assign(new Error('File upload blocked. Use Cloudflare R2 Direct Upload.'), { code: 'WEB_UPLOAD_DESTINATION_BLOCKED' })
+  return Object.assign(
+  new Error('Unable to upload file. Please try again.'),
+  { code: 'WEB_UPLOAD_DESTINATION_BLOCKED' }
+)
 }
 function startUpload(store, info) {
   const s = store.snapshot
