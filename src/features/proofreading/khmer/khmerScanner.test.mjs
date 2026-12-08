@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {prepareKhmerOptions,scanKhmerPhrases,MAX_TEXT_LENGTH} from './khmerRules.js';
+import {createKhmerScanner} from './khmerScanner.js';
+import {createKhmerWorkerHandler} from './khmer.worker.js';
+import {createKhmerClient} from './khmerClient.js';
+const rule={wrong:'បានបាន',correct:'បាន'};
+const engine={version:'fixture',wordCount:42,scan:()=>({language:'km',issues:[],truncated:false,segmentationSkipped:0})};
+const scan=createKhmerScanner(engine);
+test('validates bounded rules and rejects conflicts',()=>{assert.throws(()=>prepareKhmerOptions({corrections:[{wrong:'បាន',correct:'ទៅ'},{wrong:'បាន',correct:'មក'}]}),/Conflicting/);assert.throws(()=>prepareKhmerOptions({grammarRules:[{wrong:'(.*)',correct:'ទៅ'}]}));assert.throws(()=>prepareKhmerOptions({maxIssues:1001}));});
+test('deduplicates and never elevates duplicate unsafe correction',()=>{const x=prepareKhmerOptions({allowedWords:['បាន','បាន'],corrections:[{wrong:'បាន',correct:'ទៅ',safe:false},{wrong:'បាន',correct:'ទៅ',safe:true}]});assert.deepEqual(x.allowedWords,['បាន']);assert.equal(x.corrections[0].safe,false);});
+test('literal phrase rules respect original UTF-16 offsets and boundaries',()=>{const text='🙂 បានបាន។ បានបានទៅ';const r=scanKhmerPhrases(text,[rule],10);assert.equal(r.issues.length,1);assert.equal(text.slice(r.issues[0].start,r.issues[0].end),rule.wrong);assert.equal(r.issues[0].confidence,'review');});
+test('grammar options, cap and max text size',()=>{assert.equal(scan.scan('បានបាន',{grammar:false,grammarRules:[rule]}).issues.length,0);assert.equal(scan.scan('បានបាន។ បានបាន',{grammarRules:[rule],maxIssues:1}).truncated,true);assert.throws(()=>scan.scan('a'.repeat(MAX_TEXT_LENGTH+1)));});
+test('stale offsets rejected and approved spelling takes priority',()=>{const e={...engine,scan:()=>({issues:[{start:0,end:1,original:'wrong'},{start:0,end:3,original:'បាន',kind:'spelling',confidence:'safe'}],truncated:false})};const r=createKhmerScanner(e).scan('បានបាន',{grammarRules:[rule]});assert.equal(r.issues.length,1);assert.equal(r.issues[0].confidence,'safe');});
+test('worker loads once and answers independent IDs',async()=>{let loads=0;const out=[];const handler=createKhmerWorkerHandler({load:async()=>{loads++;return scan;},post:x=>out.push(x)});await Promise.all([handler({id:1,type:'init'}),handler({id:2,type:'scan',text:'បានបាន',options:{grammarRules:[rule]}})]);assert.equal(loads,1);assert.equal(out.find(x=>x.id===2).result.issues.length,1);});
+test('worker load failure can be retried; invalid operation fails closed',async()=>{let tries=0;const out=[];const handler=createKhmerWorkerHandler({load:()=>{if(++tries===1)throw Error('fixture failure');return scan;},post:x=>out.push(x)});await handler({id:1,type:'init'});await handler({id:2,type:'init'});await handler({id:3,type:'bad'});assert.deepEqual(out.map(x=>x.ok),[false,true,false]);});
+function fakeWorker(){return {terminate(){this.dead=true;},postMessage(message){this.last=message;},reply(result){this.onmessage({data:{id:this.last.id,ok:true,result}});}};}
+test('client is lazy and disposes pending scans',async()=>{let w;let count=0;const c=createKhmerClient({workerFactory:()=>{count++;return w=fakeWorker();}});assert.equal(count,0);const init=c.init();w.reply({version:'fixture'});assert.equal((await init).version,'fixture');const p=c.scan('បាន');c.dispose();await assert.rejects(p,/disposed/);assert.equal(w.dead,true);const p2=c.init();w.reply({});await p2;assert.equal(count,2);c.dispose();});
+test('client timeout rejects all pending requests and terminates worker',async()=>{const w=fakeWorker();const c=createKhmerClient({workerFactory:()=>w,timeoutMs:10});const a=c.init(),b=c.scan('បាន');await Promise.all([assert.rejects(a,/timed out/),assert.rejects(b,/timed out/)]);assert.equal(w.dead,true);});
+test('fixture scan does not call fetch',()=>{const original=globalThis.fetch;globalThis.fetch=()=>{throw Error('network forbidden');};try{assert.equal(scan.scan('បានបាន',{grammarRules:[rule]}).issues.length,1);}finally{globalThis.fetch=original;}});
