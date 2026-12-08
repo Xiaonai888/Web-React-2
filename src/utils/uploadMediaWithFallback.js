@@ -88,7 +88,9 @@ async function postJson(url, token, data, signal) {
       })
       const result = await response.json().catch(() => ({}))
       if (!response.ok || result.ok === false) {
-        throw uploadError(result.message || 'Direct upload failed', response.status || 503, result.code || '')
+        const error = uploadError(result.message || 'Direct upload failed', response.status || 503, result.code || '')
+        if (typeof result.stage === 'string') error.stage = result.stage
+        throw error
       }
       return result
     }, signal, 60000, 'Direct upload server', 'DIRECT_UPLOAD_TIMEOUT')
@@ -118,7 +120,7 @@ function putFile(
       })
       if (!response.ok) throw uploadError('Cloudflare R2 rejected the upload', response.status)
     }, signal, 180000, 'Cloudflare R2 upload', 'DIRECT_UPLOAD_TIMEOUT').catch((error) => {
-      if (isCanceled(error, signal) || error?.status) throw error
+      if (isCanceled(error, signal) || error?.status || error?.code) throw error
       throw uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR')
     })
   }
@@ -159,7 +161,11 @@ function putFile(
           if (!request.responseURL || new URL(request.responseURL).origin !== new URL(url).origin) {
             finish(uploadError('Invalid upload response', 503, 'DIRECT_UPLOAD_UNAVAILABLE'))
           } else finish()
-        } else finish(uploadError('Cloudflare R2 rejected the upload', request.status))
+        } else {
+          const raw = /<Code>([A-Za-z][A-Za-z0-9_]{1,63})<\/Code>/.exec(request.responseText || '')?.[1]
+          const code = raw ? `R2_${raw.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase()}` : 'DIRECT_UPLOAD_PUT_REJECTED'
+          finish(uploadError('Cloudflare R2 rejected the upload', request.status, code))
+        }
       }
       request.onerror = () => finish(uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR'))
       request.ontimeout = () => finish(uploadError('Cloudflare R2 upload timed out', 408))
@@ -170,8 +176,8 @@ function putFile(
         return
       }
       request.send(file)
-    } catch {
-      finish(uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR'))
+    } catch (error) {
+      finish(error?.code === 'WEB_UPLOAD_DESTINATION_BLOCKED' ? error : uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR'))
     }
   })
 }
@@ -238,9 +244,7 @@ export async function uploadMediaWithFallback({
   const characterKind = category === 'author_character_profile'
     ? 'profile'
     : category === 'author_character_gallery' ? 'gallery' : null
-  const uploadRoot = characterKind
-    ? `${base}/api/author-characters/media`
-    : `${base}/api/media-direct/user`
+  const uploadRoot = `${base}/api/media-direct/user`
 
   assertActive?.()
   reportProgress(onProgress, 0, 'preparing')
@@ -249,7 +253,7 @@ export async function uploadMediaWithFallback({
     `${uploadRoot}/init`,
     token,
     {
-      ...(characterKind ? { kind: characterKind } : { category }),
+      category,
       mime_type: file.type,
       file_size: file.size,
     },
@@ -257,6 +261,8 @@ export async function uploadMediaWithFallback({
   )
 
   assertActive?.()
+
+  if (characterKind) reportProgress(onProgress, 0, 'validate-destination')
 
   if (typeof init.upload_url !== 'string' || !init.upload_url ||
       typeof init.upload_token !== 'string' || !init.upload_token) {
@@ -277,8 +283,7 @@ export async function uploadMediaWithFallback({
 
   if (characterKind && (
     init.expires_in_seconds !== 300 ||
-    init.required_headers?.['Content-Type'] !== 'image/webp' ||
-    init.required_headers?.['Cache-Control'] !== 'private, no-store'
+    init.required_headers?.['Content-Type'] !== 'image/webp'
   )) {
     throw uploadError(
       'Unable to upload photo. Please try again.',
@@ -287,10 +292,8 @@ export async function uploadMediaWithFallback({
     )
   }
 
-  await putFile(init.upload_url, file, onProgress, signal, {
-    'Content-Type': file.type,
-    ...(characterKind ? { 'Cache-Control': 'private, no-store' } : {})
-  })
+  if (characterKind) reportProgress(onProgress, 0, 'uploading')
+  await putFile(init.upload_url, file, onProgress, signal, { 'Content-Type': file.type })
 
   assertActive?.()
 
@@ -306,6 +309,8 @@ export async function uploadMediaWithFallback({
   )
 
   assertActive?.()
+
+  if (characterKind) reportProgress(onProgress, 99, 'verify-result')
 
   if (!/^https?:\/\//i.test(
     String(result.image_url || result.imageUrl || '')
