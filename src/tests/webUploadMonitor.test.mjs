@@ -68,3 +68,42 @@ test('XHR HTTP, cross-origin redirect, throw and reuse counted',()=>{
 test('counters only; no URL or token; accounting invariant',async()=>{
   const {realm,snap}=fixture();await realm.fetch(signed,{method:'PUT',body:file});assert.equal(snap().attempted,snap().active+snap().failed+snap().succeeded);assert.equal(JSON.stringify(snap()).includes('https://'),false);assert.ok(Object.isFrozen(snap()))
 })
+
+test('Private character upload accepts signed path and required headers', async () => {
+  const { realm, calls, snap } = fixture()
+
+  const url = `https://account.r2.cloudflarestorage.com/shadow-character-private-media/test.webp?X-Amz-Signature=${'a'.repeat(64)}`
+
+  await realm.fetch(url, {
+    method: 'PUT',
+    body: file,
+    headers: {
+      'Content-Type': 'image/webp',
+      'Cache-Control': 'private, no-store'
+    }
+  })
+
+  assert.equal(snap().succeeded, 1)
+  assert.equal(snap().blocked, 0)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].init.credentials, 'omit')
+})
+
+test('Blocked upload does not expose storage provider', async () => {
+  const { realm } = fixture()
+
+  await assert.rejects(
+    realm.fetch(api, {
+      method: 'POST',
+      body: file
+    }),
+    error => {
+      assert.equal(error.code, 'WEB_UPLOAD_DESTINATION_BLOCKED')
+      assert.equal(
+        error.message,
+        'Unable to upload file. Please try again.'
+      )
+      return true
+    }
+  )
+})
