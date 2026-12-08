@@ -1,9 +1,11 @@
 // Local rule pack validation. Literal rules only: no executable code or regex from Admin.
 export const MAX_TEXT_LENGTH = 250000;
 export const MAX_ISSUES = 1000;
-const KH_WORD = /^[\u1780-\u17D3\u17DD\u200C\u200D]+$/u;
-const KH_CHAR = /[\u1780-\u17D3\u17DD]/u;
-const BOUNDARY = /[\p{L}\p{M}\p{N}\u200C\u200D]/u;
+const KH_WORD = /^[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+$/u;
+const KH_LETTER = /[\u1780-\u17B3]/u;
+const isWord = w => KH_WORD.test(w) && KH_LETTER.test(w);
+const KH_CHAR = /[\u1780-\u17D3\u17D7\u17DD]/u;
+const BOUNDARY = /[\p{L}\p{M}\p{N}\u17D7\u200C\u200D]/u;
 const validText = (s, max) => typeof s === 'string' && s.trim() === s && s.length > 0 && s.length <= max && !/[\u0000-\u001f\u007f]/u.test(s);
 function list(value, limit, label) {
   if (value === undefined) return [];
@@ -14,12 +16,12 @@ export function prepareKhmerOptions(options = {}) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Invalid Khmer options');
   const allowedWords = new Set();
   for (const w of list(options.allowedWords, 20000, 'allowed words')) {
-    if (!validText(w, 128) || !KH_WORD.test(w)) throw new Error('Invalid allowed word');
+    if (!validText(w, 128) || !isWord(w)) throw new Error('Invalid allowed word');
     allowedWords.add(w.normalize('NFC'));
   }
   const corrections = new Map();
   for (const r of list(options.corrections, 20000, 'corrections')) {
-    if (!validText(r?.wrong, 128) || !validText(r?.correct, 128) || !KH_WORD.test(r.wrong) || !KH_WORD.test(r.correct) || r.wrong.normalize('NFC') === r.correct.normalize('NFC')) throw new Error('Invalid spelling correction');
+    if (!validText(r?.wrong, 128) || !validText(r?.correct, 128) || !isWord(r.wrong) || !isWord(r.correct) || r.wrong.normalize('NFC') === r.correct.normalize('NFC')) throw new Error('Invalid spelling correction');
     const wrong = r.wrong.normalize('NFC'), correct = r.correct.normalize('NFC');
     if (corrections.has(wrong) && corrections.get(wrong).correct !== correct) throw new Error(`Conflicting correction: ${wrong}`);
     const old = corrections.get(wrong);
