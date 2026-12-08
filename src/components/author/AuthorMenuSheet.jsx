@@ -7,6 +7,10 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { getAuthorPreOrderAccess } from '../../services/authorPreOrder.service'
 import { authorPreOrderText } from '../../utils/authorPreOrderRules'
 import '../../utils/authorCharacterRules'
+import {
+  getReaderSessionIdentity,
+  isSameReaderSession,
+} from '../../utils/readerActiveAccount'
 
 registerTranslationNamespace('authorMenuSheet', {
   en: { authorPage: 'Author Page', closeMenu: 'Close author menu', title: 'Author Menu', switchProfile: 'Switch Profile', finance: 'Finance', settings: 'Settings' },
@@ -26,8 +30,11 @@ const isOwner = Boolean(author?.is_owner)
 const authorId = String(author?.id || author?.author_page_id || '')
 const token = getAuthToken()
 
-const cacheKey = authorId
-  ? `shadow:author-preorder:v2:${authorId}`
+const userId =
+  getReaderSessionIdentity(token)?.userId || ''
+
+const cacheKey = userId && authorId
+  ? `shadow:author-preorder:v3:${userId}:${authorId}`
   : ''
 
 let rememberedAccess = false
@@ -39,16 +46,14 @@ if (isOwner && token && cacheKey) {
     )
 
     rememberedAccess =
-      cached?.allowed === true &&
+      cached?.userId === userId &&
       cached?.authorId === authorId &&
-      Number.isFinite(cached?.checkedAt) &&
-      Date.now() >= cached.checkedAt &&
-      Date.now() - cached.checkedAt < 60000
+      cached?.allowed === true
   } catch {}
 }
 
 useEffect(() => {
-  if (!open || !isOwner || !token || !cacheKey) {
+  if (!isOwner || !token || !cacheKey) {
     return undefined
   }
 
@@ -56,13 +61,17 @@ useEffect(() => {
 
   getAuthorPreOrderAccess()
     .then(result => {
-      if (!active || token !== getAuthToken()) return
+      if (
+        !active ||
+        !isSameReaderSession(token, getAuthToken())
+      ) return
 
       const allowed =
         result.allowed === true &&
         result.authorPageId === authorId
 
       const snapshot = {
+        userId,
         authorId,
         allowed,
         checkedAt: result.checkedAt,
@@ -81,26 +90,38 @@ useEffect(() => {
       })
     })
     .catch(() => {
-      if (!active || token !== getAuthToken()) return
+      if (
+        !active ||
+        !isSameReaderSession(token, getAuthToken())
+      ) return
 
-      setVerifiedAccess(null)
+      try {
+        localStorage.removeItem(cacheKey)
+      } catch {}
+
+      setVerifiedAccess({
+        userId,
+        authorId,
+        token,
+        allowed: false,
+      })
     })
 
   return () => {
     active = false
   }
-}, [open, isOwner, authorId, token, cacheKey])
+}, [open, isOwner, authorId, userId, token, cacheKey])
 
 if (!open) return null
 
 const hasCurrentAccess =
-  verifiedAccess?.token === token &&
-  verifiedAccess?.authorId === authorId &&
-  Date.now() - verifiedAccess.checkedAt < 60000
+  isSameReaderSession(verifiedAccess?.token, token) &&
+  verifiedAccess?.userId === userId &&
+  verifiedAccess?.authorId === authorId
 
 const preOrderAllowed =
   isOwner &&
-  Boolean(token) &&
+  Boolean(userId) &&
   Boolean(authorId) &&
   (
     hasCurrentAccess
