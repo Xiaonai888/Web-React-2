@@ -4,8 +4,8 @@ import { beginAuthorMenuNavigation } from '../../utils/authorMenuNavigation'
 import { getAuthToken } from '../../config/api'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
-import { loadCountrySettings } from '../../utils/countrySettings'
-import { canAccessAuthorPreOrder, authorPreOrderText } from '../../utils/authorPreOrderRules'
+import { getAuthorPreOrderAccess } from '../../services/authorPreOrder.service'
+import { authorPreOrderText } from '../../utils/authorPreOrderRules'
 import '../../utils/authorCharacterRules'
 
 registerTranslationNamespace('authorMenuSheet', {
@@ -27,48 +27,64 @@ const authorId = String(author?.id || author?.author_page_id || '')
 const token = getAuthToken()
 
 const cacheKey = authorId
-  ? `shadow:author-preorder:v1:${authorId}`
+  ? `shadow:author-preorder:v2:${authorId}`
   : ''
 
 let rememberedAccess = false
 
 if (isOwner && token && cacheKey) {
   try {
-    rememberedAccess = localStorage.getItem(cacheKey) === 'allowed'
+    const cached = JSON.parse(
+      localStorage.getItem(cacheKey) || 'null'
+    )
+
+    rememberedAccess =
+      cached?.allowed === true &&
+      cached?.authorId === authorId &&
+      Number.isFinite(cached?.checkedAt) &&
+      Date.now() >= cached.checkedAt &&
+      Date.now() - cached.checkedAt < 60000
   } catch {}
 }
 
 useEffect(() => {
-  if (!isOwner || !token || !cacheKey) return undefined
+  if (!open || !isOwner || !token || !cacheKey) {
+    return undefined
+  }
 
   let active = true
 
-  loadCountrySettings()
-    .then(settings => {
+  getAuthorPreOrderAccess()
+    .then(result => {
       if (!active || token !== getAuthToken()) return
 
-      if (
-        settings?.countryVerified !== true ||
-        settings?.countrySource !== 'reader_classification' ||
-        !['kh', 'international'].includes(settings?.region)
-      ) return
+      const allowed =
+        result.allowed === true &&
+        result.authorPageId === authorId
 
-      const allowed = canAccessAuthorPreOrder(settings)
+      const snapshot = {
+        authorId,
+        allowed,
+        checkedAt: result.checkedAt,
+      }
 
       try {
         localStorage.setItem(
           cacheKey,
-          allowed ? 'allowed' : 'denied'
+          JSON.stringify(snapshot)
         )
       } catch {}
 
       setVerifiedAccess({
+        ...snapshot,
         token,
-        authorId,
-        allowed,
       })
     })
-    .catch(() => {})
+    .catch(() => {
+      if (!active || token !== getAuthToken()) return
+
+      setVerifiedAccess(null)
+    })
 
   return () => {
     active = false
@@ -77,13 +93,17 @@ useEffect(() => {
 
 if (!open) return null
 
+const hasCurrentAccess =
+  verifiedAccess?.token === token &&
+  verifiedAccess?.authorId === authorId &&
+  Date.now() - verifiedAccess.checkedAt < 60000
+
 const preOrderAllowed =
   isOwner &&
   Boolean(token) &&
   Boolean(authorId) &&
   (
-    verifiedAccess?.token === token &&
-    verifiedAccess?.authorId === authorId
+    hasCurrentAccess
       ? verifiedAccess.allowed
       : rememberedAccess
   )
