@@ -3,7 +3,7 @@ import { optimizeImageForUpload } from './imageUploadOptimizer'
 import { isActiveReaderSession } from './readerActiveAccount'
 import { validCharacterMedia } from './characterPrivateImage'
 import { CHARACTER_POLICY } from './authorCharacterRules'
-import { isSignedR2Put } from './webUploadMonitor'
+import { uploadMediaWithFallback } from './uploadMediaWithFallback'
 
 const supported = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const abortIfNeeded = signal => { if (signal?.aborted) throw new DOMException('Canceled', 'AbortError') }
@@ -36,7 +36,7 @@ export async function prepareCharacterImage(file, kind, signal) {
   } finally { bitmap.close(); canvas.width = 0; canvas.height = 0 }
 }
 
-// Only character images use this dedicated private transport. Never fall back to public storage.
+// Owner image refresh stays authenticated; upload uses the shared direct uploader.
 const ROOT = `${API_BASE_URL}/api/author-characters/media`
 function active(token, signal) {
   abortIfNeeded(signal)
@@ -44,23 +44,13 @@ function active(token, signal) {
 }
 async function privateRequest(path, body, { signal, token = getAuthToken() } = {}) {
   active(token, signal)
-  const response = await fetch(`${ROOT}/${path}`, { method: 'POST', signal, cache: 'no-store', redirect: 'error', headers: { Authorization: `Bearer ${getAuthToken()}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const response = await fetch(`${ROOT}/${path}`, { method: 'POST', signal, cache: 'no-store', redirect: 'error', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const data = await response.json().catch(() => null)
   active(token, signal)
   if (!response.ok || data?.ok !== true) throw Object.assign(new Error(data?.message || 'Private character media is unavailable.'), { status: response.status, code: data?.code })
   return data
 }
 const REF = /^https:\/\/character-media\.invalid\/author-characters\/(profile|gallery)\/[A-Za-z0-9_-]{1,128}\/[0-9]{10,17}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/
-function uploadDestination(value) {
-  if (typeof value !== 'string' || !isSignedR2Put(value, 'PUT')) {
-    throw Object.assign(
-      new Error('Unable to upload photo. Please try again.'),
-      { code: 'CHARACTER_UPLOAD_DESTINATION_INVALID' }
-    )
-  }
-
-  return value
-}
 export async function refreshOwnerCharacterMedia(ref, kind, options = {}) {
   if (typeof ref !== 'string' || !ref.startsWith('https://') || ref.length > 2048 || !['profile','gallery'].includes(kind)) throw new Error('Invalid image reference.')
   const data = await privateRequest('grants', { refs: [ref] }, options)
@@ -71,18 +61,23 @@ export async function uploadCharacterImage(file, kind, { signal, onProgress, tok
   active(token, signal)
   const optimized = await prepareCharacterImage(file, kind, signal)
   active(token, signal)
-  const options = { signal, token }
-  const init = await privateRequest('init', { kind, file_size: optimized.size, mime_type: 'image/webp' }, options)
-  const url = uploadDestination(init.upload_url)
-  if (typeof init.upload_token !== 'string' || !init.upload_token || init.expires_in_seconds !== 300 || init.required_headers?.['Content-Type'] !== 'image/webp' || init.required_headers?.['Cache-Control'] !== 'private, no-store') throw new Error('Invalid private upload session.')
-  // Browser uploads bytes directly to R2. No reader Authorization on the presigned PUT.
-  onProgress?.(0)
-  const result = await fetch(url, { method: 'PUT', body: optimized, signal, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'image/webp', 'Cache-Control': 'private, no-store' } })
+
+  const saved = await uploadMediaWithFallback({
+    file: optimized,
+    category: kind === 'profile' ? 'author_character_profile' : 'author_character_gallery',
+    token,
+    apiBaseUrl: API_BASE_URL,
+    signal,
+    onProgress,
+    assertActive: () => active(token, signal),
+  })
+
   active(token, signal)
-  if (!result.ok) throw new Error('Private image upload failed. Please retry.')
-  const saved = await privateRequest('finalize', { upload_token: init.upload_token }, options)
   const match = REF.exec(saved.image_url || '')
-  if (!match || match[1] !== kind || !validCharacterMedia(saved.media, kind) || new URL(saved.media.url).pathname !== '/character-media' + new URL(saved.image_url).pathname) throw new Error('Invalid private image reference.')
-  onProgress?.(100)
+  if (!match || match[1] !== kind || !validCharacterMedia(saved.media, kind) ||
+      !new URL(saved.media.url).pathname.endsWith(new URL(saved.image_url).pathname)) {
+    throw new Error('Unable to upload photo. Please try again.')
+  }
+
   return { ref: saved.image_url, media: saved.media }
 }
