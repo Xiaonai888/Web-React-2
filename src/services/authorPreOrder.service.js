@@ -2,6 +2,7 @@ import { API_BASE_URL, getAuthToken } from '../config/api'
 import { optimizeImageForUpload } from '../utils/imageUploadOptimizer'
 import { uploadMediaWithFallback } from '../utils/uploadMediaWithFallback'
 import { preOrderCampaignPayload } from '../utils/authorPreOrderRules'
+import { isSameReaderSession } from '../utils/readerActiveAccount'
 
 const ROOT = `${API_BASE_URL}/api/author-store/me/pre-orders`
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -25,13 +26,13 @@ export async function getAuthorPreOrderAccess() {
   }
 
   if (
-    accessCache?.token === token &&
+    isSameReaderSession(accessCache?.token, token) &&
     Date.now() < accessCache.expiresAt
   ) {
     return accessCache.result
   }
 
-  if (accessPending?.token === token) {
+  if (isSameReaderSession(accessPending?.token, token)) {
     return accessPending.promise
   }
 
@@ -42,7 +43,7 @@ export async function getAuthorPreOrderAccess() {
       signal: AbortSignal.timeout(10000),
     })
 
-    if (token !== getAuthToken()) {
+    if (!isSameReaderSession(token, getAuthToken())) {
       throw new Error('Account changed')
     }
 
