@@ -3,6 +3,7 @@ import { optimizeImageForUpload } from './imageUploadOptimizer'
 import { isActiveReaderSession } from './readerActiveAccount'
 import { validCharacterMedia } from './characterPrivateImage'
 import { CHARACTER_POLICY } from './authorCharacterRules'
+import { isSignedR2Put } from './webUploadMonitor'
 
 const supported = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const abortIfNeeded = signal => { if (signal?.aborted) throw new DOMException('Canceled', 'AbortError') }
@@ -51,9 +52,14 @@ async function privateRequest(path, body, { signal, token = getAuthToken() } = {
 }
 const REF = /^https:\/\/character-media\.invalid\/author-characters\/(profile|gallery)\/[A-Za-z0-9_-]{1,128}\/[0-9]{10,17}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/
 function uploadDestination(value) {
-  const u = new URL(value)
-  if (u.protocol !== 'https:' || !u.hostname.endsWith('.r2.cloudflarestorage.com') || u.port || u.username || u.password || u.hash || !u.searchParams.has('X-Amz-Signature')) throw new Error('Invalid private upload destination.')
-  return u.href
+  if (typeof value !== 'string' || !isSignedR2Put(value, 'PUT')) {
+    throw Object.assign(
+      new Error('Unable to upload photo. Please try again.'),
+      { code: 'CHARACTER_UPLOAD_DESTINATION_INVALID' }
+    )
+  }
+
+  return value
 }
 export async function refreshOwnerCharacterMedia(ref, kind, options = {}) {
   if (typeof ref !== 'string' || !ref.startsWith('https://') || ref.length > 2048 || !['profile','gallery'].includes(kind)) throw new Error('Invalid image reference.')
