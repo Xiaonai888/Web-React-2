@@ -1,17 +1,100 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
 import { optimizeImageForUpload } from '../utils/imageUploadOptimizer'
 import { uploadMediaWithFallback } from '../utils/uploadMediaWithFallback'
-import { canAccessAuthorPreOrder, preOrderCampaignPayload } from '../utils/authorPreOrderRules'
-import { loadCountrySettings } from '../utils/countrySettings'
+import { preOrderCampaignPayload } from '../utils/authorPreOrderRules'
 
 const ROOT = `${API_BASE_URL}/api/author-store/me/pre-orders`
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+const ACCESS_CACHE_MS = 60 * 1000
+
+let accessCache = null
+let accessPending = null
+
+export async function getAuthorPreOrderAccess() {
+  const token = getAuthToken()
+
+  if (!token) {
+    accessCache = null
+    accessPending = null
+
+    throw Object.assign(
+      new Error('Please sign in first.'),
+      { code: 'LOGIN_REQUIRED' }
+    )
+  }
+
+  if (
+    accessCache?.token === token &&
+    Date.now() < accessCache.expiresAt
+  ) {
+    return accessCache.result
+  }
+
+  if (accessPending?.token === token) {
+    return accessPending.promise
+  }
+
+  const pending = { token, promise: null }
+
+  pending.promise = (async () => {
+    const data = await requestPreOrder('/access', {
+      signal: AbortSignal.timeout(10000),
+    })
+
+    if (token !== getAuthToken()) {
+      throw new Error('Account changed')
+    }
+
+    if (data.ok !== true || typeof data.allowed !== 'boolean') {
+      throw new Error('Invalid Pre-order access response')
+    }
+
+    if (
+      data.allowed &&
+      typeof data.authorPageId !== 'string'
+    ) {
+      throw new Error('Missing author page ID')
+    }
+
+    const result = {
+      allowed: data.allowed,
+      authorPageId: data.authorPageId || null,
+      checkedAt: Date.now(),
+    }
+
+    if (accessPending === pending) {
+      accessCache = {
+        token,
+        result,
+        expiresAt: result.checkedAt + ACCESS_CACHE_MS,
+      }
+    }
+
+    return result
+  })()
+
+  accessPending = pending
+
+  try {
+    return await pending.promise
+  } finally {
+    if (accessPending === pending) {
+      accessPending = null
+    }
+  }
+}
+
 export async function verifyAuthorPreOrderAccess() {
-  if (!getAuthToken()) throw Object.assign(new Error('Please sign in first.'), { code: 'LOGIN_REQUIRED' })
-  const settings = await loadCountrySettings()
-  if (!settings) throw Object.assign(new Error('Could not verify your country.'), { code: 'COUNTRY_VERIFICATION_FAILED' })
-  if (!canAccessAuthorPreOrder(settings)) throw Object.assign(new Error('Verified Cambodian author access is required.'), { code: 'PRE_ORDER_ACCESS_DENIED' })
+  const access = await getAuthorPreOrderAccess()
+
+  if (!access.allowed) {
+    throw Object.assign(
+      new Error('Pre-order access is not available.'),
+      { code: 'PRE_ORDER_ACCESS_DENIED' }
+    )
+  }
+
   return true
 }
 
