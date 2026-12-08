@@ -42,7 +42,8 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, text }
     locked.current = true; setBusy(true); setError('')
     const controller = new AbortController(); task.current = controller
     const options = { signal: controller.signal, token: token.current }
-    try {
+let uploading = true
+try {
       if (!requestId.current) requestId.current = crypto.randomUUID()
       const profileUpload = profile.file ? await uploadCharacterImage(profile.file, 'profile', options) : null
       const profileUrl = profileUpload ? profileUpload.ref : profile.url
@@ -55,17 +56,22 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, text }
         urls.push(url)
         if (uploaded) setGallery(old => old.map((value, index) => index === i ? asset(url, uploaded.media) : value))
       }
+  uploading = false
       await saveAuthorCharacter({ ...draft, profile_url: profileUrl, gallery_urls: urls }, { ...options, id: character?.id, requestId: requestId.current })
       if (!controller.signal.aborted) onSaved()
-    } catch (err) { if (!controller.signal.aborted) setError(err.message || text('failed')) }
+    } catch (err) {
+  if (!controller.signal.aborted) {
+    setError(text(uploading ? 'uploadFailed' : 'failed'))
+  }
+}
     finally { locked.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
     <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={() => { if (!dirty || window.confirm(text('discard'))) onBack() }}><ArrowLeft size={22}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
     <form onSubmit={save} className="space-y-5">
-      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={busy} text={text} onChange={file => select(file, setProfile)} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} *</p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
+      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={busy} text={text} onChange={file => select(file, setProfile)} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={busy} onChange={file => select(file, item => setGallery(old => i < old.length ? old.map((v,j)=>j===i?item:v) : [...old,item]))} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
-      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' ? ' *' : ''}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
+      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' && <span className="text-red-500"> *</span>}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
             <AuthorCharacterRelatedStory
         value={draft.related_story_id}
         onChange={value => change('related_story_id', value)}
