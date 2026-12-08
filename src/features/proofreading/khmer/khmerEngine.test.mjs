@@ -22,3 +22,32 @@ test('allowed and unknown filters',()=>{assert.equal(engine.scan('ទូរស�
 test('admin-approved correction mapped to original range',()=>{const [x]=engine.scan('ទូរសព្ទ័',{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]}).issues;assert.equal(x.confidence,'safe');assert.equal(x.kind,'spelling');});
 test('offset mismatch fails closed',()=>{class Bad extends FakeBreaker{getSegments(){return ['ក'];}}const e=createKhmerEngine({data,KhmerBreaker:Bad,SymSpell:FakeSymSpell,Verbosity:{CLOSEST:1}});assert.equal(e.scan('បានបាន').segmentationSkipped,1);assert.equal(e.scan('បានបាន').issues.length,0);});
 test('limits issues',()=>{const r=engine.scan('ទូរសព្ទ័ ទូរសព្ទ័',{maxIssues:1});assert.equal(r.issues.length,1);assert.equal(r.truncated,true);});
+
+// Batch 13: verify every actual standalone headword with the runtime filter.
+import {verifyChuonNathCoverage} from './vendor/chuon-nath/chuonNathCoverage.mjs';
+import {prepareKhmerOptions} from './khmerRules.js';
+import {verifyRuntimeCoverage} from '../build/verifyDictionaryBuild.mjs';
+test('all 16,632 actual Chuon Nath standalone headwords accepted by runtime',async()=>{
+  const coverage=await verifyChuonNathCoverage();
+  const e=createKhmerEngine({data:{schema:1,compilerVersion:2,version:'real-words-fixture',chuon:coverage.data.standalone,spelling:[],frequency:{},variants:[]},KhmerBreaker:FakeBreaker,SymSpell:FakeSymSpell,Verbosity:{CLOSEST:1}});
+  assert.equal(e.wordCount,16632);
+  for(const word of coverage.data.standalone)assert.equal(e.scan(word).issues.length,0,word);
+});
+test('repetition sign survives compilation and option validation',()=>{
+  assert.equal(verifyRuntimeCoverage(),true);
+  assert.deepEqual(parseChuonNath('កាក់ៗ\nៗ\nកម្ម--\n'),['កាក់ៗ']);
+  assert.deepEqual(parseFrequency('កាក់ៗ\t20\nៗ\t9'),[['កាក់ៗ',20]]);
+  assert.deepEqual(prepareKhmerOptions({allowedWords:['កាក់ៗ'],corrections:[{wrong:'កកៗ',correct:'កាក់ៗ'}]}).allowedWords,['កាក់ៗ']);
+  assert.throws(()=>prepareKhmerOptions({allowedWords:['ៗ']}),/Invalid allowed word/);
+});
+test('exact user correction stays whole when breaker would split it',()=>{
+  class Split extends FakeBreaker{getSegments(t){return [...t];}}
+  const e=createKhmerEngine({data,KhmerBreaker:Split,SymSpell:FakeSymSpell,Verbosity:{CLOSEST:1}});
+  const text='🙂 ទូរសព្ទ័។';const [issue]=e.scan(text,{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]}).issues;
+  assert.equal(text.slice(issue.start,issue.end),'ទូរសព្ទ័');assert.equal(issue.confidence,'safe');
+});
+test('rejoins a split repetition marker inside longer Khmer text',()=>{
+  class Split extends FakeBreaker{getSegments(){return ['កាក់','ៗ','ទៅ'];}}
+  const e=createKhmerEngine({data:{...data,chuon:['កាក់ៗ','ទៅ']},KhmerBreaker:Split,SymSpell:FakeSymSpell,Verbosity:{CLOSEST:1}});
+  assert.equal(e.scan('កាក់ៗទៅ').issues.length,0);
+});
