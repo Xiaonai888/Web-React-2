@@ -20,34 +20,73 @@ export default function AuthorMenuSheet({ open, author, onClose, onSwitchProfile
   const { t, language } = useDisplayTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-  const [verifiedAccess, setVerifiedAccess] = useState(null)
-  const isOwner = Boolean(author?.is_owner)
-  const authorId = String(author?.id || author?.author_page_id || '')
-  const token = open ? getAuthToken() : ''
+const [verifiedAccess, setVerifiedAccess] = useState(null)
 
-  useEffect(() => {
-    setVerifiedAccess(null)
-    if (!open || !isOwner || !token) return undefined
+const isOwner = Boolean(author?.is_owner)
+const authorId = String(author?.id || author?.author_page_id || '')
+const token = getAuthToken()
 
-    let active = true
-    loadCountrySettings()
-      .then(settings => {
-        if (active && token === getAuthToken() && canAccessAuthorPreOrder(settings)) {
-          setVerifiedAccess({ token, authorId })
-        }
+const cacheKey = authorId
+  ? `shadow:author-preorder:v1:${authorId}`
+  : ''
+
+let rememberedAccess = false
+
+if (isOwner && token && cacheKey) {
+  try {
+    rememberedAccess = localStorage.getItem(cacheKey) === 'allowed'
+  } catch {}
+}
+
+useEffect(() => {
+  if (!isOwner || !token || !cacheKey) return undefined
+
+  let active = true
+
+  loadCountrySettings()
+    .then(settings => {
+      if (!active || token !== getAuthToken()) return
+
+      if (
+        settings?.countryVerified !== true ||
+        settings?.countrySource !== 'reader_classification' ||
+        !['kh', 'international'].includes(settings?.region)
+      ) return
+
+      const allowed = canAccessAuthorPreOrder(settings)
+
+      try {
+        localStorage.setItem(
+          cacheKey,
+          allowed ? 'allowed' : 'denied'
+        )
+      } catch {}
+
+      setVerifiedAccess({
+        token,
+        authorId,
+        allowed,
       })
-      .catch(() => {
-        if (active) setVerifiedAccess(null)
-      })
+    })
+    .catch(() => {})
 
-    return () => {
-      active = false
-    }
-  }, [open, isOwner, authorId, token])
+  return () => {
+    active = false
+  }
+}, [open, isOwner, authorId, token, cacheKey])
 
-  if (!open) return null
+if (!open) return null
 
-  const preOrderAllowed = isOwner && Boolean(token) && verifiedAccess?.token === token && verifiedAccess?.authorId === authorId
+const preOrderAllowed =
+  isOwner &&
+  Boolean(token) &&
+  Boolean(authorId) &&
+  (
+    verifiedAccess?.token === token &&
+    verifiedAccess?.authorId === authorId
+      ? verifiedAccess.allowed
+      : rememberedAccess
+  )
   const pageName = String(author?.page_name || author?.name || t('authorMenuSheet.authorPage'))
   const pageLogo = author?.avatar_url || ''
   const pageLetter = pageName.charAt(0).toUpperCase() || 'A'
