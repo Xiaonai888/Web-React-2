@@ -277,11 +277,22 @@ function buildMatches(text, findText, matchCase) {
   return { safe, risky, ignored }
 }
 
+import DictionaryFindReplaceSection, {
+  DictionaryFindReplaceReview,
+  DictionaryOwnSettingsView
+} from '../../features/proofreading/integration/DictionaryFindReplaceSection.jsx'
+
 export default function SmartFindReplacePanel({
   open,
   editorRef,
   onClose,
   onChange,
+  editorRevision,
+  proofreading,
+  dictionaryReviewOpen = false,
+  onDictionaryReviewChange,
+  dictionaryLanguage = 'en',
+  onLocateDictionary,
 }) {
   const { t } = useDisplayTranslation()
   const [findText, setFindText] = useState('')
@@ -289,7 +300,9 @@ export default function SmartFindReplacePanel({
   const [matchCase, setMatchCase] = useState(false)
   const [activeIndex, setActiveIndex] = useState(0)
   const [selectedIds, setSelectedIds] = useState([])
-  const [lastHtml, setLastHtml] = useState('')
+  const [lastHtml, setLastHtml] = useState(null)
+  const [lastAppliedHtml, setLastAppliedHtml] = useState(null)
+  const [dictionarySettingsOpen, setDictionarySettingsOpen] = useState(false)
   const [revision, setRevision] = useState(0)
   const [isFindComposing, setIsFindComposing] = useState(false)
   const [isReplaceComposing, setIsReplaceComposing] = useState(false)
@@ -299,7 +312,7 @@ export default function SmartFindReplacePanel({
   const editorText = useMemo(() => {
     if (!open || !editorRef?.current) return ''
     return buildTextMap(editorRef.current).text
-  }, [editorRef, open, revision])
+  }, [editorRef, open, revision, editorRevision])
 
   const result = useMemo(
     () => buildMatches(editorText, findText, matchCase),
@@ -332,17 +345,51 @@ export default function SmartFindReplacePanel({
     }
   }, [open])
 
+  useEffect(() => {
+    if (!open || !proofreading?.controller) {
+      setDictionarySettingsOpen(false)
+    }
+  }, [open, proofreading?.controller])
+
   if (!open) return null
 
-  const currentIndex = reviewItems.length
+  const dictionaryController = proofreading?.controller
+
+  const showDictionaryReview = Boolean(
+    dictionaryController && dictionaryReviewOpen
+  )
+
+  const canUndoManual =
+    lastHtml !== null &&
+    lastAppliedHtml !== null &&
+    editorRef?.current?.innerHTML === lastAppliedHtml
+
+  if (dictionaryController && dictionarySettingsOpen) return (
+    <div className="fixed inset-0 z-[191] overflow-y-auto bg-[var(--shadow-bg-page)]">
+      <DictionaryOwnSettingsView
+        controller={dictionaryController}
+        language={dictionaryLanguage}
+        versions={Object.fromEntries(
+          Object.entries(proofreading.state.engines ?? {}).map(
+            ([key, engine]) => [key, engine?.version]
+          )
+        )}
+        onBack={() => setDictionarySettingsOpen(false)}
+      />
+    </div>
+  )
+
+  const currentIndex
+    = reviewItems.length
     ? Math.min(activeIndex, reviewItems.length - 1)
     : 0
 
   const activeMatch = reviewItems[currentIndex] || null
   const compositionActive = isFindComposing || isReplaceComposing
 
-  const refresh = () => {
-    onChange?.(editorRef.current?.innerHTML || '')
+  const refresh = (previousHtml) => {
+    onChange?.(editorRef.current?.innerHTML || '', previousHtml)
+    setLastAppliedHtml(editorRef.current?.innerHTML ?? null)
     window.getSelection()?.removeAllRanges()
     setRevision((value) => value + 1)
   }
@@ -371,18 +418,21 @@ export default function SmartFindReplacePanel({
   const replaceCurrent = () => {
     if (!activeMatch || compositionActive || !editorRef?.current) return
 
-    setLastHtml(editorRef.current.innerHTML)
+    const previousHtml = editorRef.current.innerHTML
 
     if (!replaceMatch(editorRef.current, activeMatch, replaceText)) return
 
+    if (editorRef.current.innerHTML === previousHtml) return
+
+    setLastHtml(previousHtml)
     setActiveIndex(0)
-    refresh()
+    refresh(previousHtml)
   }
 
   const replaceSelected = () => {
     if (!selectedMatches.length || compositionActive || !editorRef?.current) return
 
-    setLastHtml(editorRef.current.innerHTML)
+    const previousHtml = editorRef.current.innerHTML
 
     const ordered = [...selectedMatches].sort(
       (first, second) => second.start - first.start
@@ -390,8 +440,11 @@ export default function SmartFindReplacePanel({
 
     ordered.forEach((match) => replaceMatch(editorRef.current, match, replaceText))
 
+    if (editorRef.current.innerHTML === previousHtml) return
+
+    setLastHtml(previousHtml)
     setActiveIndex(0)
-    refresh()
+    refresh(previousHtml)
   }
 
   const undoReplace = () => {
@@ -447,6 +500,18 @@ export default function SmartFindReplacePanel({
 </div>
 
         <div className="flex-1 overflow-y-auto px-4 py-4">
+          {proofreading && (
+            <div className="mb-3">
+              <DictionaryFindReplaceSection
+                controller={dictionaryController}
+                state={proofreading.state}
+                language={dictionaryLanguage}
+                onOpenSettings={() => setDictionarySettingsOpen(true)}
+                onOpenReview={() => onDictionaryReviewChange?.(true)}
+              />
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-[12px] font-extrabold text-[var(--shadow-text-primary)]">
