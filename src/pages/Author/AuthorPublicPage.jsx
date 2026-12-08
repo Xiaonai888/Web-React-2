@@ -25,8 +25,6 @@ import AuthorPagePhotoViewer from '../../components/AuthorPagePhotoViewer'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
 import { useAuthorPageNotifications } from '../../providers/AuthorPageNotificationProvider'
 import { API_BASE_URL, getAuthToken } from '../../config/api'
-import { loadCountrySettings } from '../../utils/countrySettings'
-import { canAccessAuthorPreOrder, authorPreOrderText } from '../../utils/authorPreOrderRules'
 import AuthorMenuSheet from '../../components/author/AuthorMenuSheet'
 import { readAuthorMenuRestore, useAuthorMenuRestore } from '../../utils/authorMenuNavigation'
 import { getReaderNotificationUnreadCount } from '../../services/readerNotificationUnreadCount'
@@ -1338,32 +1336,6 @@ function CropImageModal({
   onSave,
 }) {
   const { t } = useDisplayTranslation()
-
-  useEffect(() => {
-    if (!open || !author?.is_owner) {
-      setPreOrderAllowed(false)
-      return undefined
-    }
-
-    let active = true
-    const token = getAuthToken()
-
-    setPreOrderAllowed(false)
-
-    loadCountrySettings()
-      .then(settings => {
-        if (active && token === getAuthToken()) {
-          setPreOrderAllowed(canAccessAuthorPreOrder(settings))
-        }
-      })
-      .catch(() => {
-        if (active) setPreOrderAllowed(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [open, author?.is_owner, author?.id])
 
   if (!open) return null
 
