@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {validateScanResult,runKhmerQuality} from './khmerQualityReport.mjs';
+import {verifyKhmerAssets} from './verifyKhmerAssets.mjs';
+import {KHMER_CASES,makeBenchmarkText} from './khmerQualityCases.mjs';
+const result=(issues=[])=>({language:'km',issues,truncated:false,segmentationSkipped:0});
+const issue={language:'km',start:3,end:6,original:'បាន',kind:'spelling',confidence:'review',ruleId:'unknown-word',suggestions:['ទៅ']};
+test('real assets required; never substitute fixtures',async()=>{const dir=await mkdtemp(join(tmpdir(),'shadow-missing-'));try{await assert.rejects(verifyKhmerAssets({root:dir}),/Run installSources/);}finally{await rm(dir,{recursive:true,force:true});}});
+test('validates UTF-16 offset after emoji',()=>assert.equal(validateScanResult('🙂 បាន',result([issue])).issues.length,1));
+test('rejects stale/overlapping offsets',()=>{assert.throws(()=>validateScanResult('🙂 ទៅ',result([issue])),/offsets/);assert.throws(()=>validateScanResult('🙂 បាន',result([issue,issue])),/offsets/);});
+test('does not allow guesses to become safe corrections',()=>assert.throws(()=>validateScanResult('🙂 បាន',result([{...issue,confidence:'safe'}])),/Unapproved/));
+test('rejects malformed output',()=>assert.throws(()=>validateScanResult('🙂 បាន',result([{...issue,suggestions:[null]}])),/shape/));
+test('quality report records failures, observations and timing separately',()=>{const scanner={version:'fixture',wordCount:1,scan:()=>result()};const r=runKhmerQuality(scanner,{cases:[{id:'empty',text:'',expect:{noIssues:true}},{id:'observe',text:'បាន',observe:true},{id:'must-correct',text:'បាន',expect:{issue:{original:'បាន',suggestion:'ទៅ',kind:'grammar',confidence:'review'}}}],benchmarks:[1]});assert.deepEqual([r.passed,r.observed,r.failed],[1,1,1]);assert.equal(r.benchmarks.length,1);});
+test('corpus IDs unique; benchmark bounded',()=>{assert.equal(new Set(KHMER_CASES.map(c=>c.id)).size,KHMER_CASES.length);assert.ok(makeBenchmarkText(500).length<250000);assert.throws(()=>makeBenchmarkText(1001));});

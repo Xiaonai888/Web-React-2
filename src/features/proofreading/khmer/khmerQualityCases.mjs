@@ -1,0 +1,17 @@
+// Small original corpus for regression testing; not a linguistic accuracy benchmark.
+// Mandatory expectations use explicit options/rules, not a guess about dictionary coverage.
+export const KHMER_CASES=Object.freeze([
+  {id:'empty',text:'',options:{},expect:{noIssues:true}},
+  {id:'english-emoji',text:'English only 🙂 123',options:{},expect:{noIssues:true}},
+  {id:'disabled',text:'គាត់បានទិញទូរសព្ទ័។',options:{spelling:false,grammar:false},expect:{noIssues:true}},
+  {id:'explicit-phrase',text:'🙂 បានបាន។',options:{spelling:false,grammarRules:[{wrong:'បានបាន',correct:'បាន'}]},expect:{issue:{original:'បានបាន',suggestion:'បាន',kind:'grammar',confidence:'review'}}},
+  {id:'literal-boundary',text:'បានបានទៅ',options:{spelling:false,grammarRules:[{wrong:'បានបាន',correct:'បាន'}]},expect:{forbiddenRule:'admin-grammar-literal'}},
+  {id:'mixed-text',text:'🙂 គាត់បានទិញទូរសព្ទ័ថ្មីមួយ។ English text.',options:{},observe:true},
+  {id:'clean-prose',text:'គាត់បានទៅផ្ទះវិញ។ នៅពេលព្រឹក គាត់បានអានសៀវភៅ។',options:{},observe:true},
+  {id:'fiction-name',text:'លីណា បាននិយាយថា៖ «សួស្តី!»',options:{allowedWords:['លីណា']},expect:{forbiddenOriginal:'លីណា'}},
+  {id:'approved-correction',text:'🙂 ទូរសព្ទ័។',options:{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]},expect:{issue:{original:'ទូរសព្ទ័',suggestion:'ទូរស័ព្ទ',kind:'spelling',confidence:'safe'}}},
+  {id:'zero-width-boundary',text:'គាត់\u200Bបាន\u200Bទៅផ្ទះ។',options:{},observe:true},
+  {id:'variants',text:'សំដី សម្ដី',options:{},observe:true},
+  {id:'repeat',text:'គាត់ បាន បាន ត្រឡប់ទៅផ្ទះ។',options:{},observe:true},
+]);
+export function makeBenchmarkText(repetitions=100){if(!Number.isInteger(repetitions)||repetitions<1||repetitions>1000)throw new RangeError('Invalid benchmark repetitions');return 'នៅពេលព្រឹក គាត់បានអានសៀវភៅ។ បន្ទាប់មកគាត់បានទៅផ្ទះវិញ។\n'.repeat(repetitions);}
