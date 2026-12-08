@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api'
+import { isSignedR2Put } from './webUploadMonitor'
 const MB = 1024 * 1024
 
 const DIRECT_IMAGE_LIMITS = Object.freeze({
@@ -97,12 +98,21 @@ async function postJson(url, token, data, signal) {
   }
 }
 
-function putFile(url, file, onProgress, signal) {
+function putFile(
+  url,
+  file,
+  onProgress,
+  signal,
+  headers = { 'Content-Type': file.type }
+) {
   if (typeof XMLHttpRequest === 'undefined') {
     return withRequestTimeout(async (requestSignal) => {
       const response = await fetch(url, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type },
+        headers,
+credentials: 'omit',
+redirect: 'error',
+referrerPolicy: 'no-referrer',
         body: file,
         signal: requestSignal,
       })
@@ -133,7 +143,11 @@ function putFile(url, file, onProgress, signal) {
 
     try {
       request.open('PUT', url)
-      request.setRequestHeader('Content-Type', file.type)
+      request.withCredentials = false
+
+for (const [name, value] of Object.entries(headers)) {
+  request.setRequestHeader(name, value)
+}
       request.timeout = 180000
       request.upload.onprogress = (event) => {
         if (event.lengthComputable && event.total > 0) {
@@ -141,7 +155,12 @@ function putFile(url, file, onProgress, signal) {
         }
       }
       request.onload = () => {
-        if (request.status >= 200 && request.status < 300) finish()
+        if (
+  request.status >= 200 &&
+  request.status < 300 &&
+  request.responseURL &&
+  new URL(request.responseURL).origin === new URL(url).origin
+) finish()
         else finish(uploadError('Cloudflare R2 rejected the upload', request.status))
       }
       request.onerror = () => finish(uploadError('Cloudflare R2 could not be reached', 0, 'DIRECT_UPLOAD_NETWORK_ERROR'))
