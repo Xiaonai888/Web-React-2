@@ -1,14 +1,22 @@
 import { getActiveReaderToken, isActiveReaderSession } from './readerActiveAccount'
 
-const PATH = /^\/character-media\/author-characters\/(profile|gallery)\/[A-Za-z0-9_-]{1,128}\/[0-9]{10,17}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/
-const GRANT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+const PATH = /^\/shadow-character-private-media\/author-characters\/(profile|gallery)\/[A-Za-z0-9_-]{1,128}\/[0-9]{10,17}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/
 
-// Grant values must never be put into a URL, persistent storage, or an image src.
-export function validCharacterMedia(media, kind, origin = typeof window !== 'undefined' ? window.location.origin : '') {
-  if (!media || typeof media.url !== 'string' || media.url.length > 2048 || typeof media.grant !== 'string' || media.grant.length > 2048 || !GRANT.test(media.grant) || media.expires_in !== 300) return false
+// Short-lived R2 read URLs are issued only after the backend checks access.
+// Keep them in memory; never save them as permanent image references.
+export function validCharacterMedia(media, kind) {
+  if (!media || typeof media.url !== 'string' || media.url.length > 4096 || media.expires_in !== 300) return false
   try {
-    const url = new URL(media.url), match = PATH.exec(url.pathname)
-    return url.protocol === 'https:' && url.origin === origin && !url.username && !url.password && !url.search && !url.hash && url.href === media.url && !!match && (!kind || match[1] === kind)
+    const url = new URL(media.url)
+    const match = PATH.exec(url.pathname)
+    return url.protocol === 'https:' &&
+      /^[a-z0-9-]+\.r2\.cloudflarestorage\.com$/i.test(url.hostname) &&
+      !url.username && !url.password && !url.port && !url.hash &&
+      url.searchParams.get('X-Amz-Algorithm') === 'AWS4-HMAC-SHA256' &&
+      url.searchParams.get('X-Amz-Expires') === '300' &&
+      url.searchParams.getAll('X-Amz-Signature').length === 1 &&
+      /^[0-9a-f]{64}$/i.test(url.searchParams.get('X-Amz-Signature') || '') &&
+      !!match && (!kind || match[1] === kind)
   } catch { return false }
 }
 
@@ -17,7 +25,7 @@ export async function fetchCharacterImageBlob(media, { signal, token = getActive
   if (!validCharacterMedia(media)) throw new Error('Invalid private character image.')
   const res = await fetch(media.url, {
     method: 'GET', signal, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
-    headers: { 'X-Character-Media-Grant': media.grant, Accept: 'image/webp' },
+    headers: { Accept: 'image/webp' },
   })
   if (!res.ok) throw Object.assign(new Error('Character image unavailable.'), { status: res.status })
   const max = PATH.exec(new URL(media.url).pathname)[1] === 'profile' ? 204800 : 512000
