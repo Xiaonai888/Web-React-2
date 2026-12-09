@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ChevronLeft, Plus, Users, Search, Gift, Trash2, Pencil, Sparkles } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { ChevronLeft, Plus, Users, Search, Gift, Trash2, Pencil, Sparkles, X } from 'lucide-react'
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
 import { useAuthorMenuReturn } from '../../utils/authorMenuNavigation'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
@@ -125,22 +125,74 @@ export default function AuthorCharacterRegistrationPage() {
 }
 function AuthenticatedAuthorCharacterRegistration() {
   const navigate = useNavigate(), returnToAuthorMenu = useAuthorMenuReturn()
+  const location = useLocation()
+  const searchOpen = new URLSearchParams(location.search).get('view') === 'search'
   const { t } = useDisplayTranslation(), text = key => t(`authorCharacterRegistration.${key}`)
   const language = String(getDisplayLanguageId() || 'en').toLowerCase().split(/[-_]/)[0]
   const [addDescription, buyDescription] = actionCopy[language === 'kh' ? 'km' : language] || actionCopy.en
   const token = useRef(getAuthToken()).current
-  const [items,setItems] = useState([]), [quota,setQuota] = useState(null), [query,setQuery] = useState(''), [search,setSearch] = useState('')
+  const [items,setItems] = useState([]), [quota,setQuota] = useState(null)
+  const [query,setQuery] = useState('')
+  const searchInput = useRef(null)
+  const clearSearchLabel = ({en:'Clear search',km:'សម្អាតការស្វែងរក',kh:'សម្អាតការស្វែងរក',zh:'清除搜索',ja:'検索をクリア',ko:'검색 지우기'})[language] || 'Clear search'
+  const [searchRequest,setSearchRequest] = useState({term:'',page:1})
+  const [searchResult,setSearchResult] = useState({items:[],more:false,loading:true,error:'',term:''})
   const [page,setPage] = useState(1), [more,setMore] = useState(false), [loading,setLoading] = useState(true), [error,setError] = useState(''), [revision,setRevision] = useState(0)
   const [editor,setEditor] = useState(null), [detail,setDetail] = useState(null), [purchase,setPurchase] = useState(null), [busy,setBusy] = useState(false)
   const [pending,setPending] = useState(()=>readPending(token)), [purchaseError,setPurchaseError] = useState('')
   const mutation = useRef(null), mutationLock = useRef(false)
-  const refresh = () => {setPage(1);setRevision(v=>v+1)}
-  useEffect(()=>{const timer=setTimeout(()=>{setPage(1);setSearch(query.trim())},250);return()=>clearTimeout(timer)},[query])
+  const refresh = () => {setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
+  const searchWasOpen = useRef(searchOpen)
+  const searchParamsFor = open => {
+    const params = new URLSearchParams(location.search)
+    if (open) params.set('view','search'); else params.delete('view')
+    const value = params.toString()
+    return {pathname:location.pathname,search:value ? `?${value}` : '',hash:location.hash}
+  }
+  const openSearch = () => {
+    if (searchOpen || busy) return
+    navigate(searchParamsFor(true), {state:{...location.state,characterSearchFromMain:true}})
+  }
+  const closeSearch = () => {
+    if (location.state?.characterSearchFromMain === true) navigate(-1)
+    else navigate(searchParamsFor(false), {replace:true})
+  }
+  useEffect(()=>{
+    if (searchOpen) window.scrollTo(0,0)
+    else if (searchWasOpen.current) {
+      setQuery('');setSearchRequest({term:'',page:1})
+      setSearchResult({items:[],more:false,loading:true,error:'',term:''})
+      setDetail(null);setEditor(null)
+    }
+    searchWasOpen.current = searchOpen
+  },[searchOpen])
+  useEffect(()=>{
+    if (!searchOpen) return
+    const timer=setTimeout(()=>{
+      const term=query.trim()
+      setSearchRequest(old=>old.term===term ? old : {term,page:1})
+    },250)
+    return()=>clearTimeout(timer)
+  },[query,searchOpen])
+  // Search has its own results/pagination; never replace the main character list.
+  useEffect(()=>{
+    if (!searchOpen) return
+    const controller=new AbortController()
+    const {term,page:searchPage}=searchRequest
+    setSearchResult(old=>({items:searchPage===1?[]:old.items,more:searchPage===1?false:old.more,loading:true,error:'',term}))
+    fetchAuthorCharacters({search:term,page:searchPage,signal:controller.signal,token}).then(data=>{
+      if(controller.signal.aborted)return
+      setSearchResult(old=>({items:searchPage===1?data.items:[...new Map([...old.items,...data.items].map(item=>[item.id,item])).values()],more:data.has_more===true,loading:false,error:'',term}))
+    }).catch(err=>{
+      if(!controller.signal.aborted)setSearchResult(old=>({...old,loading:false,error:err.message||text('failed')}))
+    })
+    return()=>controller.abort()
+  },[searchOpen,searchRequest,revision,token])
   useEffect(()=>{
     const controller = new AbortController();setLoading(true);setError('');if(page===1){setItems([]);setMore(false);setQuota(null)}
-    fetchAuthorCharacters({search,page,signal:controller.signal,token}).then(data=>{if(controller.signal.aborted)return;setQuota(data.quota);setItems(old=>page===1?data.items:[...new Map([...old,...data.items].map(item=>[item.id,item])).values()]);setMore(data.has_more===true)}).catch(err=>{if(!controller.signal.aborted)setError(err.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    fetchAuthorCharacters({search:'',page,signal:controller.signal,token}).then(data=>{if(controller.signal.aborted)return;setQuota(data.quota);setItems(old=>page===1?data.items:[...new Map([...old,...data.items].map(item=>[item.id,item])).values()]);setMore(data.has_more===true)}).catch(err=>{if(!controller.signal.aborted)setError(err.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return()=>controller.abort()
-  },[search,page,revision,token])
+  },[page,revision,token])
   useEffect(()=>()=>mutation.current?.abort(),[token])
   useEffect(()=>{setEditor(null);setDetail(null);setPurchase(null);setPurchaseError('');setPending(readPending(token));setBusy(false)},[token])
   const runMutation = async fn => {if(mutationLock.current)return;mutationLock.current=true;setBusy(true);setError('');const controller=new AbortController();mutation.current=controller;try{await fn(controller.signal);if(!controller.signal.aborted)refresh()}catch(err){if(!controller.signal.aborted)setError(err.message||text('failed'))}finally{mutationLock.current=false;if(!controller.signal.aborted)setBusy(false)}}
@@ -176,22 +228,49 @@ function AuthenticatedAuthorCharacterRegistration() {
       }
     })
   }
+  const searchWaiting = searchOpen && (query.trim() !== searchRequest.term || searchResult.term !== searchRequest.term)
+  const visibleItems = searchOpen ? (searchWaiting ? [] : searchResult.items) : items
+  const visibleLoading = searchOpen ? searchWaiting || searchResult.loading : loading
+  const visibleMore = searchOpen ? !searchWaiting && searchResult.more : more
+  const visibleError = searchOpen ? (searchWaiting ? '' : searchResult.error) : error
+  const loadMore = () => {
+    if (visibleLoading) return
+    if (searchOpen) setSearchRequest(old=>({...old,page:old.page+1}))
+    else setPage(p=>p+1)
+  }
+  const retryVisible = () => {
+    if (searchOpen) {
+      setSearchRequest(old=>({...old,page:1}))
+    } else refresh()
+  }
+  const headerIcon = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7] disabled:opacity-50'
   return <main className="min-h-screen w-full bg-white text-[#21183D]">
     <div className={`mx-auto space-y-4 px-4 pb-8 ${detail ? 'max-w-[800px]' : 'max-w-[480px]'}`}>
-    <header className="flex min-h-14 items-center gap-2"><button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7]" aria-label={text('back')} onClick={()=>detail?setDetail(null):returnToAuthorMenu(()=>navigate('/author/page'))}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="min-w-0 text-[19px] font-bold leading-tight sm:text-xl">{text('title')}</h1></header>
-    {error && <div role="alert" className={card}><p className="text-sm text-red-600">{error}</p><button className={button} disabled={busy} onClick={refresh}>{text('retry')}</button></div>}
+    <header className="flex min-h-14 items-center gap-2">
+      <button type="button" className={headerIcon} aria-label={text('back')} onClick={()=>detail?setDetail(null):searchOpen?closeSearch():returnToAuthorMenu(()=>navigate('/author/page'))}><ChevronLeft size={26} strokeWidth={2.2}/></button>
+      {searchOpen && !detail ? (
+        <div className={`${card} flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-2 focus-within:border-[#AF8AF4]`}>
+          <Search size={20} className="shrink-0 text-[#72618F]" aria-hidden="true"/>
+          <input ref={searchInput} type="search" autoFocus autoComplete="off" enterKeyHint="search" aria-label={text('search')} className="min-w-0 w-full flex-1 bg-transparent text-sm text-[#21183D] outline-none placeholder:text-[#918A9E] [&::-webkit-search-cancel-button]:hidden" value={query} placeholder={text('search')} onChange={e=>setQuery(e.target.value)}/>
+          {query && <button type="button" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#72618F] hover:bg-[#F6F3FA]" aria-label={clearSearchLabel} onClick={()=>{setQuery('');searchInput.current?.focus()}}><X size={17}/></button>}
+        </div>
+      ) : <>
+        <h1 className="min-w-0 flex-1 text-[19px] font-bold leading-tight sm:text-xl">{text('title')}</h1>
+        {!detail && <button type="button" className={headerIcon} disabled={busy} aria-label={text('search')} onClick={openSearch}><Search size={23} strokeWidth={2}/></button>}
+      </>}
+    </header>
+    {(visibleError || (searchOpen && error)) && <div role="alert" className={card}><p className="text-sm text-red-600">{visibleError || error}</p><button type="button" className={button} disabled={busy} onClick={()=>{if(searchOpen && error)setError('');retryVisible()}}>{text('retry')}</button></div>}
     {detail ? <section className="space-y-4"><div className="flex gap-4"><OwnerCharacterImage imageRef={detail.profile_url} media={detail.profile_media} kind="profile" alt={detail.name} className="h-28 w-28 rounded-xl object-cover"/><div><h2 className="text-xl font-bold">{detail.name}</h2><p>{detail.nickname}</p><p className="text-sm opacity-70">{detail.role} · {text(detail.visibility==='public'?'public':'private')}</p></div></div><div className="grid grid-cols-2 gap-2">{(detail.gallery_urls||[]).map((url,i)=><OwnerCharacterImage key={url} imageRef={url} media={detail.gallery_media?.[i]} kind="gallery" loading="lazy" alt={detail.name} className="max-h-80 w-full rounded-xl object-contain"/>)}</div>{Object.keys(detail).filter(k=>['gender','age','birthday','height','occupation','personality','biography','relationships','private_notes'].includes(k)&&detail[k]).map(k=><div key={k}><h3 className="font-semibold">{text(k)}</h3><p className="whitespace-pre-wrap break-words text-sm">{detail[k]}</p></div>)}<div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>{setEditor(detail);setDetail(null)}}>{text('edit')}</button><button className={button} disabled={busy} onClick={()=>remove(detail)}>{text('delete')}</button></div></section> : <>
-    {quota && <><section className={`${card} space-y-2`}><div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1E9FF] text-[#7841DF]"><Users size={22}/></span><span className="min-w-0 flex-1 text-sm font-bold">{text('used')}</span><strong className="shrink-0 text-base font-bold tabular-nums text-[#6C32D8]">{quota.used} / {quota.limit}</strong></div><Progress count={quota.used} total={quota.limit}/><p className="text-xs text-[#6E6879]">{text('remaining')}: {available} · {text('purchased')}: {quota.purchased_slots||0}</p></section>
+    {!searchOpen && quota && <><section className={`${card} space-y-2`}><div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1E9FF] text-[#7841DF]"><Users size={22}/></span><span className="min-w-0 flex-1 text-sm font-bold">{text('used')}</span><strong className="shrink-0 text-base font-bold tabular-nums text-[#6C32D8]">{quota.used} / {quota.limit}</strong></div><Progress count={quota.used} total={quota.limit}/><p className="text-xs text-[#6E6879]">{text('remaining')}: {available} · {text('purchased')}: {quota.purchased_slots||0}</p></section>
     {!quota.unlocked && <section className={`${card} space-y-3`}><h2 className="flex items-center gap-2 font-bold"><Gift size={20}/>{text('reward')}</h2>{[[text('followers'),followers,CHARACTER_POLICY.followers],[text('episodes'),episodes,CHARACTER_POLICY.episodes]].map(([label,count,total])=><div key={label}><div className="mb-1 flex justify-between gap-2 text-xs"><span>{label}</span><strong>{Math.min(count,total)}/{total}</strong></div><Progress count={count} total={total}/></div>)}</section>}
     {quota.unlocked && <p className="flex items-center gap-2 text-sm font-semibold text-[#95620D]"><Sparkles size={18} className="shrink-0 text-[#E8AC24]" aria-hidden="true"/>{text('unlocked')}</p>}
     <div className="grid grid-cols-2 items-stretch gap-3">
       <CharacterActionCard variant="add" title={text('add')} description={addDescription} disabled={!available||busy} onClick={()=>setEditor({})} action={<><Plus size={15} className="shrink-0" aria-hidden="true"/><span>{text('add')}</span></>}/>
       <CharacterActionCard variant="buy" title={text('buy')} description={buyDescription} disabled={busy||(!pending&&!canPurchase)} onClick={openPurchase} action={pending ? <span>{text('retryPurchase')}</span> : diamonds(price)}/>
     </div>{!available&&<p className="text-xs opacity-70">{text('noSlots')}</p>}{quota.wallet_unavailable&&<p className="text-xs opacity-70">{text('walletUnavailable')}</p>}</>}
-    <label className={`${card} flex min-h-12 items-center gap-2.5 focus-within:border-[#AF8AF4]`}><Search size={21} className="shrink-0 text-[#72618F]" aria-hidden="true"/><input aria-label={text('search')} className="min-w-0 w-full bg-transparent text-sm text-[#21183D] outline-none placeholder:text-[#918A9E]" value={query} placeholder={text('search')} onChange={e=>setQuery(e.target.value)}/></label>
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{items.map(item=><article key={item.id} className="overflow-hidden rounded-xl border border-[#EEEAF3] bg-white"><button className="block w-full text-left" onClick={()=>setDetail(item)}><OwnerCharacterImage imageRef={item.profile_url} media={item.profile_media} kind="profile" alt={item.name} loading="lazy" className="aspect-square w-full object-cover"/><div className="p-2"><p className="truncate font-semibold">{item.name}</p><p className="truncate text-xs opacity-70">{item.role||text(item.visibility==='public'?'public':'private')}</p></div></button><div className="flex justify-end gap-3 px-3 pb-3"><button disabled={busy} aria-label={text('edit')} onClick={()=>setEditor(item)}><Pencil size={16}/></button><button disabled={busy} aria-label={text('delete')} onClick={()=>remove(item)}><Trash2 size={16}/></button></div></article>)}</div>
-    {loading?<p className="py-5 text-center text-sm opacity-70">{text('loading')}</p>:!error&&!items.length?<div className="flex flex-col items-center gap-3 px-4 pb-8 pt-3 text-center"><CharacterArtwork type="empty"/><p className="text-sm font-semibold text-[#746B86]">{text('empty')}</p></div>:null}
-    {more&&<button disabled={loading} className={`${button} w-full`} onClick={()=>setPage(p=>p+1)}>{text('loadMore')}</button>}
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{visibleItems.map(item=><article key={item.id} className="overflow-hidden rounded-xl border border-[#EEEAF3] bg-white"><button className="block w-full text-left" onClick={()=>setDetail(item)}><OwnerCharacterImage imageRef={item.profile_url} media={item.profile_media} kind="profile" alt={item.name} loading="lazy" className="aspect-square w-full object-cover"/><div className="p-2"><p className="truncate font-semibold">{item.name}</p><p className="truncate text-xs opacity-70">{item.role||text(item.visibility==='public'?'public':'private')}</p></div></button><div className="flex justify-end gap-3 px-3 pb-3"><button disabled={busy} aria-label={text('edit')} onClick={()=>setEditor(item)}><Pencil size={16}/></button><button disabled={busy} aria-label={text('delete')} onClick={()=>remove(item)}><Trash2 size={16}/></button></div></article>)}</div>
+    {visibleLoading?<p role="status" className="py-5 text-center text-sm opacity-70">{text('loading')}</p>:!visibleError&&!error&&!visibleItems.length?<div className="flex flex-col items-center gap-3 px-4 pb-8 pt-3 text-center"><CharacterArtwork type="empty"/><p className="text-sm font-semibold text-[#746B86]">{text('empty')}</p></div>:null}
+    {visibleMore&&<button type="button" disabled={visibleLoading} className={`${button} w-full`} onClick={loadMore}>{text('loadMore')}</button>}
     </>}
     {purchase && <div className="fixed inset-0 z-[250] flex items-end justify-center bg-black/40 sm:items-center">
       <section role="dialog" aria-modal="true" aria-label={text('buy')} className="w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto rounded-t-2xl bg-white p-5 text-[#21183D] sm:rounded-2xl">
