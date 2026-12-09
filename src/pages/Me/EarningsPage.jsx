@@ -148,7 +148,30 @@ function EarningsInner({ token, identity, scope }) {
   if (ctx?.accountId === identity.userId && ctx.status === 'ready' && ctx.enabled === true) {
     try { storePath = !store ? SELLER_CREATE_PATH : store.status === 'active' ? sellerStorePath(store.slug) : null } catch { /* Invalid store identity: fail closed. */ }
   }
-  const go = path => () => { if (current()) nav(path) }
+  const go = path => () => {
+  if (!current()) return
+
+  const referralPaths = [
+    '/me/referral',
+    '/me/referral/withdraw',
+    '/me/referral/transfer',
+  ]
+
+  if (referralPaths.includes(path)) {
+    nav(path, {
+      state: {
+        earningsReturn: {
+          version: 1,
+          readerId: identity.userId,
+          from: 'earnings',
+        },
+      },
+    })
+    return
+  }
+
+  nav(path)
+}
   const retry = () => { if (ctx?.enabled && ctx.status === 'error') void ctx.refresh(); setRevision(v => v + 1) }
 
   return <PageShell className="pb-8">
