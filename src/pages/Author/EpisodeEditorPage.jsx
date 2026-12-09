@@ -6978,27 +6978,6 @@ releaseOption={releaseOption}
     onClick={() => setFindReplaceOpen(true)}
   />
 </div>
-                                <div className="mb-2 mt-3">
-                  <DictionaryFindReplaceSection
-                    controller={proofreading.controller}
-                    state={proofreading.state}
-                    language={displayLanguageId}
-                    onOpenSettings={openDictionarySettings}
-                    onOpenReview={openDictionaryReview}
-                  />
-
-                  {!proofreading.controller && (
-                    <p
-                      role="status"
-                      className="mt-2 text-xs text-[var(--shadow-text-secondary)]"
-                    >
-                      {!dictionaryAccountId
-                        ? 'Dictionary unavailable: account could not be identified.'
-                        : 'Dictionary is waiting for the editor to be ready.'}
-                    </p>
-                  )}
-                </div>
-
                 <div
                   ref={bindProofreadingEditor}
                   contentEditable
