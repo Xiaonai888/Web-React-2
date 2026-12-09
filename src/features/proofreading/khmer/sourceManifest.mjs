@@ -20,7 +20,16 @@ export const SOURCES = Object.freeze([
   ak('lib/khmer-titles.json','348f1cf888bce40d696a4b90f8ce8218bc2da23d'),
   ak('lib/khmer-normalize.ts','9351f3e0be3ea4a4b1e3011d9a2f16ab1ccb0bcc'),
   ak('public/lib/symspell-browser.js','21b8aca0edcfec353cecbbcb46614da8b2a2d5bc'),
-  ak('public/workers/spell-check-worker.js','18a7de7b726a5d97b6effa2ba0611e873d9b88ec'),
+  // Shadow security-patched Aksara worker.
+// Preserve the original upstream source reference.
+Object.freeze({
+  repo: 'Xiaonai888/Web-React-2',
+  path: 'src/features/proofreading/khmer/vendor/aksara/public/workers/spell-check-worker.js',
+  sha: '497a09294104463484f6eb0078e1b3b4b84489c0',
+  destination: 'aksara/public/workers/spell-check-worker.js',
+  upstreamRepo: AK,
+  upstreamSha: '18a7de7b726a5d97b6effa2ba0611e873d9b88ec',
+}),
   ak('public/dictionaries/km_frequency_dictionary.json','718ee5a343eba482c51bf8e3f284742be3314304'),
   ak('public/dictionaries/km_kcc_tagger.json','dfd131436f93ec377078e676e81d32ab24f795bd'),
   ak('public/dictionaries/km_symspell_dictionary.txt','5f71fc57bada8594b2a1685594ce6ce6713237fe'),
