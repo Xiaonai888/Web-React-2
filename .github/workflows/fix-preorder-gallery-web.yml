@@ -1,0 +1,260 @@
+name: Pre-order Gallery and Book Editor Web
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: preorder-gallery-web-main
+  cancel-in-progress: false
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check exact source revisions and apply changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/pages/Author/AuthorPreOrderCreatePage.jsx)" = '18e4e1ea2aa877c10fb0540f12aa4593145dcc48' || { echo 'Create page changed; stop without pushing.'; exit 1; }
+          test "$(git hash-object src/utils/authorPreOrderRules.js)" = 'b3ffdbadf7a7dbe1b843740de8d7a3d823e6c708' || { echo 'Rules changed; stop without pushing.'; exit 1; }
+          python3 - <<'PYCODE'
+          from pathlib import Path
+
+          def edit(path, changes):
+              p=Path(path); s=p.read_text(encoding='utf-8')
+              for old,new in changes:
+                  if s.count(old)!=1: raise SystemExit(f'Unexpected source {path}: {old[:100]!r}; no push')
+                  s=s.replace(old,new,1)
+              p.write_text(s,encoding='utf-8')
+
+          page='src/pages/Author/AuthorPreOrderCreatePage.jsx'
+          rules='src/utils/authorPreOrderRules.js'
+          edit(rules,[
+          ('export const AUTHOR_PRE_ORDER_MAX_BOOKS = 10','''export const AUTHOR_PRE_ORDER_MAX_BOOKS = 10
+          export const AUTHOR_PRE_ORDER_MAX_IMAGES = 10
+
+          export function getPreOrderImageUrls(campaign) {
+            const list = Array.isArray(campaign?.image_urls)
+              ? campaign.image_urls
+              : (campaign?.banner_url ? [campaign.banner_url] : [])
+            return [...new Set(list.filter(url => typeof url === 'string' && url.trim()))]
+          }'''),
+          ("    title: '',\n    cover_url: '',","    title: '',\n    cover_url: '',\n    description: '', genre: '', author_note: '',"),
+          ("title: '', description: '', genre: '', author_note: '', banner_url: '',","title: '', description: '', genre: '', author_note: '', banner_url: '', image_urls: [],"),
+          ("  const dateValue = value =>", "  const images = getPreOrderImageUrls(campaign)\n  if (images.length > AUTHOR_PRE_ORDER_MAX_IMAGES || images.some(url => !/^https:\\/\\/[^\\s]+$/i.test(url))) throw new Error('Invalid campaign images. Upload images before saving.')\n  const dateValue = value =>"),
+          ("    banner_url: String(campaign.banner_url || ''),","    banner_url: images[0] || '',\n    image_urls: images,"),
+          ("      cover_url: String(book.cover_url || ''),","      cover_url: String(book.cover_url || ''),\n      description: String(book.description || '').trim(),\n      genre: String(book.genre || '').trim(),\n      author_note: String(book.author_note || '').trim(),"),
+          ])
+          # Keep all existing editor behavior; replace only the gallery and book layout.
+          edit(page,[
+          ("ArrowLeft, BookOpen, CalendarDays, ImagePlus, Plus, Trash2, UploadCloud, X", "ChevronLeft, ChevronRight, BookOpen, CalendarDays, ImagePlus, Plus, Trash2, UploadCloud, X"),
+          ("  AUTHOR_PRE_ORDER_MAX_BOOKS, authorPreOrderText, emptyPreOrderBook, emptyPreOrderCampaign,", "  AUTHOR_PRE_ORDER_MAX_BOOKS, AUTHOR_PRE_ORDER_MAX_IMAGES, getPreOrderImageUrls, authorPreOrderText, emptyPreOrderBook, emptyPreOrderCampaign,"),
+          ("function EditionFields({ label, value, onChange, text }) {", '''const EDITOR_COPY = {
+            en: { gallery: 'Campaign images', limit: 'Choose or drop up to 10 images', full: 'Maximum 10 images per campaign.', bookInfo: 'Book Information', done: 'Done', cover: 'Main cover', moveFirst: 'Set as main cover', invalidImage: 'Choose images up to 5 MB each.' },
+            km: { gallery: 'រូបភាពកម្មវិធីកក់', limit: 'ជ្រើស ឬទម្លាក់រូបភាពរហូតដល់ ១០ រូប', full: 'អាចដាក់រូបភាពអតិបរមា ១០ រូប។', bookInfo: 'ព័ត៌មានសៀវភៅ', done: 'រួចរាល់', cover: 'ក្របមេ', moveFirst: 'កំណត់ជាក្របមេ', invalidImage: 'សូមជ្រើសរូបភាពមិនលើស 5 MB ក្នុងមួយរូប។' },
+          }
+
+          function CampaignGallery({ images, onChoose, onRemove, onMakeMain, onRejected, disabled, copy }) {
+            const remaining = AUTHOR_PRE_ORDER_MAX_IMAGES - images.length
+            const unavailable = disabled || remaining <= 0
+            return (
+              <section className={CARD}>
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-bold">{copy.gallery}</h2>
+                  <span className="text-[12px] text-[#777]">{images.length} / {AUTHOR_PRE_ORDER_MAX_IMAGES}</span>
+                </div>
+                <ImageDropZone multiple maxFiles={Math.max(1, remaining)} accept="image/*" disabled={unavailable} onFiles={onChoose} onRejectedFiles={onRejected} className="rounded-[14px]">
+                  <label className={`flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-[#ccc] bg-[#fafafa] p-4 text-center text-[12px] text-[#555] ${unavailable ? 'opacity-50' : 'cursor-pointer'}`}>
+                    <ImagePlus size={30} />
+                    {remaining > 0 ? copy.limit : copy.full}
+                    <input type="file" accept="image/*" multiple disabled={unavailable} className="sr-only" onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; if (files.length) onChoose(files) }} />
+                  </label>
+                </ImageDropZone>
+                {images.length ? <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {images.map((url, index) => <div key={url} className="min-w-0 rounded-xl border border-[#e7e7e7] p-1">
+                    <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[#f7f7f7]">
+                      <img src={url} alt={`${copy.gallery} ${index + 1}`} className="h-full w-full object-contain" />
+                      <button type="button" disabled={disabled} onClick={() => onRemove(url)} aria-label={`${index + 1}: Remove`} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"><X size={14} /></button>
+                    </div>
+                    {index === 0 ? <p className="py-1 text-center text-[10px] font-semibold">{copy.cover}</p> : <button type="button" disabled={disabled} onClick={() => onMakeMain(url)} className="w-full py-1 text-[10px] text-[#555] underline">{copy.moveFirst}</button>}
+                  </div>)}
+                </div> : null}
+              </section>
+            )
+          }
+
+          function EditionFields({ label, value, onChange, text }) {'''),
+          ("    ...base, ...data, books: books.length ? books : base.books,", "    ...base, ...data, books: books.length ? books : base.books,\n    image_urls: getPreOrderImageUrls(data),\n    banner_url: getPreOrderImageUrls(data)[0] || '',"),
+          ("  const [imagePreviews, setImagePreviews] = useState({})", "  const [imagePreviews, setImagePreviews] = useState({})\n  const [editingBookId, setEditingBookId] = useState('')\n  const saveLock = useRef(false)\n  const copy = EDITOR_COPY[language] || EDITOR_COPY.en"),
+          ("  function chooseImage(key, file) {", '''  function setGallery(images) {
+              patch({ image_urls: images, banner_url: images[0] || '' })
+            }
+
+            function chooseGalleryImages(files) {
+              if (saveLock.current || busy) return
+              const images = getPreOrderImageUrls(campaign)
+              let rejected = false
+              for (const file of files) {
+                if (images.length >= AUTHOR_PRE_ORDER_MAX_IMAGES || !String(file?.type || '').startsWith('image/') || !file.size || file.size > 5 * 1024 * 1024) {
+                  rejected = true
+                  continue
+                }
+                const preview = URL.createObjectURL(file)
+                const key = `gallery:${preview}`
+                fileRef.current.set(key, file)
+                urlRef.current.set(key, preview)
+                images.push(preview)
+              }
+              setGallery(images)
+              if (rejected) setError(`${copy.limit}. ${copy.invalidImage}`)
+            }
+
+            function removeGalleryImage(url) {
+              if (saveLock.current || busy) return
+              const key = `gallery:${url}`
+              if (urlRef.current.has(key)) URL.revokeObjectURL(urlRef.current.get(key))
+              urlRef.current.delete(key)
+              fileRef.current.delete(key)
+              setGallery(getPreOrderImageUrls(campaign).filter(item => item !== url))
+            }
+
+            function makeMainImage(url) {
+              if (saveLock.current || busy) return
+              setGallery([url, ...getPreOrderImageUrls(campaign).filter(item => item !== url)])
+            }
+
+            function chooseImage(key, file) {
+              if (saveLock.current || busy) return'''),
+          ("  function removeImage(key) {", "  function removeImage(key) {\n    if (saveLock.current || busy) return"),
+          ("    if (key === 'banner') patch({ banner_url: '' })\n    else setCampaign", "    setCampaign"),
+          ("      const url = await uploadAuthorPreOrderImage(file, { slot: key === 'banner' ? 'banner' : 'book' })\n      if (key === 'banner') result.banner_url = url\n      else result.books = result.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book)\n      fileRef.current.delete(key)\n      setCampaign(previous => key === 'banner' ? { ...previous, banner_url: url } : { ...previous, books: previous.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book) })", '''      const gallery = key.startsWith('gallery:')
+                const preview = gallery ? key.slice('gallery:'.length) : ''
+                const url = await uploadAuthorPreOrderImage(file, { slot: gallery ? 'banner' : 'book' })
+                if (gallery) {
+                  const replace = value => {
+                    const images = [...new Set(getPreOrderImageUrls(value).map(item => item === preview ? url : item))]
+                    return { ...value, image_urls: images, banner_url: images[0] || '' }
+                  }
+                  result = replace(result)
+                  setCampaign(replace)
+                } else {
+                  result.books = result.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book)
+                  setCampaign(previous => ({ ...previous, books: previous.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book) }))
+                }
+                fileRef.current.delete(key)'''),
+          ("    if (busy || access !== 'allowed') return", "    if (saveLock.current || busy || access !== 'allowed') return"),
+          ("      if (!campaign.banner_url && !fileRef.current.has('banner')) {", "      if (!getPreOrderImageUrls(campaign).length) {"),
+          ("    setBusy(true)\n    try {", "    saveLock.current = true\n    setBusy(true)\n    try {"),
+          ("      setCampaign(current => ({ ...current, id: saved.id }))", "      setCampaign(current => ({ ...current, id: saved.id }))\n      for (const url of urlRef.current.values()) URL.revokeObjectURL(url)\n      urlRef.current.clear()\n      setImagePreviews({})"),
+          ("    } finally {\n      setBusy(false)", "    } finally {\n      saveLock.current = false\n      setBusy(false)"),
+          ("  const firstBook = campaign.books[0]", '''  const editingBook = campaign.books.find(book => book.client_id === editingBookId)
+            const images = getPreOrderImageUrls(campaign)
+            const firstBook = campaign.books[0]'''),
+          ("  return (\n    <main className=\"min-h-[100dvh] bg-white pb-[calc(102px+env(safe-area-inset-bottom))] text-[#171717]\">", '''  // Full-page book editor, sharing the campaign state. Done returns to the
+            // same unsaved campaign; it does not create another database record.
+            if (access === 'allowed' && editingBook) return (
+              <main className="min-h-[100dvh] bg-white pb-8 text-[#171717]">
+                <div className="mx-auto max-w-[720px] space-y-4 px-4 pt-3 sm:px-6">
+                  <header className="flex h-12 items-center gap-3">
+                    <button type="button" onClick={() => setEditingBookId('')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center"><ChevronLeft size={24} /></button>
+                    <h1 className="flex-1 text-[19px] font-bold">{copy.bookInfo}</h1>
+                    <button type="button" onClick={() => setEditingBookId('')} className="rounded-xl bg-[#ffcc28] px-4 py-2 text-[13px] font-bold">{copy.done}</button>
+                  </header>
+                  <Section icon={BookOpen} title={`${text('book')} ${campaign.books.indexOf(editingBook) + 1}`}>
+                    <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[editingBook.client_id] || editingBook.cover_url} onChoose={file => chooseImage(editingBook.client_id, file)} onRemove={() => removeImage(editingBook.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
+                    <Field label={text('bookTitle')} required value={editingBook.title} onChange={title => updateBook(editingBook.client_id, { title })} maxLength={180} />
+                    <Field label={text('shortDescription')} multiline value={editingBook.description} onChange={description => updateBook(editingBook.client_id, { description })} maxLength={500} />
+                    <Field label={text('genre')} value={editingBook.genre} onChange={genre => updateBook(editingBook.client_id, { genre })} maxLength={160} />
+                    <Field label={text('authorNote')} multiline value={editingBook.author_note} onChange={author_note => updateBook(editingBook.client_id, { author_note })} maxLength={500} />
+                    <p className="text-[12px] font-bold">{text('editions')}</p>
+                    <EditionFields label={text('standard')} value={editingBook.editions.standard} onChange={next => setEdition(editingBook, 'standard', next)} text={text} />
+                    <EditionFields label={text('limited')} value={editingBook.editions.limited} onChange={next => setEdition(editingBook, 'limited', next)} text={text} />
+                  </Section>
+                  {error ? <p role="alert" className="rounded-xl bg-[#fff0ed] px-4 py-3 text-[12px] text-[#943325]">{error}</p> : null}
+                </div>
+              </main>
+            )
+
+            return (
+              <main className="min-h-[100dvh] bg-white pb-[calc(102px+env(safe-area-inset-bottom))] text-[#171717]">'''),
+          ("<ArrowLeft size={21} />", "<ChevronLeft size={24} />"),
+          ("          <div className=\"space-y-4\">\n            <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadCover')} hint={text('uploadHint')} preview={imagePreviews.banner || campaign.banner_url} onChoose={file => chooseImage('banner', file)} onRemove={() => removeImage('banner')} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />", '''          <fieldset disabled={busy} className="min-w-0 space-y-4">
+                      <CampaignGallery images={images} onChoose={chooseGalleryImages} onRemove={removeGalleryImage} onMakeMain={makeMainImage} disabled={busy} copy={copy} onRejected={() => setError(copy.invalidImage)} />'''),
+          ("            {success ? <p role=\"status\" className=\"rounded-xl bg-[#f1f7f1] px-4 py-3 text-[12px] text-[#306834]\">{success}</p> : null}\n          </div>", "            {success ? <p role=\"status\" className=\"rounded-xl bg-[#f1f7f1] px-4 py-3 text-[12px] text-[#306834]\">{success}</p> : null}\n          </fieldset>"),
+          ("{campaign.banner_url || imagePreviews.banner ? <img alt=\"\" src={imagePreviews.banner || campaign.banner_url}", "{images.length ? <img alt=\"\" src={images[0]}"),
+          ])
+          p=Path(page);s=p.read_text(); start=s.index("            <Section icon={BookOpen} title={text('books')}>"); end=s.index("            <Section icon={BookOpen} title={text('signature')}>",start)
+          s=s[:start]+'''            <Section icon={BookOpen} title={copy.bookInfo}>
+                        {campaign.books.map((book, index) => (
+                          <div key={book.client_id} className="flex items-center gap-2 rounded-[14px] border border-[#e7e7e7] p-2">
+                            <button type="button" disabled={busy} onClick={() => { setError(''); setEditingBookId(book.client_id) }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                              <div className="flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f5f5f5]">
+                                {imagePreviews[book.client_id] || book.cover_url ? <img src={imagePreviews[book.client_id] || book.cover_url} alt="" className="h-full w-full object-contain" /> : <BookOpen size={20} className="text-[#888]" />}
+                              </div>
+                              <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{book.title || `${text('book')} ${index + 1}`}</p><p className="truncate text-[11px] text-[#777]">{book.genre || copy.bookInfo}</p></div>
+                              <ChevronRight size={18} className="shrink-0 text-[#777]" />
+                            </button>
+                            {campaign.books.length > 1 ? <button type="button" disabled={busy} aria-label={text('removeBook')} onClick={() => { removeImage(book.client_id); setCampaign(current => ({ ...current, books: current.books.filter(item => item.client_id !== book.client_id) })); setSuccess('') }} className="p-2 text-[#777]"><Trash2 size={17} /></button> : null}
+                          </div>
+                        ))}
+                        {campaign.books.length < AUTHOR_PRE_ORDER_MAX_BOOKS ? (
+                          <button type="button" disabled={busy} onClick={() => { const book = emptyPreOrderBook(); patch({ books: [...campaign.books, book] }); setEditingBookId(book.client_id) }} className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#c9c9c9] py-3 text-[12px] font-semibold"><Plus size={16} />{text('addBook')}</button>
+                        ) : null}
+                      </Section>
+          '''+s[end:]; p.write_text(s,encoding='utf-8')
+
+          edit(page, [("onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')}", "disabled={busy} onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')}")])
+          PYCODE
+          git diff --check
+          git diff --stat
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test gallery and book payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check src/utils/authorPreOrderRules.js
+          node --input-type=module - <<'JSCODE'
+          import assert from 'node:assert/strict'
+          import { emptyPreOrderCampaign, emptyPreOrderBook, preOrderCampaignPayload, getPreOrderImageUrls } from './src/utils/authorPreOrderRules.js'
+          const campaign = emptyPreOrderCampaign()
+          const book = emptyPreOrderBook()
+          const urls = Array.from({ length: 10 }, (_, i) => `https://example.test/${i}.webp`)
+          campaign.image_urls = urls
+          Object.assign(campaign.books[0], { description: 'First', genre: 'Romance', author_note: 'Note A' })
+          Object.assign(book, { description: 'Second', genre: 'Fantasy', author_note: 'Note B' })
+          campaign.books.push(book)
+          const result = preOrderCampaignPayload(campaign)
+          assert.deepEqual(result.image_urls, urls)
+          assert.equal(result.banner_url, urls[0])
+          assert.deepEqual(result.books.map(({description, genre, author_note}) => ({description, genre, author_note})), [
+            { description: 'First', genre: 'Romance', author_note: 'Note A' },
+            { description: 'Second', genre: 'Fantasy', author_note: 'Note B' },
+          ])
+          assert.throws(() => preOrderCampaignPayload({ ...campaign, image_urls: [...urls, 'https://example.test/11.webp'] }))
+          assert.throws(() => preOrderCampaignPayload({ ...campaign, image_urls: ['blob:pending'] }))
+          assert.deepEqual(getPreOrderImageUrls({ banner_url: urls[0] }), [urls[0]])
+          assert.deepEqual(preOrderCampaignPayload({ ...campaign, image_urls: [] }).image_urls, [])
+          assert.deepEqual(getPreOrderImageUrls({ image_urls: [urls[0], urls[0]] }), [urls[0]])
+          console.log('8 gallery and book payload assertions passed')
+          JSCODE
+      - name: Install dependencies
+        run: npm ci
+      - name: Production build
+        run: npm run build
+      - name: Commit only after all tests and build pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- src/pages/Author/AuthorPreOrderCreatePage.jsx src/utils/authorPreOrderRules.js
+          git diff --cached --check
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add ten-image pre-order gallery and separate book editor'
+          git push origin HEAD:main
