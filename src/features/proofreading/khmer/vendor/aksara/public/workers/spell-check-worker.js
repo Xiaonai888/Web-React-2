@@ -5,6 +5,7 @@
  * Provides batch checking for efficient spell checking of multiple words.
  */
 
+// Shadow security patch: safe batch keys and dedicated-worker message validation.
 // Import browser-compatible SymSpell
 import { SymSpell, Verbosity } from '/lib/symspell-browser.js';
 
@@ -266,13 +267,14 @@ function getSuggestions(word, limit = 8) {
  * Returns a map of word -> isCorrect.
  */
 function batchCheckWords(words) {
-  const results = {};
-
+  const results = new Map();
+  if (!Array.isArray(words)) return {};
   for (const word of words) {
-    results[word] = isWordCorrect(word);
+    if (typeof word !== 'string') continue;
+    results.set(word, isWordCorrect(word));
   }
-
-  return results;
+  // Preserve the existing object-shaped message without dynamic property writes.
+  return Object.fromEntries(results);
 }
 
 // ============================================================================
@@ -280,6 +282,12 @@ function batchCheckWords(words) {
 // ============================================================================
 
 self.onmessage = function(e) {
+  // This is a dedicated worker, not a cross-window message handler.
+  // A native Worker.postMessage event may have an empty origin and null source.
+  if (typeof DedicatedWorkerGlobalScope === 'undefined' || !(self instanceof DedicatedWorkerGlobalScope)) return;
+  if (e.origin !== '' && e.origin !== self.location.origin) return;
+  if (!e.isTrusted || e.source !== null) return;
+  if (!e.data || typeof e.data !== 'object' || Array.isArray(e.data)) return;
   const { type, word, words, requestId, debug } = e.data;
 
   // Initialize dictionary
