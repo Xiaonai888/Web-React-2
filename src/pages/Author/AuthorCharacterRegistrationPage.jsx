@@ -5,6 +5,8 @@ import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooter
 import { useAuthorMenuReturn } from '../../utils/authorMenuNavigation'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { getAuthToken } from '../../config/api'
+import { getReaderSessionIdentity, isActiveReaderSession } from '../../utils/readerActiveAccount'
+import { startCharacterQueue, listCharacterJobs, subscribeCharacterJobs, retryCharacterJob, recoverCharacterJob } from '../../utils/authorCharacterSaveQueue'
 import { CHARACTER_POLICY } from '../../utils/authorCharacterRules'
 import { fetchAuthorCharacters, deleteAuthorCharacter, purchaseAuthorCharacterSlots } from '../../services/authorCharacter.service'
 import AuthorCharacterForm from '../../components/author/characters/AuthorCharacterForm'
@@ -141,6 +143,38 @@ function AuthenticatedAuthorCharacterRegistration() {
   const [editor,setEditor] = useState(null), [detail,setDetail] = useState(null), [purchase,setPurchase] = useState(null), [busy,setBusy] = useState(false)
   const [pending,setPending] = useState(()=>readPending(token)), [purchaseError,setPurchaseError] = useState('')
   const mutation = useRef(null), mutationLock = useRef(false)
+  const [saveJobs,setSaveJobs]=useState([]), [jobError,setJobError]=useState(''), [jobAction,setJobAction]=useState(false), [jobsReady,setJobsReady]=useState(false)
+  const jobWords = ['km','kh'].includes(language) ? { waiting:'រង់ចាំរក្សាទុក', failed:'មិនទាន់រក្សាទុកបាន', retry:'សាកម្តងទៀត', recover:'កែព្រាង', title:'ការរក្សាទុកមិនទាន់ចប់', backup:'បានរក្សាព្រាងក្នុងឧបករណ៍', unavailable:'មិនអាចអានព្រាងក្នុងឧបករណ៍បាន។' } : { waiting:'Waiting to save', failed:'Save not completed', retry:'Retry', recover:'Edit draft', title:'Pending saves', backup:'Draft saved on this device', unavailable:'Local drafts are unavailable.' }
+  const pendingTargets=new Set(saveJobs.filter(j=>j.target).map(j=>j.target))
+  const pendingCreates=saveJobs.filter(j=>!j.target).length
+  useEffect(()=>{
+    let closed=false, sequence=0
+    const owner=getReaderSessionIdentity(token)?.userId
+    const reload=async()=>{
+      const n=++sequence
+      try{const rows=await listCharacterJobs(token);if(!closed && n===sequence){setSaveJobs(rows);setJobError('')}}
+      catch{if(!closed && n===sequence)setJobError(jobWords.unavailable)}
+      finally{if(!closed && n===sequence)setJobsReady(true)}
+    }
+    const unsubscribe=subscribeCharacterJobs(event=>{
+      if(closed || event.owner!==owner || !isActiveReaderSession(token))return
+      void reload()
+      if(event.type==='saved'){setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
+    })
+    void reload();startCharacterQueue(token)
+    return()=>{closed=true;unsubscribe()}
+  },[token])
+  const handleJob=async(job,recover=false)=>{
+    if(jobAction)return
+    setJobAction(true);setJobError('')
+    try{
+      if(recover){
+        const restored=await recoverCharacterJob(token,job.id)
+        if(isActiveReaderSession(token) && restored)setEditor(restored.target?{id:restored.target}:{})
+      }else await retryCharacterJob(token,job.id)
+    }catch{if(isActiveReaderSession(token))setJobError(text('failed'))}
+    finally{if(isActiveReaderSession(token))setJobAction(false)}
+  }
   const refresh = () => {setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
   const searchWasOpen = useRef(searchOpen)
   const searchParamsFor = open => {
@@ -196,8 +230,8 @@ function AuthenticatedAuthorCharacterRegistration() {
   useEffect(()=>()=>mutation.current?.abort(),[token])
   useEffect(()=>{setEditor(null);setDetail(null);setPurchase(null);setPurchaseError('');setPending(readPending(token));setBusy(false)},[token])
   const runMutation = async fn => {if(mutationLock.current)return;mutationLock.current=true;setBusy(true);setError('');const controller=new AbortController();mutation.current=controller;try{await fn(controller.signal);if(!controller.signal.aborted)refresh()}catch(err){if(!controller.signal.aborted)setError(err.message||text('failed'))}finally{mutationLock.current=false;if(!controller.signal.aborted)setBusy(false)}}
-  const remove = item => {if(window.confirm(text('deleteConfirm')))runMutation(async signal=>{await deleteAuthorCharacter(item.id,{signal,token});setDetail(null)})}
-  if(editor) return <AuthorCharacterForm key={editor.id || 'new'} character={editor.id?editor:null} text={text} onBack={()=>setEditor(null)} onSaved={()=>{setEditor(null);refresh()}}/>
+  const remove = item => {if(pendingTargets.has(item.id))return;if(window.confirm(text('deleteConfirm')))runMutation(async signal=>{await deleteAuthorCharacter(item.id,{signal,token});setDetail(null)})}
+  if(editor) return <AuthorCharacterForm key={editor.id || 'new'} character={editor.id?editor:null} text={text} onBack={()=>setEditor(null)} onQueued={()=>{setEditor(null);if(searchOpen)closeSearch()}} onSaved={()=>{setEditor(null);refresh()}}/>
   const available = quota ? Math.max(0,quota.limit-quota.used):0
   const followers = Math.max(0,Number(quota?.followers)||0), episodes = Math.max(0,Number(quota?.max_published_episodes)||0)
   const price = CHARACTER_POLICY.priceDiamonds
@@ -260,16 +294,25 @@ function AuthenticatedAuthorCharacterRegistration() {
       </>}
     </header>
     {(visibleError || (searchOpen && error)) && <div role="alert" className={card}><p className="text-sm text-red-600">{visibleError || error}</p><button type="button" className={button} disabled={busy} onClick={()=>{if(searchOpen && error)setError('');retryVisible()}}>{text('retry')}</button></div>}
-    {detail ? <section className="space-y-4"><div className="flex gap-4"><OwnerCharacterImage imageRef={detail.profile_url} media={detail.profile_media} kind="profile" alt={detail.name} className="h-28 w-28 rounded-xl object-cover"/><div><h2 className="text-xl font-bold">{detail.name}</h2><p>{detail.nickname}</p><p className="text-sm opacity-70">{detail.role} · {text(detail.visibility==='public'?'public':'private')}</p></div></div><div className="grid grid-cols-2 gap-2">{(detail.gallery_urls||[]).map((url,i)=><OwnerCharacterImage key={url} imageRef={url} media={detail.gallery_media?.[i]} kind="gallery" loading="lazy" alt={detail.name} className="max-h-80 w-full rounded-xl object-contain"/>)}</div>{Object.keys(detail).filter(k=>['gender','age','birthday','height','occupation','personality','biography','relationships','private_notes'].includes(k)&&detail[k]).map(k=><div key={k}><h3 className="font-semibold">{text(k)}</h3><p className="whitespace-pre-wrap break-words text-sm">{detail[k]}</p></div>)}<div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>{setEditor(detail);setDetail(null)}}>{text('edit')}</button><button className={button} disabled={busy} onClick={()=>remove(detail)}>{text('delete')}</button></div></section> : <>
+    {detail ? <section className="space-y-4"><div className="flex gap-4"><OwnerCharacterImage imageRef={detail.profile_url} media={detail.profile_media} kind="profile" alt={detail.name} className="h-28 w-28 rounded-xl object-cover"/><div><h2 className="text-xl font-bold">{detail.name}</h2><p>{detail.nickname}</p><p className="text-sm opacity-70">{detail.role} · {text(detail.visibility==='public'?'public':'private')}</p></div></div><div className="grid grid-cols-2 gap-2">{(detail.gallery_urls||[]).map((url,i)=><OwnerCharacterImage key={url} imageRef={url} media={detail.gallery_media?.[i]} kind="gallery" loading="lazy" alt={detail.name} className="max-h-80 w-full rounded-xl object-contain"/>)}</div>{Object.keys(detail).filter(k=>['gender','age','birthday','height','occupation','personality','biography','relationships','private_notes'].includes(k)&&detail[k]).map(k=><div key={k}><h3 className="font-semibold">{text(k)}</h3><p className="whitespace-pre-wrap break-words text-sm">{detail[k]}</p></div>)}<div className="flex gap-2"><button className={primary} disabled={!jobsReady||busy||pendingTargets.has(detail.id)} onClick={()=>{setEditor(detail);setDetail(null)}}>{text('edit')}</button><button className={button} disabled={!jobsReady||busy||pendingTargets.has(detail.id)} onClick={()=>remove(detail)}>{text('delete')}</button></div></section> : <>
     {!searchOpen && quota && <><section className={`${card} space-y-2`}><div className="flex items-center gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F1E9FF] text-[#7841DF]"><Users size={22}/></span><span className="min-w-0 flex-1 text-sm font-bold">{text('used')}</span><strong className="shrink-0 text-base font-bold tabular-nums text-[#6C32D8]">{quota.used} / {quota.limit}</strong></div><Progress count={quota.used} total={quota.limit}/><p className="text-xs text-[#6E6879]">{text('remaining')}: {available} · {text('purchased')}: {quota.purchased_slots||0}</p></section>
     {!quota.unlocked && <section className={`${card} space-y-3`}><h2 className="flex items-center gap-2 font-bold"><Gift size={20}/>{text('reward')}</h2>{[[text('followers'),followers,CHARACTER_POLICY.followers],[text('episodes'),episodes,CHARACTER_POLICY.episodes]].map(([label,count,total])=><div key={label}><div className="mb-1 flex justify-between gap-2 text-xs"><span>{label}</span><strong>{Math.min(count,total)}/{total}</strong></div><Progress count={count} total={total}/></div>)}</section>}
     {quota.unlocked && <p className="flex items-center gap-2 text-sm font-semibold text-[#95620D]"><Sparkles size={18} className="shrink-0 text-[#E8AC24]" aria-hidden="true"/>{text('unlocked')}</p>}
     <div className="grid grid-cols-2 items-stretch gap-3">
-      <CharacterActionCard variant="add" title={text('add')} description={addDescription} disabled={!available||busy} onClick={()=>setEditor({})} action={<><Plus size={15} className="shrink-0" aria-hidden="true"/><span>{text('add')}</span></>}/>
+      <CharacterActionCard variant="add" title={text('add')} description={addDescription} disabled={!jobsReady||available<=pendingCreates||busy} onClick={()=>setEditor({})} action={<><Plus size={15} className="shrink-0" aria-hidden="true"/><span>{text('add')}</span></>}/>
       <CharacterActionCard variant="buy" title={text('buy')} description={buyDescription} disabled={busy||(!pending&&!canPurchase)} onClick={openPurchase} action={pending ? <span>{text('retryPurchase')}</span> : diamonds(price)}/>
     </div>{!available&&<p className="text-xs opacity-70">{text('noSlots')}</p>}{quota.wallet_unavailable&&<p className="text-xs opacity-70">{text('walletUnavailable')}</p>}</>}
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{visibleItems.map(item=><article key={item.id} className="overflow-hidden rounded-xl border border-[#EEEAF3] bg-white"><button className="block w-full text-left" onClick={()=>setDetail(item)}><OwnerCharacterImage imageRef={item.profile_url} media={item.profile_media} kind="profile" alt={item.name} loading="lazy" className="aspect-square w-full object-cover"/><div className="p-2"><p className="truncate font-semibold">{item.name}</p><p className="truncate text-xs opacity-70">{item.role||text(item.visibility==='public'?'public':'private')}</p></div></button><div className="flex justify-end gap-3 px-3 pb-3"><button disabled={busy} aria-label={text('edit')} onClick={()=>setEditor(item)}><Pencil size={16}/></button><button disabled={busy} aria-label={text('delete')} onClick={()=>remove(item)}><Trash2 size={16}/></button></div></article>)}</div>
-    {visibleLoading?<p role="status" className="py-5 text-center text-sm opacity-70">{text('loading')}</p>:!visibleError&&!error&&!visibleItems.length?<div className="flex flex-col items-center gap-3 px-4 pb-8 pt-3 text-center"><CharacterArtwork type="empty"/><p className="text-sm font-semibold text-[#746B86]">{text('empty')}</p></div>:null}
+    {!searchOpen && jobError && <p role="alert" className="text-sm text-amber-700">{jobError}</p>}
+    {!searchOpen && saveJobs.length>0 && <section className="space-y-2" aria-label={jobWords.title}>
+      <h2 className="text-sm font-semibold text-[#746B86]">{jobWords.title}</h2>
+      {saveJobs.map(job=><article key={job.id} className={`${card} flex items-center gap-3`}>
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#F1E9FF] text-[#7945E7]"><Users size={22}/></div>
+        <div className="min-w-0 flex-1"><p className="truncate font-semibold">{job.name}</p><p role="status" className={`text-xs ${job.status==='failed'?'text-red-600':'text-[#746B86]'}`}>{job.status==='failed'?jobWords.failed:job.status==='saving'?text('saving'):jobWords.waiting}</p><p className="text-[11px] text-[#746B86]">{jobWords.backup}</p></div>
+        {['failed','queued'].includes(job.status) && <div className="flex shrink-0 flex-col gap-1"><button type="button" disabled={jobAction} className={button} onClick={()=>void handleJob(job)}>{jobWords.retry}</button>{job.canEdit && <button type="button" disabled={jobAction} className="text-xs text-[#7945E7] underline" onClick={()=>void handleJob(job,true)}>{jobWords.recover}</button>}</div>}
+      </article>)}
+    </section>}
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{visibleItems.map(item=><article key={item.id} className="overflow-hidden rounded-xl border border-[#EEEAF3] bg-white"><button className="block w-full text-left" onClick={()=>setDetail(item)}><OwnerCharacterImage imageRef={item.profile_url} media={item.profile_media} kind="profile" alt={item.name} loading="lazy" className="aspect-square w-full object-cover"/><div className="p-2"><p className="truncate font-semibold">{item.name}</p><p className="truncate text-xs opacity-70">{item.role||text(item.visibility==='public'?'public':'private')}</p></div></button><div className="flex justify-end gap-3 px-3 pb-3"><button disabled={!jobsReady||busy||pendingTargets.has(item.id)} aria-label={text('edit')} onClick={()=>setEditor(item)}><Pencil size={16}/></button><button disabled={!jobsReady||busy||pendingTargets.has(item.id)} aria-label={text('delete')} onClick={()=>remove(item)}><Trash2 size={16}/></button></div></article>)}</div>
+    {visibleLoading?<p role="status" className="py-5 text-center text-sm opacity-70">{text('loading')}</p>:!visibleError&&!error&&!visibleItems.length&&(searchOpen||!saveJobs.length)?<div className="flex flex-col items-center gap-3 px-4 pb-8 pt-3 text-center"><CharacterArtwork type="empty"/><p className="text-sm font-semibold text-[#746B86]">{text('empty')}</p></div>:null}
     {visibleMore&&<button type="button" disabled={visibleLoading} className={`${button} w-full`} onClick={loadMore}>{text('loadMore')}</button>}
     </>}
     {purchase && <div className="fixed inset-0 z-[250] flex items-end justify-center bg-black/40 sm:items-center">
