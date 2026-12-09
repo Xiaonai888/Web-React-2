@@ -1,4 +1,5 @@
 import {accountScope} from './localSettings.js';
+import {KHMER_SCAN_POLICY_VERSION} from '../khmer/khmerPrediction.js';
 import {prepareScanSettings,validateEpisodeText,SCAN_SCHEMA,LANGUAGES} from '../shared/scanSettings.js';
 import {combineScanResults} from '../shared/scanResults.js';
 const DB='shadow-proofreading-local-v1',STORE='results';
@@ -10,7 +11,7 @@ export async function makeScanCacheKey({accountId,episodeId,text,settings,versio
   validateEpisodeText(text);const scope=accountScope(accountId),prepared=prepareScanSettings(settings);
   if(typeof episodeId!=='string'||!episodeId.trim()||episodeId.length>200||!LANGUAGES.some(l=>prepared.languages[l]))return null;
   if(!LANGUAGES.every(l=>!prepared.languages[l]||(typeof versions?.[l]==='string'&&versions[l].trim()&&versions[l].length<=200)))return null;
-  try{const hash=await digest(JSON.stringify([SCAN_SCHEMA,scope,episodeId,text,stable(prepared),stable(Object.fromEntries(LANGUAGES.filter(l=>prepared.languages[l]).map(l=>[l,versions[l]])))]),crypto);return hash?`${scope}:${hash}`:null;}catch{return null;}
+  try{const inputs=[SCAN_SCHEMA,scope,episodeId,text,stable(prepared),stable(Object.fromEntries(LANGUAGES.filter(l=>prepared.languages[l]).map(l=>[l,versions[l]])))];if(prepared.languages.km)inputs.push(KHMER_SCAN_POLICY_VERSION);const hash=await digest(JSON.stringify(inputs),crypto);return hash?`${scope}:${hash}`:null;}catch{return null;}
 }
 // A successful cached scan must still match the exact original spans, engine versions and schema.
 export function validateCachedResult(result,text,settings,versions){
