@@ -187,12 +187,16 @@ export default function ProfileSwitcherSheet({
 )}
 
 <SellerProfileEntry
-            activeProfile={activeProfile}
-            onNavigate={(path) => {
-              onClose?.()
-              navigate(path)
-            }}
-          />
+  activeProfile={activeProfile}
+  allowCreate={
+    activeProfile === 'author' ||
+    Boolean(authorPage?.page_username)
+  }
+  onNavigate={(path) => {
+    onClose?.()
+    navigate(path)
+  }}
+/>
         </div>
 
         <button
