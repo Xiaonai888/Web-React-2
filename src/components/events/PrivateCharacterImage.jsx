@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCharacterSessionKey } from './CharacterAccountGate'
 import { fetchCharacterImageBlob, validCharacterMedia } from '../../utils/characterPrivateImage'
+import { queueCharacterImage } from '../../utils/characterImageQueue.mjs'
 
 // In-memory blob only. No persistent cache and no direct image URL fallback.
 export default function PrivateCharacterImage({ media, alt = '', className = '', loading = 'eager', decoding = 'async' }) {
@@ -18,7 +19,7 @@ export default function PrivateCharacterImage({ media, alt = '', className = '',
       started = true
       observer?.disconnect()
       try {
-        const blob = await fetchCharacterImageBlob(descriptor, { signal: controller.signal })
+        const blob = await queueCharacterImage(() => fetchCharacterImageBlob(descriptor, { signal: controller.signal }), controller.signal)
         if (controller.signal.aborted) return
         objectUrl = URL.createObjectURL(blob)
         setResult({ url, grant, sessionKey, src: objectUrl })
