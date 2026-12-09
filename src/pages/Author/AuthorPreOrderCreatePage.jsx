@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, BookOpen, CalendarDays, ImagePlus, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
+import ImageDropZone from '../../components/common/ImageDropZone'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import {
   AUTHOR_PRE_ORDER_MAX_BOOKS, authorPreOrderText, emptyPreOrderBook, emptyPreOrderCampaign,
@@ -50,17 +51,25 @@ function Toggle({ checked, onChange, label }) {
   )
 }
 
-function ImageField({ label, preview, hint, onChoose, onRemove, chooseLabel, changeLabel, removeLabel }) {
+function ImageField({ label, preview, hint, onChoose, onRemove, onRejectedFiles, disabled = false, chooseLabel, changeLabel, removeLabel }) {
   return (
     <div>
       <p className="mb-2 text-[12px] font-semibold text-[#333]">{label}</p>
-      <label className="flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[14px] border border-dashed border-[#cdcdcd] bg-[#fafafa] p-3 text-center">
-        {preview ? <img src={preview} alt={label} className="max-h-[240px] w-full object-contain" /> : <div className="flex min-h-[136px] flex-col items-center justify-center gap-2 text-[#888]"><ImagePlus size={32} /><span className="text-[12px]">{label}</span></div>}
-        <span className="mt-3 flex items-center gap-2 rounded-full border border-[#ddd] bg-white px-4 py-2 text-[12px] font-semibold text-[#333]"><UploadCloud size={15} />{preview ? changeLabel : chooseLabel}</span>
-        <input type="file" accept="image/*" className="sr-only" onChange={event => { const file = event.target.files?.[0]; if (file) onChoose(file); event.target.value = '' }} />
-      </label>
+      <ImageDropZone
+        accept="image/*"
+        disabled={disabled}
+        className="rounded-[14px]"
+        onFiles={files => { if (!disabled && files[0]) onChoose(files[0]) }}
+        onRejectedFiles={onRejectedFiles}
+      >
+        <label className="flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[14px] border border-dashed border-[#cdcdcd] bg-[#fafafa] p-3 text-center">
+          {preview ? <img src={preview} alt={label} className="max-h-[240px] w-full object-contain" /> : <div className="flex min-h-[136px] flex-col items-center justify-center gap-2 text-[#888]"><ImagePlus size={32} /><span className="text-[12px]">{label}</span></div>}
+          <span className="mt-3 flex items-center gap-2 rounded-full border border-[#ddd] bg-white px-4 py-2 text-[12px] font-semibold text-[#333]"><UploadCloud size={15} />{preview ? changeLabel : chooseLabel}</span>
+          <input type="file" accept="image/*" disabled={disabled} className="sr-only" onChange={event => { const file = event.target.files?.[0]; if (!disabled && file) onChoose(file); event.target.value = '' }} />
+        </label>
+      </ImageDropZone>
       {hint ? <p className="mt-1.5 text-[11px] leading-5 text-[#878787]">{hint}</p> : null}
-      {preview ? <button type="button" onClick={onRemove} className="mt-2 flex items-center gap-1 text-[11px] text-[#777]"><X size={13} />{removeLabel}</button> : null}
+      {preview ? <button type="button" disabled={disabled} onClick={onRemove} className="mt-2 flex items-center gap-1 text-[11px] text-[#777]"><X size={13} />{removeLabel}</button> : null}
     </div>
   )
 }
@@ -257,7 +266,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
           </div>
         ) : (
           <div className="space-y-4">
-            <ImageField label={text('uploadCover')} hint={text('uploadHint')} preview={imagePreviews.banner || campaign.banner_url} onChoose={file => chooseImage('banner', file)} onRemove={() => removeImage('banner')} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
+            <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadCover')} hint={text('uploadHint')} preview={imagePreviews.banner || campaign.banner_url} onChoose={file => chooseImage('banner', file)} onRemove={() => removeImage('banner')} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
             <Section icon={BookOpen} title={text('information')}>
               <Field label={text('campaignTitle')} required value={campaign.title} onChange={title => patch({ title })} placeholder={text('campaignTitleHint')} maxLength={160} />
               <Field label={text('shortDescription')} required multiline value={campaign.description} onChange={description => patch({ description })} placeholder={text('descriptionHint')} maxLength={500} />
@@ -276,7 +285,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
                     <h3 className="text-[13px] font-bold">{text('book')} {index + 1}</h3>
                     {campaign.books.length > 1 ? <button type="button" aria-label={text('removeBook')} onClick={() => { removeImage(book.client_id); setCampaign(current => ({ ...current, books: current.books.filter(item => item.client_id !== book.client_id) })) }} className="text-[#777]"><Trash2 size={17} /></button> : null}
                   </div>
-                  <ImageField label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[book.client_id] || book.cover_url} onChoose={file => chooseImage(book.client_id, file)} onRemove={() => removeImage(book.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
+                  <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[book.client_id] || book.cover_url} onChoose={file => chooseImage(book.client_id, file)} onRemove={() => removeImage(book.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
                   <Field label={text('bookTitle')} required value={book.title} onChange={title => updateBook(book.client_id, { title })} maxLength={180} />
                   <p className="text-[12px] font-bold">{text('editions')}</p>
                   <EditionFields label={text('standard')} value={book.editions.standard} onChange={next => setEdition(book, 'standard', next)} text={text} />
