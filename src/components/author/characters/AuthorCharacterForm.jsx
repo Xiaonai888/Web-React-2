@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Camera, X } from 'lucide-react'
 import { CHARACTER_FIELDS, CHARACTER_POLICY, emptyCharacter } from '../../../utils/authorCharacterRules'
-import { uploadCharacterImage } from '../../../utils/authorCharacterMedia'
-import { saveAuthorCharacter } from '../../../services/authorCharacter.service'
+import { prepareCharacterImage } from '../../../utils/authorCharacterMedia'
+import { createCharacterSaveJob, enqueueCharacterJob, runCharacterSaveJob, readCharacterDraft, writeCharacterDraft, discardCharacterDraft } from '../../../utils/authorCharacterSaveQueue'
+import { getDisplayLanguageId } from '../../../utils/displayLanguage'
+import { isActiveReaderSession } from '../../../utils/readerActiveAccount' 
 import { getAuthToken } from '../../../config/api'
 import AuthorCharacterRelatedStory from './AuthorCharacterRelatedStory'
 import OwnerCharacterImage from './OwnerCharacterImage'
@@ -10,53 +12,6 @@ import ImageDropZone from '../../common/ImageDropZone'
 
 const asset = (url, media = null) => ({ url: url || '', media, file: null })
 const inputClass = 'w-full rounded-xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-2.5 text-sm text-[var(--shadow-text-primary)]'
-const steps = [
-  ['PREPARE_IMAGE', 'Web · Compress WebP'],
-  ['UPLOAD_INIT', 'Render · Upload INIT'],
-  ['VALIDATE_URL', 'Web · Validate signed URL'],
-  ['UPLOAD_PUT', 'Cloudflare · Direct PUT'],
-  ['UPLOAD_FINALIZE', 'Render · Finalize response'],
-  ['VERIFY_RESULT', 'Web · Verify private image grant'],
-]
-const progressStages = {
-  'prepare-image': 'PREPARE_IMAGE',
-  preparing: 'UPLOAD_INIT',
-  'validate-destination': 'VALIDATE_URL',
-  uploading: 'UPLOAD_PUT',
-  finalizing: 'UPLOAD_FINALIZE',
-  'verify-result': 'VERIFY_RESULT',
-}
-const backendStages = new Set(['INIT_AUTHOR','INIT_SIGN','FINALIZE_STORAGE','FINALIZE_VERIFY','FINALIZE_AUTHOR','FINALIZE_COPY','FINALIZE_SIGN_READ','FINALIZE_DATABASE'])
-const safeCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(value) ? value : ''
-const statusText = { pending: 'PENDING', running: 'RUNNING', pass: 'PASS', fail: 'FAIL', skip: 'REUSED' }
-const statusColor = { pending: 'opacity-60', running: 'text-amber-600', pass: 'text-emerald-600', fail: 'text-red-600', skip: 'opacity-60' }
-const statusMark = { pending: '○', running: '…', pass: '✓', fail: '✕', skip: '–' }
-const makeRow = (photo, stage, label, status = 'pending') => ({ photo, stage, label, status })
-function initialTrace(profile, gallery) {
-  const photos = [['PROFILE', profile], ...gallery.map((item, i) => [`GALLERY_${i + 1}`, item])]
-  return [makeRow('CHARACTER', 'SETUP', 'Web · Prepare save request'), ...photos.flatMap(([photo, item]) => item.file ? steps.map(([stage, label]) => makeRow(photo, stage, label)) : [makeRow(photo, 'REUSE_IMAGE', 'Existing image reference', 'skip')]), makeRow('CHARACTER', 'SAVE_CHARACTER', 'Render / Supabase · Save character')]
-}
-function Diagnostics({ rows, detail }) {
-  const [copyStatus, setCopyStatus] = useState('')
-  useEffect(() => { setCopyStatus('') }, [rows, detail])
-  if (!rows.length) return null
-  const report = ['Character Upload Diagnostics v2', ...rows.map(r => `${r.photo} | ${r.stage} | ${statusText[r.status]}${r.status === 'running' && Number.isFinite(r.percent) ? ` ${r.percent}%` : ''}`), ...(detail ? [detail] : [])].join('\n')
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(report); setCopyStatus('Copied') }
-    catch { setCopyStatus('Copy unavailable — select the report below') }
-  }
-  return <section aria-label="Upload diagnostics" className="space-y-2 rounded-xl border border-[var(--shadow-border)] p-3 text-xs">
-    <div className="flex items-center justify-between gap-2"><strong className="text-sm">Upload Diagnostics v2</strong><button type="button" className="underline" onClick={copy}>Copy report</button></div>
-    {rows.map(r => <div key={`${r.photo}:${r.stage}`} className="flex items-start justify-between gap-2 border-b border-[var(--shadow-border)] py-1 last:border-0">
-      <span className="min-w-0 break-words"><span className="font-semibold">{r.photo}</span> · {r.label}<span className="block opacity-60">{r.stage}</span></span>
-      <span className={`shrink-0 font-semibold ${statusColor[r.status]}`}>{statusMark[r.status]} {statusText[r.status]}{r.status === 'running' && Number.isFinite(r.percent) ? ` ${r.percent}%` : ''}</span>
-    </div>)}
-    {detail && <p className="break-all font-mono text-red-600" role="alert">{detail}</p>}
-    <p className="opacity-70">Finalize response is confirmed by the client; internal backend stages are identified when returned by the API. REUSED means no new upload was attempted.</p>
-    {copyStatus && <p role="status">{copyStatus}</p>}
-    {copyStatus.startsWith('Copy unavailable') && <textarea readOnly value={report} className="w-full rounded border p-2 font-mono" rows={6} />}
-  </section>
-}
 function Photo({ item, label, onChange, onRemove, disabled, profile, text }) {
   const [preview, setPreview] = useState('')
   useEffect(() => {
@@ -83,118 +38,116 @@ function Photo({ item, label, onChange, onRemove, disabled, profile, text }) {
     {(item?.file || item?.url) && <button type="button" disabled={disabled} onClick={onRemove} aria-label={text('remove')} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white"><X size={15}/></button>}
   </ImageDropZone>
 }
-export default function AuthorCharacterForm({ character, onBack, onSaved, text }) {
+export default function AuthorCharacterForm({ character, onBack, onSaved, onQueued, text }) {
   const [draft, setDraft] = useState(() => ({ ...emptyCharacter(), ...character }))
   const [profile, setProfile] = useState(() => asset(character?.profile_url, character?.profile_media))
   const [gallery, setGallery] = useState(() => (character?.gallery_urls || []).slice(0, CHARACTER_POLICY.galleryLimit).map((url, i) => asset(url, character?.gallery_media?.[i])))
-  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [dirty, setDirty] = useState(false)
-  const [trace, setTrace] = useState([]), [detail, setDetail] = useState('')
-  const token = useRef(getAuthToken()), requestId = useRef(null), task = useRef(null), locked = useRef(false)
-  useEffect(() => () => task.current?.abort(), [])
-  const change = (key, value) => { setDirty(true); setDraft(old => ({ ...old, [key]: value })) }
-  const select = (file, setter) => {
-    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024) { setError('Choose a JPEG, PNG or WebP under 10 MB.'); return }
-    setError(''); setDirty(true); setter({ file, url: '' })
+  const [busy,setBusy]=useState(false), [error,setError]=useState(''), [dirty,setDirty]=useState(false)
+  const [ready,setReady]=useState(false), [backup,setBackup]=useState(''), [memoryRetry,setMemoryRetry]=useState(false)
+  const token=useRef(getAuthToken()).current, target=character?.id || null
+  const locked=useRef(false), mounted=useRef(false), task=useRef(null), prepare=useRef(null), prepareChain=useRef(Promise.resolve()), writeChain=useRef(Promise.resolve()), memoryJob=useRef(null)
+  const km=['km','kh'].includes(String(getDisplayLanguageId()).toLowerCase().split(/[-_]/)[0])
+  const words=km ? { draft:'បានរក្សាព្រាងក្នុងឧបករណ៍', noBackup:'មិនអាចរក្សាព្រាងក្នុងឧបករណ៍បានទេ។ កុំបិទទំព័រមុនពេលរក្សាទុកជោគជ័យ។', leave:'ចាកចេញ និងរក្សាព្រាងនៅក្នុងឧបករណ៍?', discard:'លុបព្រាង', pending:'ការរក្សាទុកនេះកំពុងដំណើរការរួចហើយ។', retry:'រក្សាទុកម្តងទៀត' } : { draft:'Draft saved on this device', noBackup:'Local backup is unavailable. Keep this page open until saving finishes.', leave:'Leave and keep your local draft?', discard:'Discard draft', pending:'This character already has a pending save.', retry:'Retry save' }
+  const alive=()=>mounted.current && isActiveReaderSession(token)
+  useEffect(()=>{
+    let closed=false
+    mounted.current=true
+    prepare.current=new AbortController()
+    readCharacterDraft(token,target).then(saved=>{
+      if(closed || !isActiveReaderSession(token) || !saved)return
+      const image=i=>({ url:i.url || '', file:i.file || null, prepared:!!i.prepared, media:null })
+      setDraft(saved.fields);setProfile(image(saved.images[0]));setGallery(saved.images.slice(1).map(image));setDirty(true);setBackup('saved')
+    }).catch(()=>{if(!closed && isActiveReaderSession(token))setBackup('unavailable')}).finally(()=>{if(!closed && isActiveReaderSession(token))setReady(true)})
+    return()=>{closed=true;mounted.current=false;prepare.current?.abort();task.current?.abort()}
+  },[token,target])
+  const persist=()=>{
+    const next=writeChain.current.catch(()=>{}).then(()=>writeCharacterDraft(token,target,draft,profile,gallery))
+    writeChain.current=next
+    return next
   }
-  const save = async e => {
+  useEffect(()=>{
+    if(!ready || !dirty || busy || memoryRetry || locked.current)return
+    // Serialize backups so an older edit cannot overwrite a newer one.
+    const timer=setTimeout(()=>{if(!locked.current)persist().then(()=>{if(alive())setBackup('saved')}).catch(()=>{if(alive())setBackup('unavailable')})},300)
+    return()=>clearTimeout(timer)
+  },[ready,dirty,busy,memoryRetry,draft,profile,gallery])
+  const change=(key,value)=>{setDirty(true);setDraft(old=>({...old,[key]:value}))}
+  const select=(file,kind,index=0)=>{
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>10*1024*1024){setError(text('uploadFailed'));return}
+    setError('');setDirty(true)
+    const item={file,url:'',prepared:false}
+    if(kind==='profile')setProfile(item)
+    else setGallery(old=>index<old.length?old.map((v,j)=>j===index?item:v):[...old,item])
+    if(!prepare.current || prepare.current.signal.aborted)prepare.current=new AbortController()
+    const signal=prepare.current.signal
+    // Prepare on device while the author fills out the form. Save never waits for this queue.
+    prepareChain.current=prepareChain.current.catch(()=>{}).then(async()=>{
+      if(signal.aborted || !alive() || locked.current)return
+      const optimized=await prepareCharacterImage(file,kind,signal)
+      if(signal.aborted || !alive() || locked.current)return
+      const replace=v=>v.file===file?{...v,file:optimized,prepared:true}:v
+      if(kind==='profile')setProfile(replace);else setGallery(old=>old.map(replace))
+    }).catch(()=>{ /* original file is preserved for the existing optimizer at save time */ })
+  }
+  const leave=async(discard=false)=>{
+    if(locked.current)return
+    if(memoryRetry){if(!window.confirm(words.noBackup+' '+text('discard')))return;onBack();return}
+    if(!dirty){onBack();return}
+    if(backup==='unavailable' && !discard){if(window.confirm(words.noBackup+' '+text('discard')))onBack();return}
+    if(!window.confirm(discard?text('discard'):words.leave))return
+    locked.current=true;setBusy(true);prepare.current?.abort()
+    try{
+      await writeChain.current.catch(()=>{})
+      if(discard)await discardCharacterDraft(token,target)
+      else await persist()
+      if(alive())onBack()
+    }catch{if(alive()){setBackup('unavailable');setError(text('failed'))}}
+    finally{locked.current=false;if(alive())setBusy(false)}
+  }
+  const save=async e=>{
     e.preventDefault()
-    if (locked.current) return
-    if (!draft.name.trim() || (!profile.file && !profile.url)) {
-      setError(text('required'))
-      return
-    }
-    locked.current = true
-    setBusy(true)
-    setError('')
-    setDetail('')
-    const controller = new AbortController()
-    task.current = controller
-    let rows = initialTrace(profile, gallery)
-    let photo = 'CHARACTER', stage = 'SETUP', uploading = true
-    const emit = () => { if (!controller.signal.aborted) setTrace([...rows]) }
-    const mark = (target, phase, status, percent) => {
-      if (controller.signal.aborted) return
-      rows = rows.map(r => r.photo === target && r.stage === phase ? { ...r, status, percent } : r)
-      emit()
-      if (status === 'pass' || status === 'fail') console.info('[CharacterUpload:v2]', target, phase, statusText[status])
-    }
-    emit()
-    mark(photo, stage, 'running')
-    const options = { signal: controller.signal, token: token.current }
-    const uploadOne = async (item, kind, target) => {
-      if (!item.file) return item.url
-      photo = target
-      stage = 'PREPARE_IMAGE'
-      mark(photo, stage, 'running')
-      const result = await uploadCharacterImage(item.file, kind, {
-        ...options,
-        onProgress: (percent, step) => {
-          const next = progressStages[step]
-          if (!next || controller.signal.aborted) return
-          if (next !== stage) {
-            // A later phase confirms the previous client phase returned successfully.
-            // The shared uploader can report verify-result before its final checks,
-            // so VERIFY_RESULT is never marked PASS by an event alone.
-            mark(photo, stage, 'pass')
-            stage = next
-          }
-          mark(photo, stage, 'running', stage === 'UPLOAD_PUT' && Number.isFinite(percent) ? Math.max(0, Math.min(99, Math.round(percent / 94 * 100))) : undefined)
-        },
-      })
-      mark(photo, stage, 'pass')
-      return result
-    }
-    try {
-      if (!requestId.current) requestId.current = crypto.randomUUID()
-      mark(photo, stage, 'pass')
-      const profileUpload = profile.file ? await uploadOne(profile, 'profile', 'PROFILE') : null
-      const profileUrl = profileUpload ? profileUpload.ref : profile.url
-      if (profileUpload) setProfile(asset(profileUrl, profileUpload.media))
-      const urls = []
-      for (let i = 0; i < gallery.length; i++) {
-        const item = gallery[i]
-        const uploaded = item.file ? await uploadOne(item, 'gallery', `GALLERY_${i + 1}`) : null
-        const url = uploaded ? uploaded.ref : item.url
-        urls.push(url)
-        if (uploaded) setGallery(old => old.map((value, index) => index === i ? asset(url, uploaded.media) : value))
+    if(locked.current || !ready)return
+    if(!memoryJob.current && (!draft.name.trim() || (!profile.file && !profile.url))){setError(text('required'));return}
+    locked.current=true;setBusy(true);setError('');prepare.current?.abort()
+    const controller=new AbortController();task.current=controller
+    try{
+      const job=memoryJob.current || createCharacterSaveJob(token,target,draft,profile,gallery)
+      // Wait only for the local write already in flight, not for compression or upload.
+      if(!memoryJob.current){
+        await writeChain.current.catch(()=>{})
+        try{
+          await enqueueCharacterJob(token,job)
+          if(alive() && !controller.signal.aborted)onQueued ? onQueued() : onBack()
+          return
+        }catch(err){
+          if(err?.code==='CHARACTER_SAVE_ALREADY_PENDING'){if(alive())setError(words.pending);return}
+          if(!alive() || controller.signal.aborted || err?.status===401)throw err
+          // A blocked/full IndexedDB must not prevent a normal foreground save.
+          // Keep the same job in memory; do not announce background save or close early.
+          memoryJob.current=job;setMemoryRetry(true);setBackup('unavailable')
+        }
       }
-      uploading = false
-      photo = 'CHARACTER'
-      stage = 'SAVE_CHARACTER'
-      mark(photo, stage, 'running')
-      await saveAuthorCharacter({ ...draft, profile_url: profileUrl, gallery_urls: urls }, { ...options, id: character?.id, requestId: requestId.current })
-      mark(photo, stage, 'pass')
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        mark(photo, stage, 'fail')
-        const backendStage = backendStages.has(err?.stage) ? err.stage : ''
-        const code = safeCode(err?.code) || `${stage}_FAILED`
-        const status = Number(err?.status || err?.statusCode || 0)
-        const http = status >= 100 && status <= 599 ? `HTTP ${status}` : 'NO_HTTP_STATUS'
-        const report = [photo, stage, backendStage, code, http].filter(Boolean).join(' | ')
-        console.error('[CharacterRegistration:v2]', report)
-        setDetail(report)
-        setError(`${text(uploading ? 'uploadFailed' : 'failed')} [${report}]`)
-      }
-      return
-    } finally {
-      locked.current = false
-      if (!controller.signal.aborted) setBusy(false)
-    }
-    if (!controller.signal.aborted) onSaved()
+      await runCharacterSaveJob(job,token,controller.signal)
+      memoryJob.current=null
+      await discardCharacterDraft(token,target).catch(()=>{})
+      if(alive() && !controller.signal.aborted)onSaved()
+    }catch{if(alive() && !controller.signal.aborted)setError(text('failed'))}
+    finally{locked.current=false;if(alive() && !controller.signal.aborted)setBusy(false)}
   }
+  const formDisabled=busy || !ready || memoryRetry
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
-    <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={() => { if (!dirty || window.confirm(text('discard'))) onBack() }}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
+    <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={()=>void leave()}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
     <form onSubmit={save} className="space-y-5">
-      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={busy} text={text} onChange={file => select(file, setProfile)} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
-      <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={busy} onChange={file => select(file, item => setGallery(old => i < old.length ? old.map((v,j)=>j===i?item:v) : [...old,item]))} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
-      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' && <span className="text-red-500"> *</span>}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={busy} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
-      <AuthorCharacterRelatedStory value={draft.related_story_id} onChange={value => change('related_story_id', value)} disabled={busy} />
-      <fieldset disabled={busy}>
+      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
+      <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={formDisabled} onChange={file => select(file, 'gallery', i)} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
+      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' && <span className="text-red-500"> *</span>}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
+      <AuthorCharacterRelatedStory value={draft.related_story_id} onChange={value => change('related_story_id', value)} disabled={formDisabled} />
+      <fieldset disabled={formDisabled}>
       <legend className="mb-2 font-semibold">{text('visibility')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3"><input type="radio" name="visibility" value={v} checked={draft.visibility===v} onChange={()=>change('visibility',v)}/>{text(v)}</label>)}</div></fieldset>
-      <Diagnostics rows={trace} detail={detail} />
+      {backup === 'saved' && dirty && !memoryRetry && <div className="flex items-center justify-between gap-2 text-xs text-[var(--shadow-text-secondary)]"><span>{words.draft}</span><button type="button" disabled={busy} className="underline" onClick={()=>void leave(true)}>{words.discard}</button></div>}
+      {backup === 'unavailable' && <p role="status" className="text-xs text-amber-700">{words.noBackup}</p>}
       {error && <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
-      <button type="submit" disabled={busy} className="w-full rounded-xl bg-[#171923] p-3 font-semibold text-white disabled:opacity-50">{text(busy?'saving':'save')}</button>
+      <button type="submit" disabled={busy || !ready} className="w-full rounded-xl bg-[#171923] p-3 font-semibold text-white disabled:opacity-50">{busy?text('saving'):memoryRetry?words.retry:text('save')}</button>
     </form>
   </section>
 }
