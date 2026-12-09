@@ -1103,15 +1103,9 @@ function getCompactHoursText(details = {}) {
 function normalizeAuthor(page, pageUsername, myPage = null, forceOwner = false) {
   const author = page || {}
 
-    const viewerOwnsPage = Boolean(
-    (myPage?.id &&
-      author.id &&
-      myPage.id === author.id) ||
-      (myPage?.page_username &&
-        author.page_username &&
-        myPage.page_username ===
-          author.page_username)
-  )
+  // Ownership metadata comes from the authenticated /me page ID, not a route
+  // username, browser storage, or a decoded token claim.
+  const viewerOwnsPage = Boolean(myPage?.id && author.id && String(myPage.id) === String(author.id))
 
   return {
     id: author.id || '',
@@ -1133,9 +1127,8 @@ works_count: Number(author.total_stories || author.works_count || 0),
     created_at: author.created_at || '',
     updated_at: author.updated_at || '',
         viewer_owns_page:
-      Boolean(forceOwner) ||
       viewerOwnsPage,
-    is_owner: Boolean(forceOwner),
+    is_owner: Boolean(forceOwner) && viewerOwnsPage,
   }
 }
 
@@ -1176,8 +1169,7 @@ async function fetchPublicAuthorPage(pageUsername) {
     : null
 }
 
-async function fetchMyAuthorPage(includeWorks = true) {
-  const token = getAuthToken()
+async function fetchMyAuthorPage(includeWorks = true, token = getAuthToken()) {
 
   if (!token) return null
 
@@ -2093,7 +2085,7 @@ useEffect(() => {
       const cached = AUTHOR_OWNER_CACHE.get(token)
       if (cached && Date.now() - cached.at < 2 * 60 * 1000) return cached.promise
 
-      const promise = fetchMyAuthorPage(false)
+      const promise = fetchMyAuthorPage(false, token)
       const entry = { at: Date.now(), promise }
       AUTHOR_OWNER_CACHE.set(token, entry)
       promise.then(
@@ -2116,35 +2108,30 @@ useEffect(() => {
       setPageError('')
       setAuthor(null)
 
-      if (!pageUsername) {
-        const myPage = await loadMyPage()
-        if (!isCurrentSession()) return
-        if (!myPage?.id) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
-
-        setAuthor(normalizeAuthor(myPage, myPage.page_username, myPage, true))
-        localStorage.setItem('shadow_author_page', JSON.stringify(myPage))
-        setOwnerResolved(true)
-        setLoading(false)
-        return
-      }
-
-      const publicPage = await fetchPublicAuthorPage(pageUsername)
+      // Authenticate the owner-page lookup independently of the requested view.
+      // A guest gets null; authenticated requests share the existing bounded cache.
+      const ownerPagePromise = loadMyPage().catch(() => null).then((myPage) => {
+        if (!isCurrentSession() || !myPage?.id) return null
+        try { localStorage.setItem('shadow_author_page', JSON.stringify(myPage)) } catch { /* storage is optional */ }
+        return myPage
+      })
+      // The route chooses presentation only. It cannot create owner privileges.
+      const ownerView = !pageUsername
+      const selectedPage = await (ownerView ? ownerPagePromise : fetchPublicAuthorPage(pageUsername))
       if (!isCurrentSession()) return
-      if (!publicPage) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
+      if (!selectedPage?.id) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
 
-      setAuthor(normalizeAuthor(publicPage, pageUsername, null, false))
-      setLoading(false)
-
-      const viewerId = getAuthorPublicQueueAccount(requestToken)
-      if (viewerId && String(viewerId) === String(publicPage.user_id || '')) {
-        const myPage = await loadMyPage().catch(() => null)
-        if (!isCurrentSession()) return
-        // Do not infer ownership from a local token claim or matching username.
-        if (myPage?.id && publicPage?.id && String(myPage.id) === String(publicPage.id)) {
-          setAuthor(normalizeAuthor(publicPage, pageUsername, myPage))
-        }
+      // Public content remains visible while the independent owner lookup resolves.
+      if (!ownerView) {
+        setAuthor(normalizeAuthor(selectedPage, pageUsername, null, false))
+        setLoading(false)
       }
+      const myPage = await ownerPagePromise
+      if (!isCurrentSession()) return
+      const verifiedOwner = Boolean(myPage?.id && String(myPage.id) === String(selectedPage.id))
+      setAuthor(normalizeAuthor(selectedPage, pageUsername || selectedPage.page_username, verifiedOwner ? myPage : null, ownerView && verifiedOwner))
       setOwnerResolved(true)
+      setLoading(false)
     } catch (loadError) {
       if (!isCurrentSession()) return
       setAuthor(null)
