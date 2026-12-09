@@ -1,0 +1,67 @@
+name: Final Pre-order Author Editor Safety
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: preorder-final-editor-main
+  cancel-in-progress: false
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply checked editor patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/pages/Author/AuthorPreOrderCreatePage.jsx)" = '281fbaa5de977eabacd445e6bce85feb82fc7436' || { echo 'Create page changed; no push'; exit 1; }
+          test "$(git hash-object src/components/author/preorder/PreOrderImageGallery.jsx)" = 'ce9fb59aa0c151fab0122d57826304963f721ac8' || { echo 'Gallery changed; no push'; exit 1; }
+          python3 - <<'PYCODE'
+          from pathlib import Path
+
+          def edit(path, changes):
+              p = Path(path)
+              s = p.read_text(encoding='utf-8')
+              for old, new in changes:
+                  if s.count(old) != 1:
+                      raise SystemExit(f'Unexpected source {path}: {old[:100]!r}; no push')
+                  s = s.replace(old, new, 1)
+              p.write_text(s, encoding='utf-8')
+
+          def newfile(path, content):
+              p = Path(path)
+              if p.exists(): raise SystemExit(f'{path} already exists; no push')
+              p.parent.mkdir(parents=True, exist_ok=True)
+              p.write_text(content, encoding='utf-8')
+
+          edit('src/pages/Author/AuthorPreOrderCreatePage.jsx', [('import AuthorPreOrderDeliverySection from', "import { createPreOrderBackGuard } from '../../utils/preOrderEditorBackGuard'\nimport PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'\nimport AuthorPreOrderDeliverySection from"), ('  const dirtyRef = useRef(false)', '  const dirtyRef = useRef(false)\n  const backGuard = useRef(null)\n  const bookOpenRef = useRef(false)\n  bookOpenRef.current = Boolean(editingBookId)'), ('  function requestLeave() {', "  useEffect(() => {\n    const guard = createPreOrderBackGuard(window, ({ arm }) => {\n      if (saveLock.current) { arm(); return }\n      if (bookOpenRef.current) {\n        bookOpenRef.current = false\n        setEditingBookId('')\n        if (dirtyRef.current) arm()\n        return\n      }\n      if (dirtyRef.current) { arm(); setLeaveOpen(true) }\n    })\n    backGuard.current = guard\n    return () => { guard.dispose(); backGuard.current = null }\n  }, [])\n\n  function markDirty() {\n    dirtyRef.current = true\n    backGuard.current?.arm()\n  }\n\n  function openBook(id) {\n    bookOpenRef.current = true\n    backGuard.current?.arm()\n    setEditingBookId(id)\n  }\n\n  function closeBook() {\n    bookOpenRef.current = false\n    setEditingBookId('')\n    if (!dirtyRef.current) backGuard.current?.release()\n  }\n\n  function afterGuard(callback) {\n    if (backGuard.current) backGuard.current.release(callback)\n    else callback()\n  }\n\n  function requestLeave() {"), ("    else navigate('/author/page/pre-order')", "    else afterGuard(() => navigate('/author/page/pre-order'))"), ("    navigate('/author/page/pre-order', { replace: true })\n  }\n\n  function patch", "    afterGuard(() => navigate('/author/page/pre-order', { replace: true }))\n  }\n\n  function patch"), ('    dirtyRef.current = true\n    setCampaign(current => ({ ...current, ...data }))', '    markDirty()\n    setCampaign(current => ({ ...current, ...data }))'), ('    dirtyRef.current = true\n    setCampaign(current => ({ ...current, books: current.books.map', '    markDirty()\n    setCampaign(current => ({ ...current, books: current.books.map'), ('    dirtyRef.current = true\n    setImagePreviews(current => ({ ...current, [key]: preview }))', '    markDirty()\n    setImagePreviews(current => ({ ...current, [key]: preview }))'), ('    dirtyRef.current = true\n    setImagePreviews(current => {', '    markDirty()\n    setImagePreviews(current => {'), ("        navigate('/author/page/pre-order', { replace: true })\n      } else if (leaveAfterSave)", "        afterGuard(() => navigate('/author/page/pre-order', { replace: true }))\n      } else if (leaveAfterSave)"), ("        navigate('/author/page/pre-order', { replace: true })\n      } else {", "        afterGuard(() => navigate('/author/page/pre-order', { replace: true }))\n      } else {"), ('        if (!recordId) navigate(`/author/page/pre-order/${encodeURIComponent(saved.id)}/edit`, { replace: true })', '        afterGuard(() => { if (!recordId) navigate(`/author/page/pre-order/${encodeURIComponent(saved.id)}/edit`, { replace: true }) })'), ("      setError(err.code === 'PRE_ORDER_NOT_READY' ? text('noBackend') : err.message || text(publish ? 'publishFailed' : 'saveFailed'))", "      setError(err.message || (err.code === 'PRE_ORDER_NOT_READY' ? text('noBackend') : text(publish ? 'publishFailed' : 'saveFailed')))\n      if (!dirtyRef.current) backGuard.current?.release()"), ("onClick={() => setEditingBookId('')} aria-label={text('back')}", "onClick={closeBook} aria-label={text('back')}"), ('onClick={() => setEditingBookId(\'\')} className="rounded-xl bg-[#ffcc28]', 'onClick={closeBook} className="rounded-xl bg-[#ffcc28]'), ("setError(''); setEditingBookId(book.client_id)", "setError(''); openBook(book.client_id)"), ('patch({ books: [...campaign.books, book] }); setEditingBookId(book.client_id)', 'patch({ books: [...campaign.books, book] }); openBook(book.client_id)'), ('              {images.length ? <img alt="" src={images[0]} className="max-h-[280px] w-full rounded-xl bg-[#f7f7f7] object-contain" /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text(\'emptyPreview\')}</div>}', '              {images.length ? <PreOrderImageGallery campaign={campaign} language={language} allowLocalPreview /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text(\'emptyPreview\')}</div>}'), ('    saveLock.current = true\n    setBusy(true)', '    saveLock.current = true\n    backGuard.current?.arm()\n    setBusy(true)')])
+          edit('src/components/author/preorder/PreOrderImageGallery.jsx', [("{ campaign, fallback = '', language = 'en' }", "{ campaign, fallback = '', language = 'en', allowLocalPreview = false }"), ('.filter(url => /^https:\\/\\/[^\\s]+$/i.test(url))', ".filter(url => /^https:\\/\\/[^\\s]+$/i.test(url) || (allowLocalPreview && url.startsWith('blob:')))")])
+          newfile('src/utils/preOrderEditorBackGuard.js', "// Page-local guard for the BrowserRouter editor. It creates one same-URL\n// history entry only after an edit or opening a book. Never blocks other routes.\nexport function createPreOrderBackGuard(win, onBack) {\n  const marker = '__shadowPreOrderEditorBack'\n  const token = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`\n  let baseUrl = ''\n  let baseIndex = null\n  let pending = null\n  let disposed = false\n  const ownsTop = () => win.history.state?.[marker] === token\n\n  function arm() {\n    if (disposed || pending || ownsTop()) return\n    const state = win.history.state\n    if (!state || !Number.isSafeInteger(state.idx)) return\n    baseUrl = win.location.href\n    baseIndex = state.idx\n    win.history.pushState({ ...state, idx: state.idx + 1, [marker]: token }, '', baseUrl)\n  }\n\n  function handlePop() {\n    if (disposed) return\n    // Only handle the immediately preceding entry in this editor. Never\n    // redirect a multi-entry traversal or a navigation into another page.\n    if (win.location.href !== baseUrl || win.history.state?.idx !== baseIndex) {\n      pending = null\n      return\n    }\n    if (pending) {\n      const callback = pending\n      pending = null\n      callback()\n      return\n    }\n    onBack({ arm })\n  }\n\n  function release(callback = () => {}) {\n    if (disposed || pending) return\n    if (!ownsTop()) { callback(); return }\n    pending = callback\n    win.history.back()\n  }\n\n  win.addEventListener('popstate', handlePop)\n  return { arm, release, dispose() {\n    disposed = true\n    pending = null\n    win.removeEventListener('popstate', handlePop)\n  } }\n}\n")
+          newfile('src/tests/preOrderEditorBackGuard.test.mjs', "import test from 'node:test'\nimport assert from 'node:assert/strict'\nimport { createPreOrderBackGuard } from '../utils/preOrderEditorBackGuard.js'\nfunction browser() {\n  const entries = [{idx: 1}, {idx: 2, key: 'editor'}]\n  let index = 1\n  const listeners = new Set()\n  const win = { location: {href: 'https://example.test/editor'}, history: {\n    get state() { return entries[index] },\n    pushState(s) { entries.splice(index + 1); entries.push(s); index++ },\n    back() { if (index > 0) { index--; for (const fn of listeners) fn() } },\n  }, addEventListener(type, fn) { listeners.add(fn) }, removeEventListener(type, fn) { listeners.delete(fn) } }\n  return { win, entries, listeners }\n}\ntest('one sentinel, cancel preserves it, release removes it', () => {\n  const {win, entries} = browser(); let calls = 0; let released = 0\n  const guard = createPreOrderBackGuard(win, ({arm}) => { calls++; arm() })\n  guard.arm(); guard.arm(); assert.equal(entries.length, 3)\n  assert.equal(win.history.state.idx, 3)\n  win.history.back(); assert.equal(calls, 1); assert.equal(win.history.state.idx, 3)\n  guard.release(() => released++); assert.equal(released, 1)\n  assert.equal(win.history.state.idx, 2); assert.equal(calls, 1)\n  guard.dispose()\n})\ntest('clean book back can close without reinserting sentinel', () => {\n  const {win} = browser(); let closed = 0\n  const guard = createPreOrderBackGuard(win, () => closed++)\n  guard.arm(); win.history.back(); assert.equal(closed, 1); assert.equal(win.history.state.idx, 2)\n  guard.dispose()\n})\ntest('unarmed release does not navigate back', () => {\n  const {win} = browser(); let done = false\n  const guard = createPreOrderBackGuard(win, () => assert.fail())\n  guard.release(() => done = true); assert.equal(done, true); assert.equal(win.history.state.idx, 2)\n  guard.dispose()\n})\ntest('unrelated traversal not intercepted', () => {\n  const {win,listeners} = browser(); let calls = 0\n  const guard = createPreOrderBackGuard(win, () => calls++)\n  guard.arm(); win.location.href = 'https://example.test/other'; win.history.back()\n  assert.equal(calls, 0); guard.dispose(); assert.equal(listeners.size, 0)\n})\n")
+          PYCODE
+          git diff --check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test editor history guard
+        run: node --test src/tests/preOrderEditorBackGuard.test.mjs
+      - name: Install dependencies
+        run: npm ci
+      - name: Production build
+        run: npm run build
+      - name: Commit only after successful checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- src/pages/Author/AuthorPreOrderCreatePage.jsx src/components/author/preorder/PreOrderImageGallery.jsx src/utils/preOrderEditorBackGuard.js src/tests/preOrderEditorBackGuard.test.mjs
+          git diff --cached --check
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Protect pre-order editor back navigation and complete preview gallery'
+          git push origin HEAD:main
