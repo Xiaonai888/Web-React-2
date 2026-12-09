@@ -16,7 +16,13 @@ const DAY = 86400000
 test('guest HTML contains title only, safe escaping, no JS or content requests', () => {
  const html=renderPublicStoryTitle(a,cfg)
  assert.ok(html.includes('<h1>រឿង &lt;script&gt; &amp;</h1>'))
- assert.ok(html.includes('nosnippet')); assert.ok(html.includes('https://www.shadowerabook.com/story/'))
+ assert.ok(html.includes('nosnippet'))
+ const canonicalLinks=[...html.matchAll(/<link rel="canonical" href="([^"<>]+)">/g)]
+ assert.equal(canonicalLinks.length,1)
+ const canonical=new URL(canonicalLinks[0][1])
+ const expected=new URL(`/story/${a.id}`,cfg.siteOrigin)
+ assert.equal(canonical.href,expected.href)
+ assert.equal(canonical.origin,cfg.siteOrigin)
  assert.ok(html.includes('/login?returnTo=%2Fstory%2F'))
  for (const forbidden of ['<script','<img','secret','/api/','description','.site/story']) assert.equal(html.toLowerCase().includes(forbidden),false)
 })
@@ -29,7 +35,9 @@ test('shards store minimal records and deterministic canonical sitemap index', (
  assert.deepEqual(JSON.parse(files.get('catalog/12.json')),[{id:a.id,title:a.title,language:a.language}])
  assert.deepEqual(JSON.parse(files.get('catalog/manifest.json')).prefixes,['12','22'])
  assert.match(files.get('sitemap.xml'),/sitemap-stories-12\.xml/)
- assert.ok(files.get('sitemap-stories-22.xml').includes(`<loc>${cfg.siteOrigin}/story/${b.id}</loc>`))
+ const locations=[...files.get('sitemap-stories-22.xml').matchAll(/<loc>([^<]+)<\/loc>/g)]
+ assert.equal(locations.length,1)
+ assert.equal(new URL(locations[0][1]).href,new URL(`/story/${b.id}`,cfg.siteOrigin).href)
  assert.doesNotMatch([...files.values()].join('\n'),/SECRET|\.site\/|<lastmod>/)
  assert.deepEqual([...files], [...buildStaticSeoArtifacts([a,b],cfg)])
 })
@@ -39,7 +47,9 @@ test('snapshot fails closed for duplicates, incomplete rows and total cap', () =
 })
 test('empty snapshot and robots use configured origin', () => {
  assert.match(buildStaticSeoArtifacts([],cfg).get('sitemap.xml'),/<urlset/)
- assert.match(renderSeoRobots(cfg),/Sitemap: https:\/\/www\.shadowerabook\.com\/sitemap\.xml/)
+ const sitemapLine=renderSeoRobots(cfg).split('\n').find(line=>line.startsWith('Sitemap: '))
+ assert.ok(sitemapLine)
+ assert.equal(new URL(sitemapLine.slice('Sitemap: '.length)).href,new URL('/sitemap.xml',cfg.siteOrigin).href)
 })
 test('weekly and monthly policy, lock and timestamp validation', () => {
  assert.equal(planSeoSync({now:30*DAY}),'full')
