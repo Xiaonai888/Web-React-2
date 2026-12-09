@@ -74,10 +74,13 @@ export function verifyCharacterUploadResult(saved, kind) {
   return { ref: saved.image_url, media: saved.media }
 }
 
-export async function uploadCharacterImage(file, kind, { signal, onProgress, token = getAuthToken() } = {}) {
+export async function uploadCharacterImage(file, kind, { signal, onProgress, token = getAuthToken(), prepared = false } = {}) {
   onProgress?.(0, 'prepare-image')
   active(token, signal)
-  const optimized = await prepareCharacterImage(file, kind, signal)
+  // Prepared files come from the same device optimizer. Recheck format and size.
+  const limit = kind === 'profile' ? CHARACTER_POLICY.profileBytes : CHARACTER_POLICY.galleryBytes
+  const optimized = prepared && ['profile','gallery'].includes(kind) && file?.type === 'image/webp' && file.size >= 16 && file.size <= limit
+    ? file : await prepareCharacterImage(file, kind, signal)
   active(token, signal)
 
   const saved = await uploadMediaWithFallback({
