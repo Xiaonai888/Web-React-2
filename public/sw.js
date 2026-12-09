@@ -351,6 +351,15 @@ async function getEpisodeRecord(key) {
   }
 }
 
+// Read all cache metadata records for statistics, clearing and pruning.
+async function getAllEpisodeRecords() {
+  const records = await runMetaTransaction(
+    'readonly',
+    (store) => store.getAll()
+  )
+  return Array.isArray(records) ? records : []
+}
+
 async function getStoryEpisodeRecords(storyId) {
   const safeStoryId = normalizeText(storyId)
   if (!safeStoryId) return []
@@ -1581,6 +1590,12 @@ async function processClientEpisodePayload(
 self.addEventListener(
   'message',
   (event) => {
+    // Service worker messages must come from a same-origin window client.
+    if (event.origin !== self.location.origin || !event.isTrusted) return
+    if (event.source?.type !== 'window' || !event.source.id) return
+    try {
+      if (new URL(event.source.url).origin !== self.location.origin) return
+    } catch { return }
     const data = event.data
 
     if (data?.type === 'SHADOW_TEMP_CACHE_SETTINGS_SET') {
@@ -1709,6 +1724,12 @@ const OFFLINE_MARKER = '_shadow_offline'
 const readerForceOnlineClients = new Map()
 
 self.addEventListener('message', (event) => {
+  // Apply the same sender checks to offline control messages.
+  if (event.origin !== self.location.origin || !event.isTrusted) return
+  if (event.source?.type !== 'window' || !event.source.id) return
+  try {
+    if (new URL(event.source.url).origin !== self.location.origin) return
+  } catch { return }
   if (event.data?.type !== 'SHADOW_READER_OFFLINE_CONTROL') return
   const id = event.source?.id
   if (!id) return
