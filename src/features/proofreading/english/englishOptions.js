@@ -1,6 +1,6 @@
 // Local-only options; Admin data is literal, never executable regex or code.
 export const MAX_TEXT_LENGTH=250000;
-export const ENGLISH_VERSION='harper-2.4.0-shadow-v1';
+export const ENGLISH_VERSION='harper-2.4.0-shadow-v2';
 const word=/^[\p{Script=Latin}\p{M}]+(?:['’-][\p{Script=Latin}\p{M}]+)*$/u;
 const phrase=/^[\p{Script=Latin}\p{M}0-9 .,'’!?;:\-]+$/u;
 const valid=(v,max,pattern)=>typeof v==='string'&&v.length>0&&v.length<=max&&v===v.trim()&&pattern.test(v);
