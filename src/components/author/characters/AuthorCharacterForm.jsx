@@ -136,7 +136,21 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
   }
   const formDisabled=busy || !ready || memoryRetry
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
-    <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={()=>void leave()}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
+    <header className="flex min-h-14 items-center gap-2">
+  <button
+    type="button"
+    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7] disabled:opacity-50"
+    disabled={busy}
+    aria-label={text('back')}
+    onClick={() => void leave()}
+  >
+    <ChevronLeft size={26} strokeWidth={2.2}/>
+  </button>
+
+  <h1 className="text-xl font-bold">
+    {text(character ? 'edit' : 'add')}
+  </h1>
+</header>
     <form onSubmit={save} className="space-y-5">
       <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={formDisabled} onChange={file => select(file, 'gallery', i)} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
