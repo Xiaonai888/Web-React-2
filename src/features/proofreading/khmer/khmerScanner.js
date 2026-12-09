@@ -1,7 +1,7 @@
 import { loadBundledKhmerEngine } from './khmerEngine.js';
 import { MAX_TEXT_LENGTH, prepareKhmerOptions, scanKhmerPhrases } from './khmerRules.js';
 // Preserve original UTF-16 offsets. Prefer validated safe corrections over overlapping advice.
-const priority = x => x.confidence === 'safe' ? 3 : x.kind === 'grammar' ? 2 : 1;
+const priority = x => x.confidence === 'safe' ? 5 : x.ruleId === 'admin-correction' ? 4 : x.ruleId === 'admin-grammar-literal' ? 3 : x.kind === 'grammar' ? 2 : 1;
 function mergeIssues(text, issues, limit) {
   const valid=issues.filter(x=>Number.isInteger(x.start)&&Number.isInteger(x.end)&&x.start>=0&&x.end>x.start&&x.end<=text.length&&text.slice(x.start,x.end)===x.original);
   // At most 2,000 candidates; no unbounded scan of the manuscript.
@@ -10,8 +10,9 @@ function mergeIssues(text, issues, limit) {
   for(const x of valid) {
     if(!chosen.some(y=>x.start<y.end&&x.end>y.start)) chosen.push(x);
   }
-  chosen.sort((a,b)=>a.start-b.start||a.end-b.end);
-  return {issues:chosen.slice(0,limit),truncated:chosen.length>limit};
+  // Apply the cap while priority order is intact, then restore text order.
+  const selected=chosen.slice(0,limit).sort((a,b)=>a.start-b.start||a.end-b.end);
+  return {issues:selected,truncated:chosen.length>limit};
 }
 export function createKhmerScanner(engine) {
   if (!engine || typeof engine.scan !== 'function') throw new Error('Invalid Khmer engine');
