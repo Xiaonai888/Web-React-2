@@ -10,6 +10,7 @@ import { startCharacterQueue, listCharacterJobs, subscribeCharacterJobs, retryCh
 import { CHARACTER_POLICY } from '../../utils/authorCharacterRules'
 import { fetchAuthorCharacters, deleteAuthorCharacter, purchaseAuthorCharacterSlots } from '../../services/authorCharacter.service'
 import AuthorCharacterForm from '../../components/author/characters/AuthorCharacterForm'
+import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import OwnerCharacterImage from '../../components/author/characters/OwnerCharacterImage'
 import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
 
@@ -278,7 +279,12 @@ function AuthenticatedAuthorCharacterRegistration() {
     } else refresh()
   }
   const headerIcon = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7] disabled:opacity-50'
-  return <main className="min-h-screen w-full bg-white text-[#21183D]">
+  return <main
+  className="min-h-screen w-full bg-white text-[#21183D]"
+  style={!searchOpen && !detail ? {
+    paddingBottom: 'calc(76px + env(safe-area-inset-bottom, 0px))'
+  } : undefined}
+>
     <div className={`mx-auto space-y-4 px-4 pb-8 ${detail ? 'max-w-[800px]' : 'max-w-[480px]'}`}>
     <header className="flex min-h-14 items-center gap-2">
       <button type="button" className={headerIcon} aria-label={text('back')} onClick={()=>detail?setDetail(null):searchOpen?closeSearch():returnToAuthorMenu(()=>navigate('/author/page'))}><ChevronLeft size={26} strokeWidth={2.2}/></button>
@@ -341,6 +347,11 @@ function AuthenticatedAuthorCharacterRegistration() {
         </div>
       </section>
     </div>}
-    </div>
+        </div>
+
+    {!searchOpen && !detail && !purchase && (
+      <CharacterRegistrationFooter />
+    )}
+
   </main>
 }
