@@ -1,0 +1,168 @@
+name: Fix Pre-order Delivery Companies
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: fix-preorder-delivery-main
+  cancel-in-progress: false
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply scoped delivery changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+          import xml.etree.ElementTree as ET
+
+          def edit(path, replacements):
+              p = Path(path)
+              data = p.read_text(encoding='utf-8')
+              for old, new in replacements:
+                  if data.count(old) != 1:
+                      raise SystemExit(f'Unexpected source in {path}: {old[:100]!r}. No changes will be pushed.')
+                  data = data.replace(old, new, 1)
+              p.write_text(data, encoding='utf-8')
+
+          # Use the existing genuine logo, not a new drawing. Retain the old
+          # filename for compatibility with existing links / old orders.
+          old_logo = Path('public/assets/Icons/J&T.svg')
+          new_logo = Path('public/assets/Icons/J-and-T.svg')
+          ET.parse(old_logo)
+          if new_logo.exists() and new_logo.read_bytes() != old_logo.read_bytes():
+              raise SystemExit('The safe logo filename already contains different data.')
+          shutil.copyfile(old_logo, new_logo)
+          assert new_logo.read_bytes() == old_logo.read_bytes()
+          ET.parse('public/assets/Icons/VET.svg')
+
+          for file, old in [
+              ('src/pages/Author/AuthorPageSettingsPage.jsx', '/assets/Icons/J%26T.svg'),
+              ('src/pages/Author/AuthorStoreManagerPage.jsx', '/assets/Icons/J%26T.svg'),
+              ('src/pages/Author/AuthorCheckoutPage.jsx', '/assets/Icons/J&T.svg'),
+              ('src/pages/Shop/ShadowMallCheckoutPage.jsx', '/assets/Icons/J&T.svg'),
+          ]:
+              edit(file, [(old, '/assets/Icons/J-and-T.svg')])
+
+          service = 'src/services/authorPreOrderDelivery.service.js'
+          edit(service, [
+              ("const VALID_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/", """const VALID_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/
+          
+          export function getPreOrderDeliveryLogo(company) {
+            const key = String(company?.company_key || '').trim().toLowerCase()
+            if (key === 'jnt') return '/assets/Icons/J-and-T.svg'
+            if (key === 'vet' || key === 'vireak_buntham') return '/assets/Icons/VET.svg'
+            try {
+              const url = new URL(String(company?.logo_url || '').trim())
+              return url.protocol === 'https:' && !url.username && !url.password ? url.href : ''
+            } catch { return '' }
+          }"""),
+              ("  const logoUrl = String(value?.logo_url || '').trim()\n", ''),
+              ("    logo_url: /^https:\\/\\/[^\\s]+$/i.test(logoUrl) ? logoUrl : '',", "    logo_url: getPreOrderDeliveryLogo({ ...value, company_key: key }),"),
+              ('export async function fetchAuthorPreOrderDeliveryCompanies({ signal } = {}) {', 'export async function fetchAuthorPreOrderDeliverySettings({ signal } = {}) {'),
+              ("  if (!result.length) throw new Error('No delivery companies are active. Update your Delivery Company settings.')\n  return result\n}", """  return { companies: result, customCompany: custom }
+          }
+
+          export async function fetchAuthorPreOrderDeliveryCompanies(options = {}) {
+            const { companies } = await fetchAuthorPreOrderDeliverySettings(options)
+            return companies
+          }"""),
+          ])
+
+          section = 'src/components/author/preorder/AuthorPreOrderDeliverySection.jsx'
+          edit(section, [
+              ("import { RefreshCw, Truck } from 'lucide-react'", "import { Plus, RefreshCw, Truck } from 'lucide-react'\nimport CustomDeliveryCompanySheet from '../CustomDeliveryCompanySheet'"),
+              ('fetchAuthorPreOrderDeliveryCompanies, findUnavailablePreOrderDeliveryKeys', 'fetchAuthorPreOrderDeliverySettings, findUnavailablePreOrderDeliveryKeys'),
+              ('export default function AuthorPreOrderDeliverySection', """const MANAGE = {
+            en: { add: 'Add Company', edit: 'Edit Company' },
+            km: { add: 'បន្ថែមក្រុមហ៊ុន', edit: 'កែក្រុមហ៊ុន' },
+            zh: { add: '添加公司', edit: '编辑公司' },
+            ja: { add: '配送会社を追加', edit: '配送会社を編集' },
+            ko: { add: '배송사 추가', edit: '배송사 편집' },
+          }
+
+          function CompanyLogo({ company }) {
+            const [failed, setFailed] = useState(false)
+            useEffect(() => setFailed(false), [company.logo_url])
+            return company.logo_url && !failed
+              ? <img src={company.logo_url} alt="" onError={() => setFailed(true)} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+              : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f5f5]"><Truck size={18} className="text-[#888]" /></span>
+          }
+
+          export default function AuthorPreOrderDeliverySection"""),
+              ('  const [companies, setCompanies] = useState([])', """  const manage = MANAGE[language] || MANAGE.en
+            const [companies, setCompanies] = useState([])
+            const [customCompany, setCustomCompany] = useState(null)
+            const [customOpen, setCustomOpen] = useState(false)"""),
+              ('fetchAuthorPreOrderDeliveryCompanies({ signal: controller.signal })\n      .then(data => { if (!controller.signal.aborted) setCompanies(data) })', """fetchAuthorPreOrderDeliverySettings({ signal: controller.signal })
+                .then(data => {
+                  if (controller.signal.aborted) return
+                  setCompanies(data.companies)
+                  setCustomCompany(data.customCompany)
+                })"""),
+              ('{company.logo_url ? <img src={company.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f5f5]"><Truck size={18} className="text-[#888]" /></span>}', '<CompanyLogo company={company} />'),
+              ('      {loading ? <p role="status"', """      <button type="button" disabled={disabled || loading || Boolean(error)} onClick={() => setCustomOpen(true)} className="flex items-center gap-2 rounded-xl border border-[#dedede] px-3 py-2 text-[12px] font-semibold disabled:opacity-50">
+                  <Plus size={15} />{customCompany ? manage.edit : manage.add}
+                </button>
+                <CustomDeliveryCompanySheet
+                  open={customOpen}
+                  company={customCompany}
+                  onClose={() => setCustomOpen(false)}
+                  onSaved={(company) => {
+                    setCustomCompany(company)
+                    setReload(value => value + 1)
+                  }}
+                  onDeleted={() => {
+                    setCustomCompany(null)
+                    onChange?.(selectedKeys.filter(key => key !== 'custom'))
+                    setReload(value => value + 1)
+                  }}
+                />
+                {loading ? <p role="status"""),
+          ])
+
+          reader = 'src/pages/Shop/ReaderPreOrderCheckoutPage.jsx'
+          # Use the same builtin logo resolver for the reader checkout; no
+          # changes to checkout selection, fees or payment code.
+          p = Path(reader)
+          s = p.read_text(encoding='utf-8')
+          anchor = '{company.logo_url ? <img src={company.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : null}'
+          if s.count(anchor) != 1:
+              raise SystemExit('Unexpected reader checkout logo markup.')
+          s = "import { getPreOrderDeliveryLogo } from '../../services/authorPreOrderDelivery.service'\n" + s.replace(anchor, '{getPreOrderDeliveryLogo(company) ? <img src={getPreOrderDeliveryLogo(company)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : null}', 1)
+          p.write_text(s, encoding='utf-8')
+          PY
+          git diff --check
+          git diff --stat
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Production build
+        run: npm run build
+      - name: Commit and push only after successful build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- public/assets/Icons/J-and-T.svg \
+            src/pages/Author/AuthorPageSettingsPage.jsx \
+            src/pages/Author/AuthorStoreManagerPage.jsx \
+            src/pages/Author/AuthorCheckoutPage.jsx \
+            src/pages/Shop/ShadowMallCheckoutPage.jsx \
+            src/pages/Shop/ReaderPreOrderCheckoutPage.jsx \
+            src/services/authorPreOrderDelivery.service.js \
+            src/components/author/preorder/AuthorPreOrderDeliverySection.jsx
+          git diff --cached --check
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Restore delivery logos and share Pre-order company management'
+          git push origin HEAD:main
