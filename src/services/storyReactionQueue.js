@@ -56,37 +56,42 @@ function getQueueKey() {
     : ''
 }
 
-function readQueue() {
-  const key = getQueueKey()
-
-  if (!key) return {}
+function readQueue(key = getQueueKey()) {
+  if (!key) return new Map()
 
   try {
     const value = JSON.parse(
       localStorage.getItem(key) || '{}'
     )
 
-    return value && typeof value === 'object'
-      ? value
-      : {}
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return new Map()
+    }
+
+    // Story IDs are data, not object properties. Keep the existing storage
+    // format, but only accept queue entries matching their stored story ID.
+    return new Map(
+      Object.entries(value).filter(([storyId, event]) =>
+        event && typeof event === 'object' && !Array.isArray(event) &&
+        storyId !== '' && String(event.story_id ?? '') === storyId
+      )
+    )
   } catch {
-    return {}
+    return new Map()
   }
 }
 
-function writeQueue(queue) {
-  const key = getQueueKey()
-
+function writeQueue(queue, key = getQueueKey()) {
   if (!key) return
 
-  if (!Object.keys(queue).length) {
+  if (!queue.size) {
     localStorage.removeItem(key)
     return
   }
 
   localStorage.setItem(
     key,
-    JSON.stringify(queue)
+    JSON.stringify(Object.fromEntries(queue))
   )
 }
 
@@ -256,10 +261,10 @@ function createStoryReactionEventId() {
     )
 }
 
-function ensureStoryReactionEventIds(queue) {
+function ensureStoryReactionEventIds(queue, key = getQueueKey()) {
   let changed = false
 
-  for (const event of Object.values(queue)) {
+  for (const event of queue.values()) {
     if (
       STORY_REACTION_EVENT_ID_PATTERN.test(
         String(event?.event_id || '')
@@ -274,7 +279,7 @@ function ensureStoryReactionEventIds(queue) {
   }
 
   if (changed) {
-    writeQueue(queue)
+    writeQueue(queue, key)
   }
 
   return queue
@@ -343,14 +348,15 @@ async function flushQueueInternal(
 ) {
   const token = getReaderToken()
 
-  if (!token) return null
+  const queueKey = getQueueKey()
+  if (!token || !queueKey) return null
 
   const queue =
     ensureStoryReactionEventIds(
-      readQueue()
+      readQueue(queueKey), queueKey
     )
   const events =
-    Object.values(queue)
+    Array.from(queue.values())
       .slice(
         0,
         MAX_BATCH_SIZE
@@ -398,14 +404,13 @@ async function flushQueueInternal(
       )
     }
 
-    const latestQueue =
-      readQueue()
+    // A response may arrive after the reader switches accounts.
+    // Update only the storage queue belonging to the original request.
+    const latestQueue = readQueue(queueKey)
 
     for (const sent of events) {
-      const current =
-        latestQueue[
-          sent.story_id
-        ]
+      const storyKey = String(sent.story_id)
+      const current = latestQueue.get(storyKey)
 
       if (
         sameQueuedEvent(
@@ -413,20 +418,14 @@ async function flushQueueInternal(
           sent
         )
       ) {
-        delete latestQueue[
-          sent.story_id
-        ]
+        latestQueue.delete(storyKey)
       }
     }
 
-    writeQueue(latestQueue)
+    writeQueue(latestQueue, queueKey)
     retryAttempt = 0
 
-    if (
-      Object.keys(
-        latestQueue
-      ).length
-    ) {
+    if (hasPendingStoryReactions()) {
       scheduleFlush(0)
     }
 
@@ -480,12 +479,17 @@ export async function queueStoryReaction({
 
   await syncServerClock()
 
+  if (getReaderId() !== readerId || !getReaderToken()) {
+    return { ok: false, reason: 'login_required' }
+  }
+
+  const queueKey = `${QUEUE_PREFIX}${readerId}`
   const queue =
     ensureStoryReactionEventIds(
-      readQueue()
+      readQueue(queueKey), queueKey
     )
 
-  queue[safeStoryId] = {
+  const event = {
     story_id: safeStoryId,
     event_id:
       createStoryReactionEventId(),
@@ -502,11 +506,12 @@ export async function queueStoryReaction({
       getServerNowIso(),
   }
 
-  writeQueue(queue)
+  queue.set(safeStoryId, event)
+  writeQueue(queue, queueKey)
   retryAttempt = 0
 
   if (
-    Object.keys(queue).length >=
+    queue.size >=
     MAX_BATCH_SIZE
   ) {
     scheduleFlush(0)
@@ -517,8 +522,7 @@ export async function queueStoryReaction({
   return {
     ok: true,
     pending: true,
-    event:
-      queue[safeStoryId],
+    event,
   }
 }
 
@@ -533,17 +537,13 @@ export function getPendingStoryReaction(
   }
 
   return (
-    readQueue()[
-      safeStoryId
-    ] || null
+    readQueue().get(safeStoryId) || null
   )
 }
 
 export function hasPendingStoryReactions() {
   return (
-    Object.keys(
-      readQueue()
-    ).length > 0
+    readQueue().size > 0
   )
 }
 
@@ -567,9 +567,7 @@ export async function initializeStoryReactionQueue() {
     server_time:
       getServerNowIso(),
     pending:
-      Object.keys(
-        readQueue()
-      ).length,
+      readQueue().size,
   }
 }
 
