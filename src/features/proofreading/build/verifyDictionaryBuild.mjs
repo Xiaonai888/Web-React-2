@@ -28,24 +28,54 @@ export function verifyRuntimeCoverage(){
   if(!prepareKhmerOptions({allowedWords:[word]}).allowedWords.includes(word))throw Error('Khmer rules filter excludes repetition-sign words');
   return true;
 }
+// Harper 2.4.0 binaryInlined is an embedded WASM data URL, not a network
+// request. Serve exactly that package's bytes in memory during initialization.
+// All other fetches, including during scans, must still fail closed.
+export function createNativeFetchGuard(){
+  let allowedUrl=null,networkAttempts=0,localWasmLoads=0;
+  const prefix=/^data:application\/(?:wasm|octet-stream);base64,/u;
+  function allowHarper(binary){
+    const url=typeof binary?.url==='string'?binary.url:binary?.url?.href;
+    if(typeof url!=='string'||!prefix.test(url)||url.length>128*1024*1024)throw Error('Harper binary is not a bundled WASM data URL');
+    allowedUrl=url;
+  }
+  async function fetchLocal(input,init){
+    const url=typeof input==='string'?input:input instanceof URL?input.href:input?.url;
+    const method=String(init?.method??input?.method??'GET').toUpperCase();
+    if(allowedUrl===null||url!==allowedUrl||method!=='GET'||init?.body!=null){
+      networkAttempts++;throw Error('Network forbidden during native scanner gate');
+    }
+    const bytes=Buffer.from(url.slice(url.indexOf(',')+1),'base64');
+    if(bytes.length<8||bytes.subarray(0,8).toString('hex')!=='0061736d01000000')throw Error('Invalid bundled Harper WASM header');
+    localWasmLoads++;
+    return new Response(bytes,{headers:{'Content-Type':'application/wasm'}});
+  }
+  return Object.freeze({allowHarper,seal(){allowedUrl=null;},fetch:fetchLocal,
+    report:()=>({networkAttempts,localWasmLoads})});
+}
 export async function runNativeEngineGate(){
   const dir=await mkdtemp(join(tmpdir(),'shadow-dictionary-'));
-  let english,networkAttempts=0;const fetchOriginal=globalThis.fetch;
+  let english;const fetchOriginal=globalThis.fetch,guard=createNativeFetchGuard();
   try{
     const {build}=await import('vite');
     await build({configFile:false,publicDir:false,logLevel:'warn',build:{outDir:dir,emptyOutDir:true,minify:false,lib:{entry:join(ROOT,'khmerScanner.js'),formats:['es'],fileName:()=> 'scanner.mjs'},rollupOptions:{output:{inlineDynamicImports:true}}}});
-    globalThis.fetch=()=>{networkAttempts++;throw Error('Network forbidden during native scanner gate');};
+    globalThis.fetch=guard.fetch;
     const {loadKhmerScanner}=await import(pathToFileURL(join(dir,'scanner.mjs')).href);
     const scanner=await loadKhmerScanner(),khmer=runKhmerQuality(scanner);
     if(khmer.failed)throw Error(`Khmer regression gate failed: ${JSON.stringify(khmer.cases.filter(c=>c.status==='failed'))}`);
-    english=await loadBundledEnglishEngine();
+    const {binaryInlined}=await import('harper.js/binaryInlined');
+    guard.allowHarper(binaryInlined);
+    // The loader initializes the actual bundled Harper engine, not a fixture.
+    try{english=await loadBundledEnglishEngine();}finally{guard.seal();}
     const text='ខ្មែរ 🙂 I recieve a letter. This is a example.';
     const result=await english.scan(text);
     if(!result.issues.some(x=>x.original.toLowerCase()==='recieve'&&x.suggestions.includes('receive'))||!result.issues.every(x=>text.slice(x.start,x.end)===x.original))throw Error('Native Harper spelling or offset gate failed');
     if(!result.issues.some(x=>x.kind==='grammar'&&x.suggestions.length))throw Error('Native Harper grammar classification gate failed');
-    if(networkAttempts)throw Error(`Unexpected fetch attempts: ${networkAttempts}`);
-    return {khmer,englishIssues:result.issues.length,networkAttempts};
-  }finally{globalThis.fetch=fetchOriginal;try{await english?.dispose();}finally{await rm(dir,{recursive:true,force:true});}}
+    await english.dispose();english=null;
+    const {networkAttempts,localWasmLoads}=guard.report();
+    if(networkAttempts)throw Error(`Unexpected network fetch attempts: ${networkAttempts}`);
+    return {khmer,englishIssues:result.issues.length,networkAttempts,localWasmLoads};
+  }finally{guard.seal();try{await english?.dispose();}finally{globalThis.fetch=fetchOriginal;await rm(dir,{recursive:true,force:true});}}
 }
 export async function verifyDictionaryBuild(){
   const assets=await verifyCompiledDictionary();
