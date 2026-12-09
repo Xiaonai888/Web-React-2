@@ -23,9 +23,29 @@ export default function SellerSettingsPage({avatarReady=false}={}){
  return <PageShell><PageHeader title={tr('settings')} onBack={back} backLabel={tr('back')}/><main className="mx-auto max-w-[520px] px-4 py-4">{ctx?.status==='loading'?<PageLoadingState label={tr('loading')}/>:ctx?.status!=='ready'||ctx.store?.status!=='active'?<PageErrorState title={tr('unavailable')} actionLabel={ctx?.enabled?tr('retry'):undefined} onAction={ctx?.enabled?ctx.refresh:undefined}/>:<Editor key={ctx.accountId+':'+ctx.store.id} ctx={ctx} avatarReady={avatarReady===true} onSaved={back}/>}</main></PageShell>
 }
 function Editor({ctx,avatarReady,onSaved}){
- const {tr}=useSellerFinanceText(),s=ctx.store,lock=useRef(null),[name,setName]=useState(s.name),[bio,setBio]=useState(s.bio??''),[avatar,setAvatar]=useState(s.avatarUrl??null),[file,setFile]=useState(null),[preview,setPreview]=useState(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+ const {tr}=useSellerFinanceText(),s=ctx.store,lock=useRef(null),[name,setName]=useState(s.name),[bio,setBio]=useState(s.bio??''),[avatar,setAvatar]=useState(s.avatarUrl??null),[file,setFile]=useState(null),previewCanvas=useRef(null),[previewReady,setPreviewReady]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
  useEffect(()=>()=>{lock.current?.abort();lock.current=null},[])
- useEffect(()=>{if(!file){setPreview(null);return}const url=URL.createObjectURL(file);setPreview(url);return()=>URL.revokeObjectURL(url)},[file])
+ useEffect(()=>{
+  let active=true
+  setPreviewReady(false)
+  if(!file||typeof createImageBitmap!=='function')return
+  // Decode pixels only; never give a file-derived URL or HTML to the DOM.
+  async function drawPreview(){
+   let bitmap
+   try{
+    bitmap=await createImageBitmap(file)
+    if(!active||!previewCanvas.current||!bitmap.width||!bitmap.height)return
+    const canvas=previewCanvas.current,context=canvas.getContext('2d')
+    if(!context)return
+    const side=Math.min(bitmap.width,bitmap.height)
+    context.clearRect(0,0,canvas.width,canvas.height)
+    context.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,canvas.width,canvas.height)
+    if(active)setPreviewReady(true)
+   }catch{if(active)setPreviewReady(false)}finally{bitmap?.close()}
+  }
+  void drawPreview()
+  return()=>{active=false}
+ },[file])
  function choose(e){const f=e.target.files?.[0];e.target.value='';if(!f)return;if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size<16||f.size>5*1024*1024){setNotice('invalid');return}setNotice('');setFile(f)}
  async function save(e){e.preventDefault();if(lock.current)return;if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250){setNotice('invalid');return}
  const c=new AbortController();lock.current=c;setBusy(true);setNotice('')
@@ -36,5 +56,5 @@ function Editor({ctx,avatarReady,onSaved}){
  }catch{if(!c.signal.aborted)setNotice('failed')}finally{if(lock.current===c){lock.current=null;setBusy(false)}}
  }
  const remoteAvatar=safeSellerAvatarUrl(avatar)
- return <SurfaceCard className="p-4"><form onSubmit={save} className="grid gap-4"><div className="flex flex-col items-center gap-3"><span className="app-soft app-title flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border text-3xl font-bold">{preview?<img className="h-full w-full object-cover" src={preview} alt={tr('photo')}/>:remoteAvatar?<img className="h-full w-full object-cover" src={remoteAvatar} alt={tr('photo')}/>:Array.from(name.trim())[0]?.toUpperCase()||'S'}</span><label className={secondaryClass+(busy||!avatarReady?' opacity-40':' cursor-pointer')}>{tr('photo')}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||!avatarReady} onChange={choose}/></label>{!avatarReady&&<p className="app-muted text-xs">{tr('uploadUnavailable')}</p>}{(file||avatar)&&<button type="button" className="app-danger text-sm" disabled={busy} onClick={()=>{setFile(null);setAvatar(null)}}>{tr('removePhoto')}</button>}</div><label className="grid gap-2 text-sm font-semibold">{tr('username')}<input readOnly value={s.slug} className={inputClass}/></label><label className="grid gap-2 text-sm font-semibold">{tr('name')}<input required className={inputClass} value={name} disabled={busy} onChange={e=>setName(Array.from(e.target.value).slice(0,50).join(''))}/></label><label className="grid gap-2 text-sm font-semibold">{tr('bio')}<textarea rows={4} className={inputClass} value={bio} disabled={busy} onChange={e=>setBio(Array.from(e.target.value).slice(0,250).join(''))}/></label>{notice&&<p role="alert" className="app-danger text-sm">{tr(notice)}</p>}<button className={primaryClass} type="submit" disabled={busy}>{tr(busy?'saving':'save')}</button></form></SurfaceCard>
+ return <SurfaceCard className="p-4"><form onSubmit={save} className="grid gap-4"><div className="flex flex-col items-center gap-3"><span className="app-soft app-title relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border text-3xl font-bold">{remoteAvatar?<img className="h-full w-full object-cover" src={remoteAvatar} alt={tr('photo')}/>:Array.from(name.trim())[0]?.toUpperCase()||'S'}<canvas ref={previewCanvas} width={256} height={256} role="img" aria-label={tr('photo')} hidden={!file||!previewReady} className={file&&previewReady?"absolute inset-0 h-full w-full object-cover":"hidden"}/></span><label className={secondaryClass+(busy||!avatarReady?' opacity-40':' cursor-pointer')}>{tr('photo')}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||!avatarReady} onChange={choose}/></label>{!avatarReady&&<p className="app-muted text-xs">{tr('uploadUnavailable')}</p>}{(file||avatar)&&<button type="button" className="app-danger text-sm" disabled={busy} onClick={()=>{setFile(null);setAvatar(null)}}>{tr('removePhoto')}</button>}</div><label className="grid gap-2 text-sm font-semibold">{tr('username')}<input readOnly value={s.slug} className={inputClass}/></label><label className="grid gap-2 text-sm font-semibold">{tr('name')}<input required className={inputClass} value={name} disabled={busy} onChange={e=>setName(Array.from(e.target.value).slice(0,50).join(''))}/></label><label className="grid gap-2 text-sm font-semibold">{tr('bio')}<textarea rows={4} className={inputClass} value={bio} disabled={busy} onChange={e=>setBio(Array.from(e.target.value).slice(0,250).join(''))}/></label>{notice&&<p role="alert" className="app-danger text-sm">{tr(notice)}</p>}<button className={primaryClass} type="submit" disabled={busy}>{tr(busy?'saving':'save')}</button></form></SurfaceCard>
 }
