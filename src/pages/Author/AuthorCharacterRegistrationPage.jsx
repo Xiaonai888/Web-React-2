@@ -278,6 +278,22 @@ function AuthenticatedAuthorCharacterRegistration() {
       setSearchRequest(old=>({...old,page:1}))
     } else refresh()
   }
+
+  const handleBack = () => {
+  if (!isActiveReaderSession(token)) return
+
+  const localBack = detail
+    ? () => setDetail(null)
+    : searchOpen
+      ? closeSearch
+      : undefined
+
+  returnToAuthorMenu(
+    () => navigate('/author/page'),
+    localBack
+  )
+}
+  
   const headerIcon = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7] disabled:opacity-50'
   return <main
   className="min-h-screen w-full bg-white text-[#21183D]"
@@ -287,7 +303,7 @@ function AuthenticatedAuthorCharacterRegistration() {
 >
     <div className={`mx-auto space-y-4 px-4 pb-8 ${detail ? 'max-w-[800px]' : 'max-w-[480px]'}`}>
     <header className="flex min-h-14 items-center gap-2">
-      <button type="button" className={headerIcon} aria-label={text('back')} onClick={()=>detail?setDetail(null):searchOpen?closeSearch():returnToAuthorMenu(()=>navigate('/author/page'))}><ChevronLeft size={26} strokeWidth={2.2}/></button>
+      <button type="button" className={headerIcon} aria-label={text('back')} onClick={handleBack}><ChevronLeft size={26} strokeWidth={2.2}/></button>
       {searchOpen && !detail ? (
         <div className={`${card} flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-2 focus-within:border-[#AF8AF4]`}>
           <Search size={20} className="shrink-0 text-[#72618F]" aria-hidden="true"/>
