@@ -353,6 +353,7 @@ const AuthorStudioRankingPage = lazy(() => import('./pages/Author/AuthorStudioRa
 const AuthorStudioNotificationsPage = lazy(() => import('./pages/Author/AuthorStudioNotificationsPage'))
 const ReportPage = lazy(() => import('./pages/ReportPage'))
 const MeCommentsPage = lazy(() => import('./pages/Me/MeCommentsPage'))
+const EarningsPage = lazy(() => import('./pages/Me/EarningsPage.jsx'))
 const EpisodeEchoesPage = lazy(() => import('./pages/EpisodeEchoesPage'))
 const SocialInteractionUsersPage = lazy(() =>
   import('./pages/SocialInteractionUsersPage')
@@ -675,6 +676,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   new URLSearchParams(location.search).get('source') === 'me'
 
   const shouldHideFooter =
+  location.pathname === '/me/earnings' ||
   location.pathname.startsWith('/me/referral') ||
   hideFooterPaths.includes(location.pathname) ||
   location.pathname === '/author/auto-post' ||
@@ -2100,6 +2102,15 @@ const shouldShowOpeningAds =
         <Route path="/author/page/:pageUsername/help" element={<LazyPage><AuthorPageHelpPage /></LazyPage>} />
         <Route path="/store" element={<ReaderStorePage />} />
         <Route path="/me" element={<Me />} />
+
+<Route
+  path="/me/earnings"
+  element={
+    <LazyPage>
+      <EarningsPage />
+    </LazyPage>
+  }
+/>
 
 {REFERRAL_RUNTIME_READY && (
   <>
