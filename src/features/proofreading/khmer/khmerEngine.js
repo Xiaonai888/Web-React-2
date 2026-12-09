@@ -1,5 +1,6 @@
 // Local scanner. No HTTP, storage, DOM or server dependencies in scan().
 // Offsets are UTF-16 positions in the original unchanged text.
+import {createKhmerPredictionPolicy,selectPredictionGroups} from './khmerPrediction.js';
 const KH_RUN=/[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+/gu;
 const KH_WORD=/^[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+$/u;
 const KH_LETTER=/[\u1780-\u17B3]/u;
@@ -8,13 +9,13 @@ const key=w=>w.normalize('NFC');
 const issue=(start,original,kind,suggestions,ruleId,confidence='review')=>({language:'km',start,end:start+original.length,original,kind,suggestions,ruleId,confidence});
 export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpell,Verbosity}) {
   if(data?.schema!==1||!Array.isArray(data.chuon)||!Array.isArray(data.spelling))throw Error('Invalid Khmer dictionary package');
-  const words=new Set();const freq=new Map();
+  const words=new Set(),headwords=new Set(),accepted=new Set();const freq=new Map();
   const add=(w,n=1)=>{if(!isWord(w))return;w=key(w);words.add(w);freq.set(w,Math.max(n,freq.get(w)||0));};
-  for(const w of data.chuon)add(w);
-  for(const [w,n] of data.spelling)add(w,n);
+  for(const w of data.chuon){add(w);if(isWord(w)){headwords.add(key(w));accepted.add(key(w));}}
+  for(const [w,n] of data.spelling){add(w,n);if(isWord(w))accepted.add(key(w));}
   for(const [w,n] of Object.entries(data.frequency||{}))if(Number.isFinite(n)&&n>0)add(w,n);
   // Alternative spellings are not automatically treated as errors.
-  for(const row of data.variants||[])for(const w of row)add(w);
+  for(const row of data.variants||[])for(const w of row){add(w);if(isWord(w))accepted.add(key(w));}
   // Keep a separate coverage check: never silently drop a compiler-approved headword.
   if(data.compilerVersion>=2&&data.chuon.some(w=>!words.has(key(w))))throw Error('Compiled Chuon Nath word lost at runtime');
   const breaker=new KhmerBreaker([...freq].map(([word,frequency])=>({word,frequency})));
@@ -28,11 +29,20 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
     const allowed=new Set(allowedWords.filter(isWord).map(key));
     const correctionMap=new Map();
     for(const item of corrections)if(isWord(item?.wrong)&&isWord(item?.correct)&&key(item.correct)!==key(item.wrong))correctionMap.set(key(item.wrong),item);
-    const issues=[];let truncated=false;let segmentationSkipped=0;
-    const emit=x=>{if(issues.length>=maxIssues){truncated=true;return false;}issues.push(x);return true;};
+    const policy=createKhmerPredictionPolicy({headwords,accepted,frequency:freq,sym,
+      verbosity:Verbosity.CLOSEST,corrections:[...correctionMap.values()],allowed});
+    const confirmed=[],repetitions=[],groups=new Map();let truncated=false,segmentationSkipped=0;
+    // Separate explicit corrections from speculative matches. Never let a
+    // low-confidence guess consume the cap before a later Admin correction.
+    const emit=(list,x)=>{if(list.length>=maxIssues){truncated=true;return;}list.push(x);};
+    const addPrediction=(word,prediction,x)=>{
+      let group=groups.get(word);
+      if(!group){group={word,score:prediction.score,count:0,issues:[]};groups.set(word,group);}
+      group.count++;
+      if(group.issues.length<maxIssues)group.issues.push(x);
+    };
     let previous=null;
     for(const m of text.matchAll(KH_RUN)) {
-      if(truncated)break;
       const run=m[0],base=m.index;
       if(run.length>12000){segmentationSkipped++;previous=null;continue;}
       // Aksara returns segments. Only map exact original substrings: never guess offsets.
@@ -40,7 +50,7 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
       // Exact accepted headwords and user rules take precedence over a heuristic split.
       // This also preserves full forms ending in the Khmer repetition sign U+17D7.
       let segments=words.has(runKey)||allowed.has(runKey)||correctionMap.has(runKey)?[run]:breaker.getSegments(run);
-      if(!Array.isArray(segments)||segments.join('')!==run){segmentationSkipped++;previous=null;continue;}
+      if(!Array.isArray(segments)||segments.some(s=>typeof s!=='string'||!s)||segments.join('')!==run){segmentationSkipped++;previous=null;continue;}
       // Upstream may return U+17D7 as a separate token. Rejoin only when the
       // resulting original span is an accepted word or an explicit user rule.
       const joined=[];
@@ -51,28 +61,44 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
         else joined.push(part);
       }
       segments=joined;
+      // A split inside a combining sequence is not a spelling error. Fail
+      // closed rather than suggest a replacement of a broken Khmer cluster.
+      if(segments.some((part,i)=>i>0&&(/^[\p{M}\u200C\u200D]/u.test(part)||/[\u17D2\u200C\u200D]$/u.test(segments[i-1])))){
+        segmentationSkipped++;previous=null;continue;
+      }
       let offset=base;
       for(const segment of segments) {
         if(!segment){continue;}
         const start=offset;offset+=segment.length;
         const w=key(segment);
         if(!isWord(segment)){previous=null;continue;}
-        const trusted=allowed.has(w)||words.has(w)||breaker.isKnownWord?.(w);
+        const trusted=policy.known(w);
         const correction=correctionMap.get(w);
-        if(spelling&&!allowed.has(w)&&correction) {
-          emit(issue(start,segment,'spelling',[correction.correct],'admin-correction',correction.safe===true?'safe':'review'));
-        } else if(spelling&&unknown&&!trusted&&segment.length>=2) {
-          const candidates=sym.lookup(w,Verbosity.CLOSEST,1).filter(x=>x.term!==w&&words.has(x.term)).slice(0,5).map(x=>x.term);
-          emit(issue(start,segment,'possible',candidates,'unknown-word'));
+        // Published exact corrections take precedence over local exceptions.
+        if(spelling&&correction) {
+          emit(confirmed,issue(start,segment,'spelling',[correction.correct],'admin-correction',correction.safe===true?'safe':'review'));
+        } else if(spelling&&unknown&&!trusted) {
+          const prediction=policy.predict(w);
+          if(prediction)addPrediction(w,prediction,{...issue(start,segment,'possible',prediction.suggestions,prediction.ruleId),message:prediction.ruleId==='learned-spelling-pattern'?'សំណើផ្អែកលើទម្រង់កំហុសដែលបានផ្ទៀងផ្ទាត់ និងពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':'សំណើផ្អែកលើភាពស្រដៀងអក្ខរាវិរុទ្ធ និងប្រេកង់ពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។'});
         }
-        if(grammar&&previous&&previous.word===w&&trusted&&segment.length>=2&&/^[\s\u200B]*$/u.test(text.slice(previous.end,start))) {
+        if(grammar&&previous&&previous.word===w&&trusted&&!correction&&!previous.correction&&segment.length>=2&&/^[\s\u200B]*$/u.test(text.slice(previous.end,start))) {
           // Repetition may be intentional in fiction; review only. Don't auto-delete.
-          emit(issue(previous.start,text.slice(previous.start,offset),'grammar',[previous.original],'possible-repetition'));
+          emit(repetitions,issue(previous.start,text.slice(previous.start,offset),'grammar',[previous.original],'possible-repetition'));
         }
-        previous={word:w,start,end:offset,original:segment};
-        if(truncated)break;
+        previous={word:w,start,end:offset,original:segment,correction:!!correction};
       }
     }
+    const issues=[...confirmed];
+    // Keep explicit/repetition checks ahead of predictions. A group cap is a
+    // deliberate display policy, not a partial engine failure. The overall
+    // technical result cap and lookup budget still mark the result partial.
+    for(const x of repetitions)emit(issues,x);
+    for(const group of selectPredictionGroups(groups)){
+      if(group.count>group.issues.length)truncated=true;
+      for(const x of group.issues)emit(issues,x);
+    }
+    issues.sort((a,b)=>a.start-b.start||a.end-b.end);
+    truncated ||= policy.budgetExceeded();
     return {language:'km',version:data.version,issues,truncated,segmentationSkipped};
   }
   return Object.freeze({scan,version:data.version,wordCount:words.size});
