@@ -1,7 +1,7 @@
-import React,{useEffect,useId,useRef,useState} from 'react';
-import {BookOpen,BookPlus,Check,ChevronLeft,ChevronRight,CircleHelp,Database,Highlighter,Layers,ListChecks,Pencil,ScanLine,Settings,ShieldCheck,X} from 'lucide-react';
+import React,{useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {BookOpen,BookPlus,Check,Info,ChevronLeft,ChevronRight,CircleHelp,Database,Highlighter,Layers,ListChecks,Pencil,ScanLine,Settings,ShieldCheck,X} from 'lucide-react';
 import {normalizeLocalSettings} from '../local/localSettings.js';
-import {changePreference,dictionaryLabels,enabledLanguages,sameSettings,saveMessage,STYLE_OPTIONS,MODE_OPTIONS,CHECK_OPTIONS} from './dictionarySettingsModel.js';
+import {changePreference,dictionaryLabels,enabledLanguages,sameSettings,saveMessage,resetLocalPreferences,NOTICE_DURATION_MS,STYLE_OPTIONS,MODE_OPTIONS,CHECK_OPTIONS} from './dictionarySettingsModel.js';
 import DictionaryStylePreview from './DictionaryStylePreview.jsx';
 import PersonalDictionarySection from './PersonalDictionarySection.jsx';
 import './dictionarySettings.css';
@@ -46,20 +46,32 @@ export default function DictionarySettingsPage({controller,locale='en',versions=
   const t=dictionaryLabels(locale),id=useId();
   const [saved,setSaved]=useState(()=>normalizeLocalSettings(controller.getSettings()));
   const [draft,setDraft]=useState(()=>normalizeLocalSettings(controller.getSettings()));
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState(null);
+  const [page,setPage]=useState('main');
+  const pageRef=useRef(null),mainScroll=useRef(0),noticeId=useRef(0);
+  function showNotice(text,error=false){setNotice({text,error,id:++noticeId.current});}
+  function scrollContainer(){
+    let el=pageRef.current?.parentElement;
+    while(el&&el!==document.body){if(/auto|scroll/.test(getComputedStyle(el).overflowY))return el;el=el.parentElement;}
+    return document.scrollingElement;
+  }
+  function openPage(next){mainScroll.current=scrollContainer()?.scrollTop??0;setPage(next);}
+  useLayoutEffect(()=>{const el=scrollContainer();if(el)el.scrollTop=page==='main'?mainScroll.current:0;},[page]);
   const [clearing,setClearing]=useState(false);
   const [helpOpen,setHelpOpen]=useState(false);
   const introSeen=useRef(false);
   const dirty=!sameSettings(saved,draft);
+  useEffect(()=>{if(!notice||helpOpen)return;const timeout=window.setTimeout(()=>setNotice(current=>current?.id===notice.id?null:current),NOTICE_DURATION_MS);return()=>window.clearTimeout(timeout);},[notice,helpOpen]);
   useEffect(()=>{if(!dirty)return;const before=e=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',before);return()=>window.removeEventListener('beforeunload',before);},[dirty]);
-  function update(key,value){setDraft(s=>changePreference(s,key,value));setNotice('');}
-  function back(){if(!dirty||window.confirm(t.discard))onBack?.();}
+  function update(key,value){setDraft(s=>changePreference(s,key,value));setNotice(null);}
+  function back(){if(page!=='main'){setPage('main');return;}if(!dirty||window.confirm(t.discard))onBack?.();}
   function closeHelp(){setHelpOpen(false);introSeen.current=true;markIntroSeen();}
-  function save(){let result;try{result=controller.updateSettings(draft);}catch{setNotice(t.error);return;}const firstEnable=!enabledLanguages(saved).length&&enabledLanguages(result.value).length>0;if(firstEnable&&!introSeen.current&&!hasSeenIntro())setHelpOpen(true);setSaved(result.value);setDraft(result.value);setNotice(saveMessage(result,t));onSettingsChange?.(result.value);}
-  async function clear(){setClearing(true);setNotice('');try{const ok=await controller.clearCache();setNotice(ok?t.cleared:t.clearPartial);onCacheClear?.();}catch{setNotice(t.error);}finally{setClearing(false);}}
-  return <main className="spd-page" aria-labelledby={`${id}-title`}>
-    <header className="spd-header"><button type="button" className="spd-icon-button spd-back" onClick={back} aria-label={t.back}><ChevronLeft size={24} strokeWidth={1.8}/></button><h1 id={`${id}-title`}>{t.title}</h1><button type="button" className="spd-icon-button" onClick={()=>setHelpOpen(true)} aria-label={t.help}><CircleHelp size={21} strokeWidth={1.65}/></button></header>
-    <div className="spd-body">
+  function save(){let result;try{result=controller.updateSettings(draft);}catch{showNotice(t.error,true);return;}const firstEnable=!enabledLanguages(saved).length&&enabledLanguages(result.value).length>0;if(firstEnable&&!introSeen.current&&!hasSeenIntro())setHelpOpen(true);setSaved(result.value);setDraft(result.value);showNotice(saveMessage(result,t),!result.persisted);onSettingsChange?.(result.value);}
+  async function clear(){setClearing(true);setNotice(null);try{const ok=await controller.clearCache();showNotice(ok?t.cleared:t.clearPartial,!ok);onCacheClear?.();}catch{showNotice(t.error,true);}finally{setClearing(false);}}
+  return <main ref={pageRef} className="spd-page" aria-labelledby={`${id}-title`}>
+    <header className="spd-header"><button type="button" className="spd-icon-button spd-back" onClick={back} aria-label={t.back}><ChevronLeft size={24} strokeWidth={1.8}/></button><h1 id={`${id}-title`}>{page==='main'?t.title:t[page]}</h1>{page==='main'&&<button type="button" className="spd-icon-button" onClick={()=>setHelpOpen(true)} aria-label={t.help}><CircleHelp size={21} strokeWidth={1.65}/></button>}</header>
+    <div className="spd-body" key={page}>
+      {page==='main'&&<>
       <section className="spd-section"><SectionTitle icon={BookOpen} featured description={t.languageHint}>{t.languages}</SectionTitle>
         <div className="spd-language-list">{['km','en'].map(l=><Choice key={l} label={t[l]} description={t[`${l}Desc`]} checked={draft.languages[l]} onChange={v=>update(l,v)} boxed leading={
   <img
@@ -81,13 +93,17 @@ export default function DictionarySettingsPage({controller,locale='en',versions=
       <section className="spd-section"><SectionTitle icon={ListChecks}>{t.checks}</SectionTitle><div className="spd-row-list">{CHECK_OPTIONS.map(k=><Choice key={k} label={t[k]} checked={draft[k]} onChange={v=>update(k,v)}/>)}</div></section>
       <section className="spd-section"><SectionTitle icon={Highlighter}>{t.appearance}</SectionTitle><fieldset className="spd-options spd-style-grid" aria-label={t.appearance}>{STYLE_OPTIONS.map(v=><Choice key={v} label={t[v]} type="radio" name={`${id}-style`} value={v} checked={draft.style===v} onChange={checked=>{if(checked)update('style',v);}} boxed leading={<StyleSymbol style={v}/>}/>)}</fieldset><DictionaryStylePreview settings={draft} t={t}/></section>
       <section className="spd-section"><SectionTitle icon={ScanLine}>{t.scan}</SectionTitle><fieldset className="spd-options spd-row-list" aria-label={t.scan}>{MODE_OPTIONS.map(v=><Choice key={v} label={t[v]} description={t[`${v}Desc`]} type="radio" name={`${id}-mode`} value={v} checked={draft.mode===v} onChange={checked=>{if(checked)update('mode',v);}} icon={MODE_ICONS[v]}/>)}</fieldset></section>
-      <section className="spd-section spd-more"><details className="spd-details"><summary><BookPlus size={19} strokeWidth={1.65} aria-hidden="true"/><span>{t.personal}</span><ChevronRight className="spd-chevron" size={17} aria-hidden="true"/></summary><PersonalDictionarySection controller={controller} t={t} onPersonalChange={onPersonalChange}/></details>
-        <details className="spd-details"><summary><Settings size={19} strokeWidth={1.65} aria-hidden="true"/><span>{t.local}</span><ChevronRight className="spd-chevron" size={17} aria-hidden="true"/></summary><div className="spd-detail-body spd-row-list"><Choice label={t.remember} checked={draft.remember} onChange={v=>update('remember',v)}/><Choice label={t.cacheResults} checked={draft.cacheResults} onChange={v=>update('cacheResults',v)}/></div></details>
-        <details className="spd-details"><summary><Database size={19} strokeWidth={1.65} aria-hidden="true"/><span>{t.storage}</span><ChevronRight className="spd-chevron" size={17} aria-hidden="true"/></summary><div className="spd-detail-body"><p className="spd-muted">{t.version}</p>{['km','en'].map(l=><div className="spd-version" key={l}><span>{t[l]}</span><span>{typeof versions?.[l]==='string'&&versions[l]?versions[l]:t.unavailable}</span></div>)}<button type="button" className="spd-secondary" disabled={clearing} onClick={clear}>{clearing?t.clearing:t.clear}</button></div></details>
+      <section className="spd-section spd-more" aria-label={t.moreSettings}>
+        {[[BookPlus,'personal'],[Settings,'local'],[Database,'storage']].map(([Icon,key])=><button key={key} type="button" className="spd-navigation-row" onClick={()=>openPage(key)}><Icon size={19} strokeWidth={1.65} aria-hidden="true"/><span>{t[key]}</span><ChevronRight size={17} aria-hidden="true"/></button>)}
       </section>
       <p className="spd-privacy"><ShieldCheck size={17} strokeWidth={1.65} aria-hidden="true"/>{t.privacy}</p>
+      </>}
+      {page==='personal'&&<PersonalDictionarySection controller={controller} t={t} onPersonalChange={onPersonalChange} onNotice={showNotice}/>}
+      {page==='local'&&<section className="spd-section"><SectionTitle icon={Settings} description={t.localHint}>{t.local}</SectionTitle><div className="spd-row-list"><Choice label={t.remember} description={t.rememberHint} checked={draft.remember} onChange={v=>update('remember',v)}/><Choice label={t.cacheResults} description={t.cacheHint} checked={draft.cacheResults} onChange={v=>update('cacheResults',v)}/></div></section>}
+      {page==='storage'&&<><section className="spd-section"><SectionTitle icon={Database}>{t.version}</SectionTitle>{['km','en'].map(l=><div className="spd-version" key={l}><span>{t[l]}</span><span>{typeof versions?.[l]==='string'&&versions[l]?versions[l]:t.unavailable}</span></div>)}</section><section className="spd-section"><SectionTitle icon={Database} description={t.clearHint}>{t.scanCache}</SectionTitle><button type="button" className="spd-secondary" disabled={clearing} onClick={clear}>{clearing?t.clearing:t.clear}</button></section><p className="spd-privacy"><ShieldCheck size={17} strokeWidth={1.65} aria-hidden="true"/>{t.privacy}</p></>}
     </div>
-    <footer className="spd-footer">{(notice||dirty)&&<p role="status" className="spd-message">{notice||t.unsaved}</p>}<div className="spd-line"><button type="button" className="spd-secondary" onClick={()=>{setDraft(normalizeLocalSettings());setNotice('');}}>{t.reset}</button><button type="button" className="spd-primary" onClick={save} disabled={!dirty||clearing}>{t.save}</button></div></footer>
+    {(page==='main'||page==='local')&&<footer className="spd-footer">{dirty&&<p role="status" className="spd-message">{t.unsaved}</p>}<div className="spd-line"><button type="button" className="spd-secondary" onClick={()=>{setDraft(current=>page==='local'?resetLocalPreferences(current):normalizeLocalSettings());setNotice(null);}}>{t.reset}</button><button type="button" className="spd-primary" onClick={save} disabled={!dirty||clearing}>{t.save}</button></div></footer>}
+    {notice&&!helpOpen&&<div key={notice.id} className="spd-notice-layer"><div className="spd-notice" role={notice.error?'alert':'status'} style={{'--spd-notice-duration':`${NOTICE_DURATION_MS}ms`}}>{notice.error?<Info size={23} strokeWidth={1.7}/>:<Check size={25} strokeWidth={2}/>}<span>{notice.text}</span></div></div>}
     <HelpDialog open={helpOpen} onClose={closeHelp} t={t} id={id}/>
   </main>;
 }
