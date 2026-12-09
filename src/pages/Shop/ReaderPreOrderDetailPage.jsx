@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, BookOpen, RefreshCw } from 'lucide-react'
+import { ArrowLeft, RefreshCw } from 'lucide-react'
+import PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { fetchReaderPreOrderDetail } from '../../services/readerPreOrderApi'
 import { readerPreOrderDate, readerPreOrderEditions, readerPreOrderIsOpen, readerPreOrderMoney, readerPreOrderRoute, readerPreOrderText } from '../../utils/readerPreOrderUi'
@@ -42,7 +43,7 @@ export default function ReaderPreOrderDetailPage() {
   const open = readerPreOrderIsOpen(record)
   const selected = editions.find(item => item.key === edition)
   const available = open && selected && Number(selected.available) >= 1 && (record?.delivery_companies?.length || 0) > 0
-  const cover = record?.book?.cover_url || record?.banner_url || ''
+  const cover = record?.banner_url || record?.book?.cover_url || ''
 
   return (
     <main className="min-h-[100dvh] bg-white pb-[calc(110px+env(safe-area-inset-bottom))] text-[#222]">
@@ -55,9 +56,7 @@ export default function ReaderPreOrderDetailPage() {
         {loading ? <p role="status" className="py-20 text-center text-[13px] text-[#777]">{t('loadingDetails')}</p> : error ? <p role="alert" className="mt-12 rounded-xl bg-[#faf7f6] p-4 text-[13px] text-[#804d44]">{error}</p> : record ? (
           <div className="mt-5 space-y-5">
             <div className="overflow-hidden rounded-[16px] border border-[#e8e8e8]">
-              <div className="flex min-h-[240px] items-center justify-center bg-[#f7f7f7] p-4">
-                {cover ? <img src={cover} alt="" className="max-h-[340px] max-w-full object-contain" /> : <BookOpen size={36} className="text-[#aaa]" />}
-              </div>
+              <PreOrderImageGallery campaign={record} fallback={cover} language={language} />
               <div className="p-4">
                 <span className="rounded-full bg-[#f7f4eb] px-2.5 py-1 text-[10px] font-semibold text-[#66501d]">{t(record.status === 'active' ? 'active' : 'scheduled')}</span>
                 <h2 className="mt-3 break-words text-[20px] font-bold">{record.book?.title || record.title}</h2>

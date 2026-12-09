@@ -46,6 +46,9 @@ export default function AuthorPreOrderRecordBookList({ books = [], language = 'e
                 <div className="min-w-0 flex-1">
                   <p className="text-[10px] font-medium text-[#888]">{t.book} {index + 1}</p>
                   <p className="mt-1 break-words text-[14px] font-bold leading-5 text-[#202020]">{book.title || '—'}</p>
+                  {book.genre ? <p className="mt-1 break-words text-[11px] text-[#777]">{book.genre}</p> : null}
+                  {book.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[12px] text-[#555]">{book.description}</p> : null}
+                  {book.author_note ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] text-[#777]">{book.author_note}</p> : null}
                   <p className="mt-2 text-[11px] text-[#777]">{[book.editions?.standard?.enabled && t.standard, book.editions?.limited?.enabled && t.limited].filter(Boolean).join(' · ') || t.disabled}</p>
                 </div>
               </div>

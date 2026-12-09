@@ -5,6 +5,7 @@ import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooter
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { authorPreOrderText, campaignStatus } from '../../utils/authorPreOrderRules'
 import { fetchAuthorPreOrder, verifyAuthorPreOrderAccess } from '../../services/authorPreOrder.service'
+import PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'
 import AuthorPreOrderRecordBookList from '../../components/author/preorder/AuthorPreOrderRecordBookList'
 import AuthorPreOrderRecordDelivery from '../../components/author/preorder/AuthorPreOrderRecordDelivery'
 import AuthorPreOrderRecordPaidSummary from '../../components/author/preorder/AuthorPreOrderRecordPaidSummary'
@@ -69,7 +70,7 @@ export default function AuthorPreOrderRecordPage() {
         ) : campaign ? (
           <div className="mt-3 space-y-4">
             <section className="overflow-hidden rounded-[17px] border border-[#e7e7e7] bg-white">
-              {image ? <div className="flex max-h-[320px] min-h-[140px] items-center justify-center bg-[#f7f7f7] p-3"><img src={image} alt="" className="max-h-[290px] max-w-full object-contain" /></div> : null}
+              <PreOrderImageGallery campaign={campaign} fallback={image} language={language} />
               <div className="p-4">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] font-medium text-[#888]">{t.storyRecord}</p>

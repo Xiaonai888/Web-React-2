@@ -160,6 +160,11 @@ export default function AuthorPreOrderCreatePage() {
   const [imagePreviews, setImagePreviews] = useState({})
   const [editingBookId, setEditingBookId] = useState('')
   const saveLock = useRef(false)
+  const dirtyRef = useRef(false)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const leaveCopy = language === 'km'
+    ? { title: 'រក្សាទុកការកែប្រែ?', help: 'អ្នកមានព័ត៌មានមិនទាន់រក្សាទុក។', save: 'រក្សាទុកព្រាង', discard: 'បោះបង់', cancel: 'បន្តកែ' }
+    : { title: 'Save your changes?', help: 'You have unsaved changes.', save: 'Save Draft', discard: 'Discard', cancel: 'Cancel' }
   const copy = EDITOR_COPY[language] || EDITOR_COPY.en
   const fileRef = useRef(new Map())
   const urlRef = useRef(new Map())
@@ -173,6 +178,8 @@ export default function AuthorPreOrderCreatePage() {
     }).then(data => {
       if (!mounted) return
       if (data) setCampaign(normalizeLoadedCampaign(data))
+      dirtyRef.current = false
+      setLeaveOpen(false)
 setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       setAccess('allowed')
     }).catch(err => {
@@ -188,13 +195,40 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     urlRef.current.clear()
   }, [])
 
+  useEffect(() => {
+    const warn = event => {
+      if (!dirtyRef.current && !saveLock.current) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [])
+
+  function requestLeave() {
+    if (saveLock.current) return
+    if (dirtyRef.current) setLeaveOpen(true)
+    else navigate('/author/page/pre-order')
+  }
+
+  function discardAndLeave() {
+    if (saveLock.current) return
+    dirtyRef.current = false
+    setLeaveOpen(false)
+    navigate('/author/page/pre-order', { replace: true })
+  }
+
   function patch(data) {
+    if (saveLock.current) return
+    dirtyRef.current = true
     setCampaign(current => ({ ...current, ...data }))
     setError('')
     setSuccess('')
   }
 
   function updateBook(clientId, changes) {
+    if (saveLock.current) return
+    dirtyRef.current = true
     setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === clientId ? { ...book, ...changes } : book) }))
     setError('')
   }
@@ -218,7 +252,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       urlRef.current.set(key, preview)
       images.push(preview)
     }
-    setGallery(images)
+    if (images.length !== getPreOrderImageUrls(campaign).length) setGallery(images)
     if (rejected) setError(`${copy.limit}. ${copy.invalidImage}`)
   }
 
@@ -248,6 +282,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     const preview = URL.createObjectURL(file)
     urlRef.current.set(key, preview)
     fileRef.current.set(key, file)
+    dirtyRef.current = true
     setImagePreviews(current => ({ ...current, [key]: preview }))
     setError('')
   }
@@ -258,6 +293,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     if (previous) URL.revokeObjectURL(previous)
     urlRef.current.delete(key)
     fileRef.current.delete(key)
+    dirtyRef.current = true
     setImagePreviews(current => { const next = { ...current }; delete next[key]; return next })
     setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === key ? { ...book, cover_url: '' } : book) }))
   }
@@ -285,7 +321,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     return result
   }
 
-  async function save(publish = false) {
+  async function save(publish = false, leaveAfterSave = false) {
     if (saveLock.current || busy || access !== 'allowed') return
     setError('')
     setSuccess('')
@@ -318,6 +354,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       }
       const ready = await uploadPendingImages(campaign)
       const saved = await saveAuthorPreOrderDraft(ready, { id: recordId })
+      dirtyRef.current = false
       setRecordId(saved.id)
       setSavedInstruction(String(saved.buyer_note_instruction || ''))
       setCampaign(current => ({ ...current, id: saved.id }))
@@ -327,6 +364,9 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       if (publish) {
         await publishAuthorPreOrder(saved.id)
         setSuccess(text('published'))
+        navigate('/author/page/pre-order', { replace: true })
+      } else if (leaveAfterSave) {
+        setLeaveOpen(false)
         navigate('/author/page/pre-order', { replace: true })
       } else {
         setSuccess(text('draftSaved'))
@@ -375,7 +415,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     <main className="min-h-[100dvh] bg-white pb-[calc(102px+env(safe-area-inset-bottom))] text-[#171717]">
       <div className="mx-auto max-w-[720px] px-4 pt-3 sm:px-6">
         <header className="mb-4 flex h-12 items-center gap-3">
-          <button type="button" disabled={busy} onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#f4f4f4]"><ChevronLeft size={24} /></button>
+          <button type="button" disabled={busy} onClick={requestLeave} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#f4f4f4]"><ChevronLeft size={24} /></button>
           <h1 className="min-w-0 flex-1 truncate text-[19px] font-bold">{campaignId ? text('editTitle') : text('createTitle')}</h1>
         </header>
         {access === 'checking' ? <p className="py-16 text-center text-[13px] text-[#777]">{text('loading')}</p> : access === 'denied' ? (
@@ -445,6 +485,18 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
           </fieldset>
         )}
       </div>
+      {leaveOpen ? <div className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/45 p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="preorder-leave-title" className="w-full max-w-[380px] rounded-2xl bg-white p-5 shadow-xl">
+          <h2 id="preorder-leave-title" className="text-[17px] font-bold">{leaveCopy.title}</h2>
+          <p className="mt-2 text-[13px] text-[#666]">{leaveCopy.help}</p>
+          {error ? <p role="alert" className="mt-3 break-words text-[12px] text-red-700">{error}</p> : null}
+          <div className="mt-5 space-y-2">
+            <button type="button" disabled={busy} onClick={() => save(false, true)} className="w-full rounded-xl bg-[#ffcc28] py-3 text-[13px] font-bold disabled:opacity-50">{busy ? text('saving') : leaveCopy.save}</button>
+            <button type="button" disabled={busy} onClick={discardAndLeave} className="w-full rounded-xl border border-[#ddd] py-3 text-[13px] font-semibold text-red-700 disabled:opacity-50">{leaveCopy.discard}</button>
+            <button type="button" disabled={busy} onClick={() => setLeaveOpen(false)} className="w-full rounded-xl border border-[#ddd] py-3 text-[13px] font-semibold disabled:opacity-50">{leaveCopy.cancel}</button>
+          </div>
+        </section>
+      </div> : null}
       {access === 'allowed' ? <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ebebeb] bg-white px-4 py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
         <div className="mx-auto flex max-w-[688px] gap-3">
           <button type="button" disabled={busy} onClick={() => save(false)} className="min-w-0 flex-1 rounded-[13px] border border-[#dadada] bg-[#f7f7f7] px-3 py-3 text-[13px] font-bold text-[#222] disabled:opacity-50">{busy ? text('saving') : text('saveDraft')}</button>
