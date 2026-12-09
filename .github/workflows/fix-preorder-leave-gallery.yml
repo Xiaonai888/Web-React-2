@@ -1,0 +1,156 @@
+name: Pre-order Leave Guard and Gallery Display
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: preorder-leave-gallery-main
+  cancel-in-progress: false
+jobs:
+  fix:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Apply scoped changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object src/pages/Author/AuthorPreOrderCreatePage.jsx)" = 'bc0b6ac24b303590064d9c11151701e93fb37f34' || { echo 'Create page changed; stop without pushing.'; exit 1; }
+          python3 - <<'PYCODE'
+          from pathlib import Path
+
+          def edit(path, changes):
+              p=Path(path); s=p.read_text(encoding='utf-8')
+              for old,new in changes:
+                  if s.count(old)!=1: raise SystemExit(f'Unexpected source {path}: {old[:120]!r}; no push')
+                  s=s.replace(old,new,1)
+              p.write_text(s,encoding='utf-8')
+
+          page='src/pages/Author/AuthorPreOrderCreatePage.jsx'
+          edit(page,[
+          ('  const saveLock = useRef(false)', '''  const saveLock = useRef(false)
+            const dirtyRef = useRef(false)
+            const [leaveOpen, setLeaveOpen] = useState(false)
+            const leaveCopy = language === 'km'
+              ? { title: 'រក្សាទុកការកែប្រែ?', help: 'អ្នកមានព័ត៌មានមិនទាន់រក្សាទុក។', save: 'រក្សាទុកព្រាង', discard: 'បោះបង់', cancel: 'បន្តកែ' }
+              : { title: 'Save your changes?', help: 'You have unsaved changes.', save: 'Save Draft', discard: 'Discard', cancel: 'Cancel' }'''),
+          ('      if (data) setCampaign(normalizeLoadedCampaign(data))', '''      if (data) setCampaign(normalizeLoadedCampaign(data))
+                dirtyRef.current = false
+                setLeaveOpen(false)'''),
+          ('  function patch(data) {\n    setCampaign', '''  useEffect(() => {
+              const warn = event => {
+                if (!dirtyRef.current && !saveLock.current) return
+                event.preventDefault()
+                event.returnValue = ''
+              }
+              window.addEventListener('beforeunload', warn)
+              return () => window.removeEventListener('beforeunload', warn)
+            }, [])
+
+            function requestLeave() {
+              if (saveLock.current) return
+              if (dirtyRef.current) setLeaveOpen(true)
+              else navigate('/author/page/pre-order')
+            }
+
+            function discardAndLeave() {
+              if (saveLock.current) return
+              dirtyRef.current = false
+              setLeaveOpen(false)
+              navigate('/author/page/pre-order', { replace: true })
+            }
+
+            function patch(data) {
+              if (saveLock.current) return
+              dirtyRef.current = true
+              setCampaign'''),
+          ('  function updateBook(clientId, changes) {\n    setCampaign', '  function updateBook(clientId, changes) {\n    if (saveLock.current) return\n    dirtyRef.current = true\n    setCampaign'),
+          ('    setGallery(images)\n    if (rejected)', '    if (images.length !== getPreOrderImageUrls(campaign).length) setGallery(images)\n    if (rejected)'),
+          ('    setImagePreviews(current => ({ ...current, [key]: preview }))', '    dirtyRef.current = true\n    setImagePreviews(current => ({ ...current, [key]: preview }))'),
+          ('    setImagePreviews(current => { const next = { ...current }; delete next[key]; return next })','    dirtyRef.current = true\n    setImagePreviews(current => { const next = { ...current }; delete next[key]; return next })'),
+          ('  async function save(publish = false) {','  async function save(publish = false, leaveAfterSave = false) {'),
+          ('      setRecordId(saved.id)','      dirtyRef.current = false\n      setRecordId(saved.id)'),
+          ("      } else {\n        setSuccess(text('draftSaved'))\n        if (!recordId) navigate", "      } else if (leaveAfterSave) {\n        setLeaveOpen(false)\n        navigate('/author/page/pre-order', { replace: true })\n      } else {\n        setSuccess(text('draftSaved'))\n        if (!recordId) navigate"),
+          ("onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')}","onClick={requestLeave} aria-label={text('back')}"),
+          ('      {access === \'allowed\' ? <div className="fixed inset-x-0 bottom-0 z-30', '''      {leaveOpen ? <div className="fixed inset-0 z-[7000] flex items-center justify-center bg-black/45 p-4">
+                  <section role="dialog" aria-modal="true" aria-labelledby="preorder-leave-title" className="w-full max-w-[380px] rounded-2xl bg-white p-5 shadow-xl">
+                    <h2 id="preorder-leave-title" className="text-[17px] font-bold">{leaveCopy.title}</h2>
+                    <p className="mt-2 text-[13px] text-[#666]">{leaveCopy.help}</p>
+                    {error ? <p role="alert" className="mt-3 break-words text-[12px] text-red-700">{error}</p> : null}
+                    <div className="mt-5 space-y-2">
+                      <button type="button" disabled={busy} onClick={() => save(false, true)} className="w-full rounded-xl bg-[#ffcc28] py-3 text-[13px] font-bold disabled:opacity-50">{busy ? text('saving') : leaveCopy.save}</button>
+                      <button type="button" disabled={busy} onClick={discardAndLeave} className="w-full rounded-xl border border-[#ddd] py-3 text-[13px] font-semibold text-red-700 disabled:opacity-50">{leaveCopy.discard}</button>
+                      <button type="button" disabled={busy} onClick={() => setLeaveOpen(false)} className="w-full rounded-xl border border-[#ddd] py-3 text-[13px] font-semibold disabled:opacity-50">{leaveCopy.cancel}</button>
+                    </div>
+                  </section>
+                </div> : null}
+                {access === 'allowed' ? <div className="fixed inset-x-0 bottom-0 z-30'''),
+          ])
+
+          component='src/components/author/preorder/PreOrderImageGallery.jsx'
+          p=Path(component)
+          if p.exists(): raise SystemExit('Gallery component already exists; stop')
+          p.write_text('''import { useState } from 'react'
+          import { BookOpen } from 'lucide-react'
+          import { getPreOrderImageUrls } from '../../../utils/authorPreOrderRules'
+
+          export default function PreOrderImageGallery({ campaign, fallback = '', language = 'en' }) {
+            const images = getPreOrderImageUrls(campaign).filter(url => /^https:\\/\\/[^\\s]+$/i.test(url)).slice(0, 10)
+            if (!images.length && fallback) images.push(fallback)
+            const [selected, setSelected] = useState('')
+            const current = images.includes(selected) ? selected : images[0]
+            const label = language === 'km' ? 'រូបភាព' : 'Image'
+            return (
+              <div className="bg-[#f7f7f7] p-3">
+                <div className="flex min-h-[140px] items-center justify-center">
+                  {current ? <img src={current} alt={label} className="max-h-[340px] max-w-full object-contain" /> : <BookOpen size={36} className="text-[#aaa]" />}
+                </div>
+                {images.length > 1 ? <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+                  {images.map((url, index) => <button key={url} type="button" aria-label={`${label} ${index + 1}`} aria-pressed={current === url} onClick={() => setSelected(url)} className={`h-20 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-white ${current === url ? 'border-[#d4ab23]' : 'border-transparent'}`}><img src={url} alt="" loading="lazy" className="h-full w-full object-contain" /></button>)}
+                </div> : null}
+              </div>
+            )
+          }
+          ''',encoding='utf-8')
+
+          edit('src/pages/Author/AuthorPreOrderRecordPage.jsx',[
+          ("import AuthorPreOrderRecordBookList from", "import PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'\nimport AuthorPreOrderRecordBookList from"),
+          ('              {image ? <div className="flex max-h-[320px] min-h-[140px] items-center justify-center bg-[#f7f7f7] p-3"><img src={image} alt="" className="max-h-[290px] max-w-full object-contain" /></div> : null}', '              <PreOrderImageGallery campaign={campaign} fallback={image} language={language} />'),
+          ])
+          edit('src/pages/Shop/ReaderPreOrderDetailPage.jsx',[
+          ("import { ArrowLeft, BookOpen, RefreshCw } from 'lucide-react'", "import { ArrowLeft, RefreshCw } from 'lucide-react'\nimport PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'"),
+          ('  const cover = record?.book?.cover_url || record?.banner_url || \'\'', "  const cover = record?.banner_url || record?.book?.cover_url || ''"),
+          ('''              <div className="flex min-h-[240px] items-center justify-center bg-[#f7f7f7] p-4">
+                          {cover ? <img src={cover} alt="" className="max-h-[340px] max-w-full object-contain" /> : <BookOpen size={36} className="text-[#aaa]" />}
+                        </div>''','              <PreOrderImageGallery campaign={record} fallback={cover} language={language} />'),
+          ])
+          edit('src/components/author/preorder/AuthorPreOrderRecordBookList.jsx',[
+          ('                  <p className="mt-2 text-[11px] text-[#777]">{[book.editions?', '''                  {book.genre ? <p className="mt-1 break-words text-[11px] text-[#777]">{book.genre}</p> : null}
+                            {book.description ? <p className="mt-2 whitespace-pre-wrap break-words text-[12px] text-[#555]">{book.description}</p> : null}
+                            {book.author_note ? <p className="mt-2 whitespace-pre-wrap break-words text-[11px] text-[#777]">{book.author_note}</p> : null}
+                            <p className="mt-2 text-[11px] text-[#777]">{[book.editions?'''),
+          ])
+          PYCODE
+          git diff --check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci
+      - name: Production build
+        run: npm run build
+      - name: Commit only after successful build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- src/pages/Author/AuthorPreOrderCreatePage.jsx src/pages/Author/AuthorPreOrderRecordPage.jsx src/pages/Shop/ReaderPreOrderDetailPage.jsx src/components/author/preorder/AuthorPreOrderRecordBookList.jsx src/components/author/preorder/PreOrderImageGallery.jsx
+          git diff --cached --check
+          git diff --cached --stat
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Guard unsaved pre-order changes and display gallery'
+          git push origin HEAD:main
