@@ -26,8 +26,10 @@ function Editor({routeId}){
   const draftKey=`shadow_cr_editor_v1:${encodeURIComponent(getReaderSessionIdentity(token)?.userId||'')}:new`
   const [draft,setDraft]=useState(()=>id?{name:'',visibility:'private'}:readDraft(draftKey)||{name:'',visibility:'private'})
   const [structure,setStructure]=useState(null),[data,setData]=useState(null),[page,setPage]=useState(1),[reload,setReload]=useState(0),[loading,setLoading]=useState(Boolean(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dialog,setDialog]=useState(null),[purchase,setPurchase]=useState(false),[status,setStatus]=useState('')
-  const [mode,setMode]=useState('structure')
-  const locked=useRef(false),alive=useRef(false),initialized=useRef(false)
+  const [mode,setMode]=useState('structure'),[metaConflict,setMetaConflict]=useState(false),[leaveOpen,setLeaveOpen]=useState(false)
+  const locked=useRef(false),alive=useRef(false),metaBase=useRef(null),draftRef=useRef(draft)
+  draftRef.current=draft
+  const conflictCopy=dict===km?['ឈ្មោះ ឬសិទ្ធិមើលត្រូវបានកែពីឧបករណ៍ផ្សេង។ សូមប្រើទិន្នន័យចុងក្រោយ មុនកែឡើងវិញ។','ប្រើទិន្នន័យចុងក្រោយ','ការកែប្រែមិនទាន់រក្សាទុក','បោះបង់ការកែប្រែ']:['Name or visibility changed in another session. Load the latest values before editing again.','Use latest values','Unsaved changes','Discard']
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
   useEffect(()=>{
     if(!id)return
@@ -36,20 +38,33 @@ function Editor({routeId}){
     api.fetchStructure(id,{token,signal:controller.signal}).then(async r=>{
       const members=await api.fetchMembers(id,{token,page,signal:controller.signal});if(controller.signal.aborted)return
       if(r.structure.revision!==members.revision)throw new Error(text('refreshConflict'))
-      setStructure(r.structure);setData(members);if(!initialized.current){setDraft({name:r.structure.name,visibility:r.structure.visibility});initialized.current=true}
+      const latest={name:r.structure.name,visibility:r.structure.visibility},previous=metaBase.current,local=draftRef.current
+      const equal=(a,b)=>a&&b&&a.name===b.name&&a.visibility===b.visibility
+      // A clean editor follows the server. Never rebase dirty metadata over a remote change silently.
+      if(!previous||equal(local,previous)||equal(local,latest)){draftRef.current=latest;setDraft(latest);setMetaConflict(false)}
+      else if(!equal(previous,latest))setMetaConflict(true)
+      metaBase.current=latest
+      setStructure(r.structure);setData(members)
+      if(!members.items.length&&page>1)setPage(p=>Math.max(1,p-1))
     }).catch(e=>{if(!controller.signal.aborted)setError(e.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
     return()=>controller.abort()
   },[id,page,reload,token])
   const dirty=id?Boolean(structure&&(draft.name!==structure.name||draft.visibility!==structure.visibility)):Boolean(draft.name.trim()||draft.visibility!=='private')
   useEffect(()=>{if(!id&&isActiveReaderSession(token)){try{localStorage.setItem(draftKey,JSON.stringify(draft))}catch{}}},[draft,id,token,draftKey])
   useEffect(()=>{if(!dirty)return;const prevent=e=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',prevent);return()=>window.removeEventListener('beforeunload',prevent)},[dirty])
-  function back(){if(busy)return;if(id&&dirty&&!window.confirm(text('leave')))return;navigate(CR_PATH)}
+  function back(){if(busy)return;if(dirty&&!(!id&&draft.request_id)){setLeaveOpen(true);return}navigate(CR_PATH)}
+  function discardAndLeave(){
+    if(busy||(!id&&draft.request_id))return
+    if(!id){try{localStorage.removeItem(draftKey)}catch{setError(text('draftError'));setLeaveOpen(false);return}}
+    navigate(CR_PATH)
+  }
+  function useLatest(){if(!structure||busy)return;const latest={name:structure.name,visibility:structure.visibility};draftRef.current=latest;setDraft(latest);setMetaConflict(false);setError('')}
   const refresh=()=>setReload(x=>x+1)
   async function run(fn,done){if(locked.current||!isActiveReaderSession(token))return;locked.current=true;setBusy(true);setError('');setStatus('');try{const r=await fn();if(alive.current&&isActiveReaderSession(token))done(r)}catch(e){if(alive.current)setError(e.message||text('failed'))}finally{locked.current=false;if(alive.current)setBusy(false)}}
-  function save(){if(!draft.name.trim()||loading||busy)return
-    if(!id){void run(async()=>{const payload={name:draft.name.trim(),visibility:draft.visibility,request_id:draft.request_id||crRequestId()};try{localStorage.setItem(draftKey,JSON.stringify(payload));setDraft(payload)}catch{throw new Error(text('draftError'))}return api.createStructure(payload,{token})},r=>{try{localStorage.removeItem(draftKey)}catch{};navigate(crEditorPath(r.id),{replace:true})});return}
+  function save(leaveAfter=false){if(!draft.name.trim()||loading||busy||metaConflict)return
+    if(!id){void run(async()=>{const payload={name:draft.name.trim(),visibility:draft.visibility,request_id:draft.request_id||crRequestId()};try{localStorage.setItem(draftKey,JSON.stringify(payload));setDraft(payload)}catch{throw new Error(text('draftError'))}return api.createStructure(payload,{token})},r=>{try{localStorage.removeItem(draftKey)}catch{};navigate(leaveAfter?CR_PATH:crEditorPath(r.id),{replace:true})});return}
     if(!structure||!data||!dirty)return
-    void run(()=>api.updateStructure(id,{name:draft.name.trim(),visibility:draft.visibility,revision:structure.revision},{token}),r=>{const clean={name:draft.name.trim(),visibility:draft.visibility};setDraft(clean);setStructure(s=>({...s,...clean,revision:r.revision}));setStatus(text('saved'));refresh()})
+    void run(()=>api.updateStructure(id,{name:draft.name.trim(),visibility:draft.visibility,revision:structure.revision},{token}),r=>{const clean={name:draft.name.trim(),visibility:draft.visibility};metaBase.current=clean;draftRef.current=clean;setDraft(clean);setMetaConflict(false);setStructure(s=>({...s,...clean,revision:r.revision}));setStatus(text('saved'));if(leaveAfter)navigate(CR_PATH);else refresh()})
   }
   const pending=id&&readPendingRelationshipPurchase('member',id,token),full=data&&data.used>=data.limit,hard=full&&data.limit>=CR_POLICY.maxMembers
   function openAdd(anchor,position='below'){if(!data||loading||busy)return;if(pending||(full&&!hard)){setPurchase(true);return}if(hard)return;setError('');setDialog({anchor,position})}
@@ -59,7 +74,9 @@ function Editor({routeId}){
     <header className="-ml-3 flex min-h-14 items-center gap-2"><button type="button" onClick={back} disabled={busy} aria-label={text('back')} className="flex h-10 w-10 items-center justify-center rounded-full"><ChevronLeft size={26}/></button><h1 className="min-w-0 flex-1 break-words text-xl font-bold">{id?structure?.name||text('edit'):text('newStructure')}</h1></header>
     {loading&&<p role="status" className="text-sm text-gray-500">{text('loading')}</p>}
     {(!id||structure)&&<section className="space-y-3"><label className="block space-y-1 text-sm"><span>{text('structureName')} *</span><input className={inputClass} value={draft.name} disabled={busy||loading||(!id&&Boolean(draft.request_id))} onChange={e=>setDraft(d=>({...d,name:crTrimTo(e.target.value,200)}))}/></label><fieldset disabled={busy||loading||(!id&&Boolean(draft.request_id))}><legend className="mb-1 text-sm">{text('private')} / {text('public')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border p-3 text-sm"><input type="radio" name="cr-visibility" checked={draft.visibility===v} onChange={()=>setDraft(d=>({...d,visibility:v}))}/>{text(v)}</label>)}</div></fieldset>
-    {!id&&draft.request_id&&<p className="text-xs text-amber-700">{text('retryCreate')}</p>}<button type="button" disabled={busy||loading||!draft.name.trim()||(id&&(!dirty||!data))} onClick={save} className="w-full rounded-xl bg-[#171923] p-3 font-semibold text-white disabled:opacity-40">{text(busy?'loading':'save')}</button></section>}
+    {!id&&draft.request_id&&<p className="text-xs text-amber-700">{text('retryCreate')}</p>}<button type="button" disabled={busy||loading||metaConflict||!draft.name.trim()||(id&&(!dirty||!data))} onClick={()=>save()} className="w-full rounded-xl bg-[#171923] p-3 font-semibold text-white disabled:opacity-40">{text(busy?'loading':'save')}</button></section>}
+    {metaConflict&&<div role="alert" className="space-y-2 rounded-xl border border-amber-300 p-3 text-sm text-amber-800"><p>{conflictCopy[0]}</p><button type="button" onClick={useLatest} disabled={busy||loading} className="font-medium underline">{conflictCopy[1]}</button></div>}
+    {leaveOpen&&<div role="dialog" aria-modal="true" aria-label={conflictCopy[2]} className="fixed inset-0 z-[220] flex items-center justify-center bg-black/40 p-4"><div className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-lg"><h2 className="font-semibold">{conflictCopy[2]}</h2><button type="button" disabled={busy||loading||metaConflict||!draft.name.trim()||(id&&!data)} onClick={()=>{setLeaveOpen(false);save(true)}} className="w-full rounded-xl bg-[#171923] p-3 text-sm font-semibold text-white disabled:opacity-40">{text('save')}</button><button type="button" disabled={busy||(!id&&Boolean(draft.request_id))} onClick={discardAndLeave} className="w-full rounded-xl border p-3 text-sm text-red-600 disabled:opacity-40">{conflictCopy[3]}</button><button type="button" onClick={()=>setLeaveOpen(false)} disabled={busy} className="w-full rounded-xl border p-3 text-sm">{text('cancel')}</button></div></div>}
     {data&&<><div className="flex items-center justify-between border-t pt-3"><h2 className="font-semibold">{text('members')}</h2><span className="text-sm text-gray-500">{data.used} / {data.limit} {text('members')}</span></div>
       {(!data.used||full||pending)&&<button type="button" disabled={busy||loading||(hard&&!pending)} onClick={()=>openAdd(null)} className="flex w-full items-center justify-center gap-2 rounded-xl border p-3 font-medium disabled:opacity-40"><Plus size={18}/>{pending?text('retryPurchase'):hard?text('limit'):text('addMember')}{full&&!hard&&!pending&&<><img src="/assets/Icons/Diamond.svg" alt="" className="h-5 w-5"/>1</>}</button>}
       <nav className="grid grid-cols-2 border-b" aria-label="Editor view">{[['structure',Network,base('relationships')],['list',List,text('list')]].map(([key,Icon,label])=><button key={key} type="button" disabled={busy||loading} aria-pressed={mode===key} onClick={()=>setMode(key)} className={`flex items-center justify-center gap-2 border-b-2 p-3 text-sm ${mode===key?'border-[#7945E7] text-[#7945E7]':'border-transparent text-gray-500'}`}><Icon size={18}/>{key==='structure'?(dict===km?'រចនាសម្ព័ន្ធ':'Structure'):label}</button>)}</nav>
