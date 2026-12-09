@@ -57,6 +57,37 @@ const API_BASE_URL =
 
 const EMPTY_EPISODES = Object.freeze([])
 
+function normalizeCommentCount(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  if (typeof value === 'string' && !value.trim()) return null
+  const count = Number(value)
+  return Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
+function readEpisodeTotals(value, requestedIds) {
+  const totals = new Map()
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return totals
+  const allowed = new Set(requestedIds)
+  for (const [id, rawCount] of Object.entries(value)) {
+    if (!allowed.has(id)) continue
+    const count = normalizeCommentCount(rawCount)
+    if (count !== null) totals.set(id, count)
+  }
+  return totals
+}
+
+function mergeEpisodeTotals(current, initial, server, episodeIds) {
+  const next = new Map(current)
+  for (const id of episodeIds) {
+    if (!server.has(id)) continue
+    const initialTotal = initial.get(id) ?? 0
+    // Do not overwrite a comment count updated while the request was in flight.
+    if ((current.get(id) ?? initialTotal) !== initialTotal) continue
+    next.set(id, server.get(id))
+  }
+  return next
+}
+
 function getPointerY(event) {
   if (event.touches?.length) return event.touches[0].clientY
   return event.clientY
@@ -105,7 +136,7 @@ export default function CommentsModal({
   const [episodeEchoTotal, setEpisodeEchoTotal] = useState(0)
   const [episodeLikeTotal, setEpisodeLikeTotal] = useState(0)
   const [selectedEpisodeId, setSelectedEpisodeId] = useState('')
-  const [episodeCommentTotals, setEpisodeCommentTotals] = useState({})
+  const [episodeCommentTotals, setEpisodeCommentTotals] = useState(() => new Map())
   const [storyCommentTotal, setStoryCommentTotal] = useState(0)
     const [keyboardViewport, setKeyboardViewport] = useState(null)
 
@@ -173,9 +204,7 @@ export default function CommentsModal({
         id: item.id || item.episode_id,
         episode_number: item.episode_number,
         total_comments:
-          episodeCommentTotals[
-            String(item.id || item.episode_id)
-          ] || 0,
+          episodeCommentTotals.get(String(item.id || item.episode_id).trim()) ?? 0,
       })),
     [episodeCommentTotals, episodeList]
   )
@@ -202,8 +231,8 @@ export default function CommentsModal({
   useEffect(() => {
     if (!open || targetType !== 'episode' || !episodeList.length) {
       setEpisodeCommentTotals((current) =>
-        Object.keys(current).length
-          ? {}
+        current.size
+          ? new Map()
           : current
       )
       return undefined
@@ -211,18 +240,12 @@ export default function CommentsModal({
 
     let ignore = false
 
-    const initialTotals = Object.fromEntries(
+    const initialTotals = new Map(
       episodeList.map((item) => [
-        String(item.id || item.episode_id),
-        Math.max(
-          0,
-          Number(
-            item.total_comments ||
-              item.comment_count ||
-              item.comments_count ||
-              0
-          )
-        ),
+        String(item.id || item.episode_id).trim(),
+        normalizeCommentCount(
+          item.total_comments ?? item.comment_count ?? item.comments_count ?? 0
+        ) ?? 0,
       ])
     )
 
@@ -267,60 +290,26 @@ export default function CommentsModal({
               !data.totals ||
               typeof data.totals !== 'object'
             ) {
-              return {}
+              return new Map()
             }
 
-            return data.totals
+            return readEpisodeTotals(data.totals, ids)
           } catch {
-            return {}
+            return new Map()
           }
         })
       )
 
       if (ignore) return
 
-      const serverTotals =
-        Object.assign({}, ...batchTotals)
+      const serverTotals = new Map()
+      for (const totals of batchTotals) {
+        for (const [id, count] of totals) serverTotals.set(id, count)
+      }
 
-      setEpisodeCommentTotals((current) => {
-        const next = { ...current }
-
-        for (const episodeId of episodeIds) {
-          if (
-            !Object.prototype.hasOwnProperty.call(
-              serverTotals,
-              episodeId
-            )
-          ) {
-            continue
-          }
-
-          const initialTotal = Math.max(
-            0,
-            Number(initialTotals[episodeId] || 0)
-          )
-          const currentTotal = Math.max(
-            0,
-            Number(
-              current[episodeId] ??
-                initialTotal
-            )
-          )
-
-          if (currentTotal !== initialTotal) {
-            continue
-          }
-
-          next[episodeId] = Math.max(
-            0,
-            Number(
-              serverTotals[episodeId] || 0
-            )
-          )
-        }
-
-        return next
-      })
+      setEpisodeCommentTotals((current) =>
+        mergeEpisodeTotals(current, initialTotals, serverTotals, episodeIds)
+      )
     }
 
     loadEpisodeCommentTotals()
@@ -418,16 +407,13 @@ export default function CommentsModal({
 
   const totalComments =
     targetType === 'episode'
-      ? Math.max(
-          0,
-          Number(
-            episodeCommentTotals[String(activeEpisodeId)] ??
-              activeEpisode?.total_comments ??
-              activeEpisode?.comment_count ??
-              activeEpisode?.comments_count ??
-              0
-          )
-        )
+      ? (normalizeCommentCount(
+          episodeCommentTotals.get(String(activeEpisodeId).trim()) ??
+            activeEpisode?.total_comments ??
+            activeEpisode?.comment_count ??
+            activeEpisode?.comments_count ??
+            0
+        ) ?? 0)
       : storyCommentTotal
 
   const totalEcho =
@@ -492,7 +478,7 @@ export default function CommentsModal({
 }
 
   const handleCommentTotalChange = (total) => {
-  const nextTotal = Math.max(0, Number(total || 0))
+  const nextTotal = normalizeCommentCount(total) ?? 0
 
   if (targetType === 'story') {
     setStoryCommentTotal(nextTotal)
@@ -501,11 +487,14 @@ export default function CommentsModal({
 
   if (targetType !== 'episode' || !activeEpisodeId) return
 
-  setEpisodeCommentTotals((current) =>
-    current[String(activeEpisodeId)] === nextTotal
-      ? current
-      : { ...current, [String(activeEpisodeId)]: nextTotal }
-  )
+  const id = String(activeEpisodeId).trim()
+  if (!id) return
+  setEpisodeCommentTotals((current) => {
+    if (current.get(id) === nextTotal) return current
+    const next = new Map(current)
+    next.set(id, nextTotal)
+    return next
+  })
 }
 
   const handleDragStart = (event) => {
