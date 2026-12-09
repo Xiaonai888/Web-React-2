@@ -1,82 +1,60 @@
-import { API_BASE_URL, getAuthToken } from '../config/api'
-import { isActiveReaderSession } from '../utils/readerActiveAccount'
-import { CR_POLICY, crId, crIdPath, crQuotaValid, crStructureValid } from '../utils/characterRelationshipRules'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ChevronLeft, Network, Plus, Pencil, Trash2, MoreVertical } from 'lucide-react'
+import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
+import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
+import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
+import { getAuthToken } from '../../config/api'
+import { isActiveReaderSession } from '../../utils/readerActiveAccount'
+import { CR_ROOT, CR_POLICY, crEditorPath, crLabelsPath, crText } from '../../utils/characterRelationshipRules'
+import { fetchStructures, deleteStructure } from '../../services/characterRelationships.service'
+import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
+import RelationshipSlotPurchase, { readPendingRelationshipPurchase } from '../../components/author/characters/relationships/RelationshipSlotPurchase'
 
-const ROOT = { owner: '/api/author-character-relationships', reader: '/api/reader-character-relationships' }
-const fail = (message, status, code) => Object.assign(new Error(message), { status, code })
-const invalid = () => fail('Invalid relationship response.', 503, 'CR_INVALID_RESPONSE')
-async function request(mode, path, { method = 'GET', body, signal, token = getAuthToken() } = {}) {
-  if (!isActiveReaderSession(token)) throw fail('Account changed. Please sign in again.', 401, 'CR_LOGIN_REQUIRED')
-  const response = await fetch(`${API_BASE_URL}${ROOT[mode]}${path}`, { method, signal, cache:'no-store', headers:{ Authorization:`Bearer ${token}`, ...(body === undefined ? {} : {'Content-Type':'application/json'}) }, ...(body === undefined ? {} : {body:JSON.stringify(body)}) })
-  if (!isActiveReaderSession(token)) throw fail('Account changed. Please sign in again.', 401, 'CR_LOGIN_REQUIRED')
-  const data = await response.json().catch(() => null)
-  if (!isActiveReaderSession(token)) throw fail('Account changed. Please sign in again.', 401, 'CR_LOGIN_REQUIRED')
-  if (!response.ok || data?.ok !== true) throw fail(data?.message || 'Relationship request failed.', response.status, data?.code)
-  return data
+const headerIcon='flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] hover:bg-[#F6F3FA] disabled:opacity-50'
+const smallButton='rounded-lg border border-[#E5E1EA] px-3 py-2 text-sm disabled:opacity-40'
+function StructureArt() {
+  return <svg viewBox="0 0 150 112" className="mx-auto h-full max-h-28 w-full" aria-hidden="true"><path d="M45 24H105 M75 24V56H30V81 M75 56V81 M75 56H120V81" fill="none" stroke="#BDB5CB" strokeWidth="1.5"/>{[[45,24],[105,24],[30,82],[75,82],[120,82]].map(([x,y])=><g key={`${x}-${y}`}><circle cx={x} cy={y} r="13" fill="#F1EDF7" stroke="#D3C9E2"/><circle cx={x} cy={y-4} r="4" fill="#AA9CBC"/><path d={`M${x-8} ${y+8}Q${x-8} ${y} ${x} ${y+1}Q${x+8} ${y} ${x+8} ${y+8}`} fill="#AA9CBC"/></g>)}</svg>
 }
-const owner = (path, options) => request('owner', path, options)
-const reader = (path, options) => request('reader', path, options)
-const structure = id => `/structures/${crIdPath(id)}`
-const member = (id, character) => `${structure(id)}/members/${crIdPath(character)}`
-const connection = (id, edge) => `${structure(id)}/connections/${crIdPath(edge)}`
-const qs = value => `?${new URLSearchParams(Object.entries(value).filter(([,v])=>v != null)).toString()}`
-const mutate = (path, method, body, options) => owner(path, {...options,method,body})
-function items(result, limit) {
-  if (!Array.isArray(result.items) || result.items.length > limit) throw invalid()
-  return result
+export default function CharacterRelationshipsPage() {
+  useAuthorPageFooterVisibility(false)
+  const session=useCharacterSessionKey()
+  return session?<Relationships key={session}/>:<main className="min-h-screen p-4"><CharacterAccountNotice/></main>
 }
-export async function fetchStructures({page=1,...options}={}) {
-  const data = items(await owner(`/structures${qs({page})}`,options),10)
-  if (!crQuotaValid(data.quota) || typeof data.has_more !== 'boolean' || data.items.some(s=>!crStructureValid(s))) throw invalid()
-  return data
-}
-export async function fetchStructure(id,options) {
-  const result = await owner(structure(id),options)
-  if (!crStructureValid(result.structure) || result.structure.id.toLowerCase() !== id.toLowerCase()) throw invalid()
-  return result
-}
-export async function createStructure(body,options) {
-  const result = await mutate('/structures','POST',body,options)
-  if (!crId(result.id) || !Number.isSafeInteger(result.revision)) throw invalid()
-  return result
-}
-export const updateStructure = (id,body,options) => mutate(structure(id),'PUT',body,options)
-export const deleteStructure = (id,body,options) => mutate(structure(id),'DELETE',body,options)
-export async function searchStructureCharacters({search,structure_id,page=1,...options}) {
-  if (!String(search ?? '').trim()) return {ok:true,items:[],has_more:false}
-  return items(await owner(`/characters/search${qs({search:search.trim(),structure_id,page})}`,options),10)
-}
-export const fetchMembers = async (id,{page=1,...options}={}) => items(await owner(`${structure(id)}/members${qs({page})}`,options),20)
-export const addMember = (id,body,options) => mutate(`${structure(id)}/members`,'POST',body,options)
-export const editMember = (id,character,body,options) => mutate(member(id,character),'PUT',body,options)
-export const removeMember = (id,character,body,options) => mutate(member(id,character),'DELETE',body,options)
-export const moveMember = (id,character,body,options) => mutate(`${member(id,character)}/move`,'POST',body,options)
-export const fetchConnections = async (id,character,options) => items(await owner(`${member(id,character)}/connections`,options),100)
-export const addConnection = (id,body,options) => mutate(`${structure(id)}/connections`,'POST',body,options)
-export const editConnection = (id,edge,body,options) => mutate(connection(id,edge),'PUT',body,options)
-export const removeConnection = (id,edge,body,options) => mutate(connection(id,edge),'DELETE',body,options)
-async function graph(mode,id,body={},options={}) {
-  if (body.known_ids != null && (!Array.isArray(body.known_ids) || body.known_ids.length > CR_POLICY.visibleNodes || body.known_ids.some(x=>!crId(x)))) throw new Error('Too many visible members.')
-  const result = items(await request(mode,`${structure(id)}/graph`,{...options,method:'POST',body}),body.search?.trim()?10:body.anchor_id||(body.page||1)!==1?20:30)
-  if (!Array.isArray(result.connections) || result.connections.length>3000 || !Array.isArray(result.retained_ids) || result.retained_ids.length>120) throw invalid()
-  return result
-}
-export const fetchOwnerGraph = (id,body,options) => graph('owner',id,body,options)
-export const fetchReaderGraph = (id,body,options) => graph('reader',id,body,options)
-export const fetchReaderMaps = async (character,{page=1,...options}={}) => items(await reader(`/characters/${crIdPath(character)}/maps${qs({page})}`,options),5)
-export const fetchLabels = async ({search='',page=1,...options}={}) => items(await owner(`/labels${qs({search,page})}`,options),10)
-export const addLabel = (body,options) => mutate('/labels','POST',body,options)
-export const editLabel = (id,body,options) => mutate(`/labels/${crIdPath(id)}`,'PUT',body,options)
-export const removeLabel = (id,options) => mutate(`/labels/${crIdPath(id)}`,'DELETE',undefined,options)
-export async function fetchSlotPurchaseInfo(options) {
-  const result = await owner('/purchase-info',options)
-  if (!Number.isSafeInteger(result.diamond_balance) || result.diamond_balance<0 || typeof result.purchase_enabled !== 'boolean' || result.structure_price!==10 || result.member_price!==1) throw invalid()
-  return result
-}
-export async function purchaseRelationshipSlot(body,options) {
-  const price = body.kind==='structure'?10:body.kind==='member'?1:null
-  if (!price || body.expected_price!==price || !crId(body.request_id) || (body.kind==='member'?!crId(body.structure_id):body.structure_id!=null)) throw new Error('Invalid slot purchase.')
-  const result = await mutate('/purchase','POST',body,options)
-  if (!crId(result.purchase_id) || result.kind!==body.kind || result.structure_id!==(body.structure_id??null) || result.price!==price || !Number.isSafeInteger(result.purchased_slots_after) || result.purchased_slots_after<1 || result.purchased_slots_after>9900 || !Number.isSafeInteger(result.balance_after) || result.balance_after<0 || typeof result.replayed!=='boolean') throw fail('Purchase not confirmed. Retry the same request.',503,'CR_PURCHASE_UNCONFIRMED')
-  return result
+function Relationships() {
+  const navigate=useNavigate();useDisplayTranslation();const text=crText(getDisplayLanguageId())
+  const token=useRef(getAuthToken()).current
+  const [page,setPage]=useState(1),[reload,setReload]=useState(0),[data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[purchase,setPurchase]=useState(false),[menu,setMenu]=useState(false)
+  const locked=useRef(false),alive=useRef(false)
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
+  useEffect(()=>{
+    const controller=new AbortController();setLoading(true);setError('');setData(null)
+    fetchStructures({page,token,signal:controller.signal}).then(result=>{if(!controller.signal.aborted)setData(result)}).catch(e=>{if(!controller.signal.aborted)setError(e.message||text('failed'))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    return()=>controller.abort()
+  },[page,reload,token])
+  const quota=data?.quota, full=quota&&quota.used>=quota.limit, hardLimit=full&&quota.limit>=CR_POLICY.maxStructures
+  const pending=Boolean(readPendingRelationshipPurchase('structure',null,token))
+  const refresh=()=>setReload(x=>x+1)
+  function add(){if(!quota||busy||loading||!isActiveReaderSession(token))return;if(pending||(full&&!hardLimit))setPurchase(true);else if(!full)navigate(crEditorPath(null))}
+  async function remove(item){
+    if(locked.current||!window.confirm(text('deleteConfirm')))return
+    locked.current=true;setBusy(true);setError('')
+    try{await deleteStructure(item.id,{revision:item.revision},{token});if(alive.current){if(data.items.length===1&&page>1)setPage(p=>p-1);else refresh()}}
+    catch(e){if(alive.current)setError(e.message||text('failed'))}
+    finally{locked.current=false;if(alive.current)setBusy(false)}
+  }
+  return <main className="min-h-screen bg-white text-[#21183D]" style={{paddingBottom:'calc(84px + env(safe-area-inset-bottom, 0px))'}}>
+    <div className="mx-auto max-w-[480px] space-y-4 px-4">
+      <header className="relative -ml-3 flex min-h-14 items-center gap-2"><button type="button" className={headerIcon} onClick={()=>navigate(CR_ROOT)} aria-label={text('back')}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="flex-1 text-xl font-bold">{text('relationships')}</h1><button type="button" className={headerIcon} onClick={()=>setMenu(x=>!x)} aria-label={text('labels')} aria-expanded={menu}><MoreVertical size={22}/></button>{menu&&<div className="absolute right-0 top-12 z-20 rounded-xl border bg-white p-1 shadow-md"><button type="button" className="px-4 py-3 text-sm" onClick={()=>navigate(crLabelsPath)}>{text('labels')}</button></div>}</header>
+      {loading&&<p role="status" className="py-8 text-center text-sm text-gray-500">{text('loading')}</p>}
+      {error&&<div role="alert" className="space-y-2 rounded-xl border border-red-200 p-3 text-sm text-red-600"><p className="break-words">{error}</p><button type="button" onClick={refresh} disabled={busy} className="underline">{text('retry')}</button></div>}
+      {quota&&<section className="space-y-2 rounded-xl border border-[#E7E1EF] p-3"><div className="flex items-center gap-2"><Network size={20} className="text-[#7945E7]"/><h2 className="flex-1 font-semibold">{text('slots')}</h2><strong className="text-[#7945E7] tabular-nums">{quota.used.toLocaleString()} / {quota.limit.toLocaleString()}</strong></div><div className="h-1.5 overflow-hidden rounded-full bg-[#F2EEF8]" role="progressbar" aria-valuenow={quota.used} aria-valuemin={0} aria-valuemax={quota.limit}><div className="h-full bg-[#7945E7]" style={{width:`${100*quota.used/quota.limit}%`}}/></div><p className="text-xs text-gray-500">{text('available')}: {quota.limit-quota.used} · {text('purchased')}: {quota.purchased_slots}</p></section>}
+      {data&&<><div className="grid grid-cols-2 gap-3">
+        {page===1&&<button type="button" onClick={add} disabled={busy||(hardLimit&&!pending)} className="flex aspect-[9/16] min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#E5DDF0] bg-white p-3 text-center disabled:opacity-50"><div className="flex min-h-20 w-full flex-1 items-center justify-center rounded-xl bg-[#F6F1FD]"><Network size={42} strokeWidth={1.5} className="text-[#7945E7]"/></div><strong className="break-words text-sm">{text('add')}</strong><p className="text-xs text-gray-500">{text('addHint')}</p><span className={`flex w-full items-center justify-center gap-1 rounded-full px-2 py-2 text-xs font-semibold ${full||pending?'bg-[#FFD65A] text-[#171923]':'bg-[#7945E7] text-white'}`}><Plus size={15}/>{hardLimit&&!pending?text('limit'):pending?text('retryPurchase'):full?<><img src="/assets/Icons/Diamond.svg" alt="" className="h-4 w-4"/>10</>:text('add')}</span></button>}
+        {data.items.map(item=><article key={item.id} className="flex aspect-[9/16] min-w-0 flex-col rounded-2xl border border-[#E5DDF0] bg-white p-3"><button type="button" disabled={busy} onClick={()=>navigate(crEditorPath(item.id))} className="flex min-h-0 flex-1 flex-col justify-center gap-2 text-left"><div className="flex min-h-20 flex-1 items-center justify-center rounded-xl bg-[#FAF8FD]"><StructureArt/></div><h2 className="break-words text-sm font-semibold line-clamp-3">{item.name}</h2><p className="text-xs text-gray-500">{item.member_count.toLocaleString()} {text('members')}</p><p className="text-xs text-gray-500">{text(item.visibility)}</p></button><div className="mt-2 flex justify-end gap-2"><button type="button" disabled={busy} aria-label={text('edit')} className="p-2" onClick={()=>navigate(crEditorPath(item.id))}><Pencil size={16}/></button><button type="button" disabled={busy} aria-label={text('delete')} className="p-2" onClick={()=>remove(item)}><Trash2 size={16}/></button></div></article>)}
+      </div>{!data.items.length&&page===1&&<p className="text-center text-sm text-gray-500">{text('empty')}</p>}<div className="flex items-center justify-between gap-2"><button type="button" disabled={page===1||busy} className={smallButton} onClick={()=>setPage(p=>p-1)}>{text('previous')}</button><span className="text-xs tabular-nums text-gray-500">{page}</span><button type="button" disabled={!data.has_more||busy} className={smallButton} onClick={()=>setPage(p=>p+1)}>{text('next')}</button></div></>}
+    </div>
+    <CharacterRegistrationFooter/>
+    {purchase&&<RelationshipSlotPurchase kind="structure" text={text} onClose={()=>setPurchase(false)} onPurchased={()=>{setPurchase(false);refresh()}} onFreeSlotAvailable={()=>{setPurchase(false);refresh()}}/>}
+  </main>
 }
