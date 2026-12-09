@@ -1,6 +1,6 @@
 // Conservative local spelling predictions. Frequency is evidence, not a dictionary.
 // No model, network, storage, user-text collection, or executable Admin rules.
-export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v1';
+export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v2-boundaries';
 export const PREDICTION_LIMITS = Object.freeze({groups:20, suggestions:3, lookupWords:4096,
   wordLength:48, minTargetFrequency:100, protectedFrequency:2000, minFrequencyRatio:8,
   learnedPatterns:32, minPatternExamples:2, symspellCandidates:64, markMoveDistance:4});

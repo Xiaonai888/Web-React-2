@@ -1,6 +1,7 @@
 // Local scanner. No HTTP, storage, DOM or server dependencies in scan().
 // Offsets are UTF-16 positions in the original unchanged text.
 import {createKhmerPredictionPolicy,selectPredictionGroups} from './khmerPrediction.js';
+import {createKhmerBoundaryRecovery} from './khmerBoundaryRecovery.js';
 const KH_RUN=/[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+/gu;
 const KH_WORD=/^[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+$/u;
 const KH_LETTER=/[\u1780-\u17B3]/u;
@@ -31,6 +32,7 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
     for(const item of corrections)if(isWord(item?.wrong)&&isWord(item?.correct)&&key(item.correct)!==key(item.wrong))correctionMap.set(key(item.wrong),item);
     const policy=createKhmerPredictionPolicy({headwords,accepted,frequency:freq,sym,
       verbosity:Verbosity.CLOSEST,corrections:[...correctionMap.values()],allowed});
+    const boundary=createKhmerBoundaryRecovery({policy,headwords,accepted,frequency:freq,corrections:correctionMap,allowPredictions:spelling&&unknown});
     const confirmed=[],repetitions=[],groups=new Map();let truncated=false,segmentationSkipped=0;
     // Separate explicit corrections from speculative matches. Never let a
     // low-confidence guess consume the cap before a later Admin correction.
@@ -38,6 +40,7 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
     const addPrediction=(word,prediction,x)=>{
       let group=groups.get(word);
       if(!group){group={word,score:prediction.score,count:0,issues:[]};groups.set(word,group);}
+      group.score=Math.max(group.score,prediction.score);
       group.count++;
       if(group.issues.length<maxIssues)group.issues.push(x);
     };
@@ -66,8 +69,9 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
       if(segments.some((part,i)=>i>0&&(/^[\p{M}\u200C\u200D]/u.test(part)||/[\u17D2\u200C\u200D]$/u.test(segments[i-1])))){
         segmentationSkipped++;previous=null;continue;
       }
+      const reviewed=spelling?boundary.recover(segments):segments.map(text=>({text,recovered:false}));
       let offset=base;
-      for(const segment of segments) {
+      for(const {text:segment,recovered} of reviewed) {
         if(!segment){continue;}
         const start=offset;offset+=segment.length;
         const w=key(segment);
@@ -76,10 +80,10 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
         const correction=correctionMap.get(w);
         // Published exact corrections take precedence over local exceptions.
         if(spelling&&correction) {
-          emit(confirmed,issue(start,segment,'spelling',[correction.correct],'admin-correction',correction.safe===true?'safe':'review'));
+          emit(confirmed,issue(start,segment,'spelling',[correction.correct],'admin-correction',correction.safe===true&&!recovered?'safe':'review'));
         } else if(spelling&&unknown&&!trusted) {
           const prediction=policy.predict(w);
-          if(prediction)addPrediction(w,prediction,{...issue(start,segment,'possible',prediction.suggestions,prediction.ruleId),message:prediction.ruleId==='learned-spelling-pattern'?'សំណើផ្អែកលើទម្រង់កំហុសដែលបានផ្ទៀងផ្ទាត់ និងពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':'សំណើផ្អែកលើភាពស្រដៀងអក្ខរាវិរុទ្ធ និងប្រេកង់ពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។'});
+          if(prediction)addPrediction(w,{...prediction,score:prediction.score-(recovered?12:0)},{...issue(start,segment,'possible',prediction.suggestions,prediction.ruleId),message:recovered?'សំណើផ្អែកលើការបំបែកពាក្យឡើងវិញ និងពាក្យជិតខាងក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':prediction.ruleId==='learned-spelling-pattern'?'សំណើផ្អែកលើទម្រង់កំហុសដែលបានផ្ទៀងផ្ទាត់ និងពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':'សំណើផ្អែកលើភាពស្រដៀងអក្ខរាវិរុទ្ធ និងប្រេកង់ពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។'});
         }
         if(grammar&&previous&&previous.word===w&&trusted&&!correction&&!previous.correction&&segment.length>=2&&/^[\s\u200B]*$/u.test(text.slice(previous.end,start))) {
           // Repetition may be intentional in fiction; review only. Don't auto-delete.

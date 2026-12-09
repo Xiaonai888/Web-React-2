@@ -12,6 +12,11 @@ export const KHMER_CASES=Object.freeze([
   {id:'approved-correction',text:'🙂 ទូរសព្ទ័។',options:{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]},expect:{issue:{original:'ទូរសព្ទ័',suggestion:'ទូរស័ព្ទ',kind:'spelling',confidence:'safe'}}},
   {id:'zero-width-boundary',text:'គាត់\u200Bបាន\u200Bទៅផ្ទះ។',options:{},observe:true},
   {id:'variants',text:'សំដី សម្ដី',options:{},observe:true},
+  // Native boundary observations: inspect actual Aksara output before promoting
+  // these to mandatory linguistic assertions. No change to existing gates.
+  {id:'unspaced-typo-neighbor',text:'គាត់បានទិញទូរសព្ទ័ថ្មីមួយ។',options:{},observe:true},
+  {id:'unspaced-admin-neighbor',text:'ទូរសព្ទ័ថ្មី។',options:{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]},observe:true},
+  {id:'unspaced-fiction-dialogue',text:'«លីណា អ្នកមកហើយឬ?» នាងញញឹម។',options:{allowedWords:['លីណា']},observe:true},
   {id:'repeat',text:'គាត់ បាន បាន ត្រឡប់ទៅផ្ទះ។',options:{},observe:true},
 ]);
 export function makeBenchmarkText(repetitions=100){if(!Number.isInteger(repetitions)||repetitions<1||repetitions>1000)throw new RangeError('Invalid benchmark repetitions');return 'នៅពេលព្រឹក គាត់បានអានសៀវភៅ។ បន្ទាប់មកគាត់បានទៅផ្ទះវិញ។\n'.repeat(repetitions);}
