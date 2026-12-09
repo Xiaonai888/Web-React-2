@@ -10,7 +10,7 @@ class FakeBreaker {
   isKnownWord(){return false;}
 }
 class FakeSymSpell {createDictionaryEntry(){} lookup(w){return w==='ទូរសព្ទ័'?[{term:'ទូរស័ព្ទ'}]:[];}}
-const data={schema:1,version:'test-only',chuon:['បាន','ទូរស័ព្ទ'],spelling:[['ទៅ',10]],frequency:{},variants:[['សំដី','សម្ដី']]};
+const data={schema:1,version:'test-only',chuon:['បាន','ទូរស័ព្ទ'],spelling:[['ទៅ',10]],frequency:{'ទូរស័ព្ទ':1865},variants:[['សំដី','សម្ដី']]};
 const engine=createKhmerEngine({data,KhmerBreaker:FakeBreaker,SymSpell:FakeSymSpell,Verbosity:{CLOSEST:1}});
 test('source manifest contains unique destinations and pinned SHA-1 IDs',()=>{assert.equal(new Set(SOURCES.map(x=>x.destination)).size,SOURCES.length);assert.ok(SOURCES.every(x=>/^[a-f0-9]{40}$/u.test(x.sha)));assert.equal(gitBlobId(Buffer.from('test\n')),'9daeafb9864cf43055ae93beb0afd6c7d144bfa4');});
 test('parses one-column Chuon Nath CSV',()=>assert.deepEqual(parseChuonNath('\uFEFFក\r\n"ក៏"\n"ក"\nEnglish\n'),['ក','ក៏']));
