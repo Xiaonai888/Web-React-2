@@ -4,7 +4,11 @@ import { beginAuthorMenuNavigation } from '../../utils/authorMenuNavigation'
 import { getAuthToken } from '../../config/api'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
-import { getAuthorPreOrderAccess } from '../../services/authorPreOrder.service'
+import {
+  AUTHOR_PRE_ORDER_ACCESS_CHANGED,
+  getRememberedAuthorPreOrderAccess,
+  getAuthorPreOrderMenuAccess,
+} from '../../services/authorPreOrder.service'
 import { authorPreOrderText } from '../../utils/authorPreOrderRules'
 import '../../utils/authorCharacterRules'
 import {
@@ -24,127 +28,64 @@ export default function AuthorMenuSheet({ open, author, onClose, onSwitchProfile
   const { t, language } = useDisplayTranslation()
   const navigate = useNavigate()
   const location = useLocation()
-const [verifiedAccess, setVerifiedAccess] = useState(null)
+  const [, updateAccess] = useState(0)
+  const isOwner = Boolean(author?.is_owner)
+  const authorId = String(author?.id || author?.author_page_id || '')
+  const token = getAuthToken()
+  const userId = getReaderSessionIdentity(token)?.userId || ''
+  const canReadAccess = Boolean(isOwner && token && userId && authorId)
 
-const isOwner = Boolean(author?.is_owner)
-const authorId = String(author?.id || author?.author_page_id || '')
-const token = getAuthToken()
+  // Read synchronously on the first render, even after a full page reload.
+  // null means unknown; false is a remembered, definitive denial.
+  const rememberedAccess = canReadAccess
+    ? getRememberedAuthorPreOrderAccess(authorId, token)
+    : null
+  const needsCheck = canReadAccess && rememberedAccess === null
 
-const userId =
-  getReaderSessionIdentity(token)?.userId || ''
+  useEffect(() => {
+    const refresh = () => updateAccess(value => value + 1)
+    window.addEventListener(AUTHOR_PRE_ORDER_ACCESS_CHANGED, refresh)
+    window.addEventListener('storage', refresh)
+    return () => {
+      window.removeEventListener(AUTHOR_PRE_ORDER_ACCESS_CHANGED, refresh)
+      window.removeEventListener('storage', refresh)
+    }
+  }, [])
 
-const cacheKey = userId && authorId
-  ? `shadow:author-preorder:v3:${userId}:${authorId}`
-  : ''
-
-let rememberedAccess = false
-
-if (isOwner && token && cacheKey) {
-  try {
-    const cached = JSON.parse(
-      localStorage.getItem(cacheKey) || 'null'
-    )
-
-    rememberedAccess =
-      cached?.userId === userId &&
-      cached?.authorId === authorId &&
-      cached?.allowed === true
-  } catch {}
-}
-
-useEffect(() => {
-  if (!isOwner || !token || !cacheKey) {
-    return undefined
-  }
-
-  let active = true
-
-  getAuthorPreOrderAccess()
-    .then(result => {
-      if (
-        !active ||
-        !isSameReaderSession(token, getAuthToken())
-      ) return
-
-      const allowed =
-        result.allowed === true &&
-        result.authorPageId === authorId
-
-      const snapshot = {
-        userId,
-        authorId,
-        allowed,
-        checkedAt: result.checkedAt,
+  useEffect(() => {
+    // Opening/closing or refreshing a known account must not call /access.
+    if (!needsCheck) return undefined
+    let active = true
+    getAuthorPreOrderMenuAccess(authorId).then(() => {
+      if (active && isSameReaderSession(token, getAuthToken())) {
+        updateAccess(value => value + 1)
       }
-
-      try {
-        localStorage.setItem(
-          cacheKey,
-          JSON.stringify(snapshot)
-        )
-      } catch {}
-
-      setVerifiedAccess({
-        ...snapshot,
-        token,
-      })
+    }).catch(() => {
+      // Network/server failure is not a denial. Never erase a valid snapshot.
+      // If no snapshot exists, retry on a later mount/menu open.
     })
-    .catch(() => {
-      if (
-        !active ||
-        !isSameReaderSession(token, getAuthToken())
-      ) return
+    return () => { active = false }
+  }, [needsCheck, authorId, token, open])
 
-      try {
-        localStorage.removeItem(cacheKey)
-      } catch {}
+  if (!open) return null
 
-      setVerifiedAccess({
-        userId,
-        authorId,
-        token,
-        allowed: false,
-      })
-    })
-
-  return () => {
-    active = false
-  }
-}, [open, isOwner, authorId, userId, token, cacheKey])
-
-if (!open) return null
-
-const hasCurrentAccess =
-  isSameReaderSession(verifiedAccess?.token, token) &&
-  verifiedAccess?.userId === userId &&
-  verifiedAccess?.authorId === authorId
-
-const preOrderAllowed =
-  isOwner &&
-  Boolean(userId) &&
-  Boolean(authorId) &&
-  (
-    hasCurrentAccess
-      ? verifiedAccess.allowed
-      : rememberedAccess
-  )
+  const preOrderAllowed = canReadAccess && rememberedAccess === true
   const pageName = String(author?.page_name || author?.name || t('authorMenuSheet.authorPage'))
   const pageLogo = author?.avatar_url || ''
   const pageLetter = pageName.charAt(0).toUpperCase() || 'A'
   const openPage = (path) => {
-  onClose()
-
-  beginAuthorMenuNavigation({
-    navigate,
-    location,
-    destination: path,
-    source,
-    activeTab,
-  })
-}
+    onClose()
+    beginAuthorMenuNavigation({
+      navigate,
+      location,
+      destination: path,
+      source,
+      activeTab,
+    })
+  }
   const items = [
     ...(preOrderAllowed ? [{ icon: 'fa-book-open', label: authorPreOrderText(language, 'pageTitle'), path: '/author/page/pre-order' }] : []),
-        { icon: 'fa-wallet', label: t('authorMenuSheet.finance'), path: '/author/page/finance' },
+    { icon: 'fa-wallet', label: t('authorMenuSheet.finance'), path: '/author/page/finance' },
     ...(isOwner && token ? [{ icon: 'fa-id-card', label: t('authorCharacterRegistration.title'), path: '/author/page/character-registration' }] : []),
     { icon: 'fa-gear', label: t('authorMenuSheet.settings'), path: '/author/page-settings' },
   ]
