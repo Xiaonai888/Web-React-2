@@ -51,37 +51,56 @@ function getVisitorId() {
 function readContexts() {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(CONTEXT_KEY) || '{}')
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return new Map()
+    }
+
+    // Keep externally supplied story IDs as Map keys, never object properties.
+    return new Map(Object.entries(parsed))
   } catch {
-    return {}
+    return new Map()
   }
 }
 
 function writeContexts(contexts) {
   try {
-    sessionStorage.setItem(CONTEXT_KEY, JSON.stringify(contexts))
+    // Object.fromEntries defines own data properties, even for special keys.
+    // Preserve the existing JSON object format for previously stored contexts.
+    sessionStorage.setItem(CONTEXT_KEY, JSON.stringify(Object.fromEntries(contexts)))
   } catch {
     return
   }
+}
+
+function isValidContext(context, now) {
+  if (!context || typeof context !== 'object' || Array.isArray(context)) {
+    return false
+  }
+
+  const { sectionKey, createdAt } = context
+  return (
+    VALID_SECTIONS.has(sectionKey) &&
+    Number.isFinite(createdAt) &&
+    createdAt > 0 &&
+    createdAt <= now &&
+    now - createdAt <= CONTEXT_MAX_AGE_MS
+  )
 }
 
 function saveContext(storyId, sectionKey) {
   const contexts = readContexts()
   const now = Date.now()
 
-  for (const [key, value] of Object.entries(contexts)) {
-    if (
-      !value ||
-      now - Number(value.createdAt || 0) > CONTEXT_MAX_AGE_MS
-    ) {
-      delete contexts[key]
+  for (const [key, value] of contexts) {
+    if (!isValidContext(value, now)) {
+      contexts.delete(key)
     }
   }
 
-  contexts[String(storyId)] = {
+  contexts.set(String(storyId), {
     sectionKey,
     createdAt: now,
-  }
+  })
 
   writeContexts(contexts)
 }
@@ -89,18 +108,12 @@ function saveContext(storyId, sectionKey) {
 function getContext(storyId) {
   const contexts = readContexts()
   const key = String(storyId)
-  const context = contexts[key]
+  const context = contexts.get(key)
 
-  if (
-    !context ||
-    !VALID_SECTIONS.has(context.sectionKey) ||
-    Date.now() - Number(context.createdAt || 0) > CONTEXT_MAX_AGE_MS
-  ) {
-    if (context) {
-      delete contexts[key]
+  if (!isValidContext(context, Date.now())) {
+    if (contexts.delete(key)) {
       writeContexts(contexts)
     }
-
     return null
   }
 
@@ -187,7 +200,7 @@ async function sendEvent(sectionKey, storyId, action) {
           headers: {
             'Content-Type': 'application/json',
             'X-Shadow-Visitor-Id': visitorId,
-...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
             visitor_id: visitorId,
