@@ -69,8 +69,14 @@ export async function runNativeEngineGate(){
     try{english=await loadBundledEnglishEngine();}finally{guard.seal();}
     const text='ខ្មែរ 🙂 I recieve a letter. This is a example.';
     const result=await english.scan(text);
-    if(!result.issues.some(x=>x.original.toLowerCase()==='recieve'&&x.suggestions.includes('receive'))||!result.issues.every(x=>text.slice(x.start,x.end)===x.original))throw Error('Native Harper spelling or offset gate failed');
-    if(!result.issues.some(x=>x.kind==='grammar'&&x.suggestions.length))throw Error('Native Harper grammar classification gate failed');
+    const diagnostic=JSON.stringify(result.issues.map(({kind,original,suggestions,message,start,end})=>({kind,original,suggestions,message,start,end})));
+    const isArticle=x=>x.kind==='grammar'&&x.original==='a'&&x.message==='Incorrect indefinite article.'&&x.suggestions.includes('an');
+    if(!result.issues.some(x=>x.original.toLowerCase()==='recieve'&&x.kind==='spelling'&&x.suggestions.includes('receive'))||!result.issues.every(x=>text.slice(x.start,x.end)===x.original))throw Error(`Native Harper spelling or offset gate failed: ${diagnostic}`);
+    if(!result.issues.some(isArticle))throw Error(`Native Harper grammar classification gate failed: ${diagnostic}`);
+    const grammarOnly=await english.scan(text,{spelling:false,grammar:true,unknown:false});
+    if(!grammarOnly.issues.some(isArticle)||grammarOnly.issues.some(x=>x.kind!=='grammar'))throw Error(`Native Harper grammar-only gate failed: ${JSON.stringify(grammarOnly.issues)}`);
+    const spellingOnly=await english.scan(text,{spelling:true,grammar:false,unknown:false});
+    if(!spellingOnly.issues.some(x=>x.kind==='spelling'&&x.original==='recieve'&&x.suggestions.includes('receive'))||spellingOnly.issues.some(x=>x.kind!=='spelling'))throw Error(`Native Harper spelling-only gate failed: ${JSON.stringify(spellingOnly.issues)}`);
     await english.dispose();english=null;
     const {networkAttempts,localWasmLoads}=guard.report();
     if(networkAttempts)throw Error(`Unexpected network fetch attempts: ${networkAttempts}`);
