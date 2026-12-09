@@ -1,6 +1,6 @@
 // Conservative local spelling predictions. Frequency is evidence, not a dictionary.
 // No model, network, storage, user-text collection, or executable Admin rules.
-export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v2-boundaries';
+export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v3-validated-knowledge';
 export const PREDICTION_LIMITS = Object.freeze({groups:20, suggestions:3, lookupWords:4096,
   wordLength:48, minTargetFrequency:100, protectedFrequency:2000, minFrequencyRatio:8,
   learnedPatterns:32, minPatternExamples:2, symspellCandidates:64, markMoveDistance:4});
@@ -21,22 +21,40 @@ function singleMarkEdit(a,b){
   return d.old.length<=1&&d.replacement.length<=1&&(!d.old||mark(d.old))&&(!d.replacement||mark(d.replacement));
 }
 function compareText(a,b){return a<b?-1:a>b?1:0;}
-// Only distinct, explicitly safe Admin pairs can support a generalized pattern.
-// Require the same bounded local edit and surrounding characters at least twice.
-// These patterns are literal transformations and never grant "safe" status.
-export function learnKhmerPatterns(corrections=[]){
-  const evidence=new Map();
+// A target that is itself marked wrong is not an authority. Conflicting
+// mappings and duplicate unsafe entries never supply learning evidence.
+function correctionEvidence(corrections){
+  const entries=new Map(),conflicts=new Set(),wrongWords=new Set();
   for(const r of corrections){
-    if(r?.safe!==true||!wordShape(r.wrong)||!wordShape(r.correct))continue;
-    const a=canonical(r.wrong),b=canonical(r.correct);if(a===b)continue;
-    const d=difference(a,b);
+    if(typeof r?.wrong!=='string'||typeof r?.correct!=='string')continue;
+    const wrong=canonical(r.wrong),correct=canonical(r.correct);
+    if(!wrong||!correct||wrong===correct)continue;
+    wrongWords.add(wrong);
+    const old=entries.get(wrong);
+    if(old&&old.correct!==correct)conflicts.add(wrong);
+    entries.set(wrong,{wrong,correct,safe:r.safe===true&&(!old||old.safe)});
+  }
+  const eligible=[...entries.values()].filter(r=>r.safe&&!conflicts.has(r.wrong)&&!wrongWords.has(r.correct));
+  return {eligible,wrongWords};
+}
+// Only distinct, explicitly safe Admin pairs can support a generalized pattern.
+// Never generalize an edit of an accepted source (it may be a contextual variant).
+// Reject competing replacements for the same literal edit and its surroundings.
+export function learnKhmerPatterns(corrections=[],protectedWords=new Set()){
+  const evidence=new Map(),{eligible}=correctionEvidence(corrections);
+  for(const r of eligible){
+    if(!wordShape(r.wrong)||!wordShape(r.correct)||protectedWords.has(r.wrong))continue;
+    const a=r.wrong,b=r.correct,d=difference(a,b);
     if(d.old.length>3||d.replacement.length>3||(!d.left&&!d.right)||
       ![...d.old,...d.replacement].some(mark))continue;
-    const id=JSON.stringify(d);
-    if(!evidence.has(id))evidence.set(id,{...d,examples:new Set()});
-    evidence.get(id).examples.add(a);
+    const id=JSON.stringify([d.old,d.left,d.right]);
+    if(!evidence.has(id))evidence.set(id,new Map());
+    const alternatives=evidence.get(id);
+    if(!alternatives.has(d.replacement))alternatives.set(d.replacement,{...d,examples:new Set()});
+    alternatives.get(d.replacement).examples.add(a);
   }
-  return [...evidence.values()].filter(x=>x.examples.size>=PREDICTION_LIMITS.minPatternExamples)
+  return [...evidence.values()].filter(x=>x.size===1).map(x=>x.values().next().value)
+    .filter(x=>x.examples.size>=PREDICTION_LIMITS.minPatternExamples)
     .map(({examples,...d})=>({...d,support:examples.size}))
     .sort((a,b)=>b.support-a.support||compareText(JSON.stringify(a),JSON.stringify(b)))
     .slice(0,PREDICTION_LIMITS.learnedPatterns);
@@ -63,21 +81,22 @@ function movedMarkCandidates(word,accept){
 // Accept every official headword/variant and spelling-list entry as a known
 // word. A frequency-only token is protected if common, but is not an authority.
 export function createKhmerPredictionPolicy({headwords,accepted,frequency,sym,verbosity,corrections=[],allowed=new Set()}){
-  const patterns=learnKhmerPatterns(corrections);
-  const approvedTargets=new Set(corrections.filter(r=>r?.safe===true&&typeof r.correct==='string').map(r=>canonical(r.correct)));
+  const {eligible,wrongWords}=correctionEvidence(corrections);
+  const patterns=learnKhmerPatterns(corrections,accepted);
+  const approvedTargets=new Set(eligible.map(r=>r.correct));
   const seen=new Map();let budgetExceeded=false;
   const known=w=>accepted.has(w)||allowed.has(w)||approvedTargets.has(w)||(frequency.get(w)||0)>=PREDICTION_LIMITS.protectedFrequency;
   function predict(raw){
     if(!wordShape(raw))return null;
     const word=canonical(raw);
-    if(known(word))return null;
+    if(known(word)||wrongWords.has(word))return null;
     if(seen.has(word))return seen.get(word);
     if(seen.size>=PREDICTION_LIMITS.lookupWords){budgetExceeded=true;return null;}
     const found=new Map(),sourceFreq=frequency.get(word)||0;
     function accept(rawTarget,support=0,method='mark-edit'){
       if(!wordShape(rawTarget))return;
       const target=canonical(rawTarget);
-      if(target===word||!(headwords.has(target)||approvedTargets.has(target)))return;
+      if(target===word||wrongWords.has(target)||!(headwords.has(target)||approvedTargets.has(target)))return;
       const targetFreq=frequency.get(target)||0;
       // Do not propose rare entries just because a code point happens to match.
       if(!support&&targetFreq<PREDICTION_LIMITS.minTargetFrequency)return;
@@ -96,7 +115,7 @@ export function createKhmerPredictionPolicy({headwords,accepted,frequency,sym,ve
     patternCandidates(word,patterns,accept);
     const ranked=[...found.values()].sort((a,b)=>b.score-a.score||compareText(a.target,b.target));
     // Very close, unlearned alternatives are ambiguous. Prefer silence.
-    const result=!ranked.length||(ranked.length>1&&!ranked[0].support&&ranked[0].score-ranked[1].score<4)?null:
+    const result=!ranked.length||(ranked.length>1&&ranked[0].support===ranked[1].support&&ranked[0].score-ranked[1].score<4)?null:
       {score:ranked[0].score,suggestions:ranked.slice(0,PREDICTION_LIMITS.suggestions).map(x=>x.target),
         ruleId:ranked[0].support?'learned-spelling-pattern':'dictionary-similarity'};
     seen.set(word,result);return result;

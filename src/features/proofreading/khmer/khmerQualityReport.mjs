@@ -1,5 +1,6 @@
 import {performance} from 'node:perf_hooks';
 import {KHMER_CASES,makeBenchmarkText} from './khmerQualityCases.mjs';
+import {runKhmerAccuracy} from './khmerAccuracyBenchmark.mjs';
 // Fail on invalid offsets, overlapping results, unsafe suggestion types, or regressions.
 export function validateScanResult(text,result){
   if(!result||!Array.isArray(result.issues)||result.language!=='km'||typeof result.truncated!=='boolean'||!Number.isInteger(result.segmentationSkipped)||result.segmentationSkipped<0)throw Error('Invalid result envelope');
@@ -12,7 +13,7 @@ export function validateScanResult(text,result){
   }
   return result;
 }
-export function runKhmerQuality(scanner,{cases=KHMER_CASES,benchmarks=[10,100,500]}={}){
+export function runKhmerQuality(scanner,{cases=KHMER_CASES,benchmarks=[10,100,500],accuracy=cases===KHMER_CASES}={}){
   const rows=[];
   for(const c of cases){
     const start=performance.now();
@@ -27,5 +28,9 @@ export function runKhmerQuality(scanner,{cases=KHMER_CASES,benchmarks=[10,100,50
   }
   const timings=[];
   for(const n of benchmarks){const text=makeBenchmarkText(n);const start=performance.now();const r=validateScanResult(text,scanner.scan(text));timings.push({utf16Units:text.length,ms:Math.round(performance.now()-start),issues:r.issues.length,segmentationSkipped:r.segmentationSkipped,truncated:r.truncated});}
-  return {version:scanner.version,wordCount:scanner.wordCount,passed:rows.filter(r=>r.status==='passed').length,failed:rows.filter(r=>r.status==='failed').length,observed:rows.filter(r=>r.status==='observed').length,cases:rows,benchmarks:timings};
+  // Native gate automatically runs the diagnostic corpus. Only invalid output
+  // fails the build at this stage; linguistic scores must first be baselined.
+  const accuracyReport=accuracy?runKhmerAccuracy(scanner,{validate:validateScanResult}):null;
+  if(accuracyReport?.hardFailures)rows.push({id:'accuracy-invariants',status:'failed',error:JSON.stringify(accuracyReport.cases.filter(c=>c.status==='failed'))});
+  return {accuracy:accuracyReport,version:scanner.version,wordCount:scanner.wordCount,passed:rows.filter(r=>r.status==='passed').length,failed:rows.filter(r=>r.status==='failed').length,observed:rows.filter(r=>r.status==='observed').length,cases:rows,benchmarks:timings};
 }
