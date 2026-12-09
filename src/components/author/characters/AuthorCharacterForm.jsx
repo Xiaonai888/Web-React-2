@@ -6,6 +6,7 @@ import { saveAuthorCharacter } from '../../../services/authorCharacter.service'
 import { getAuthToken } from '../../../config/api'
 import AuthorCharacterRelatedStory from './AuthorCharacterRelatedStory'
 import OwnerCharacterImage from './OwnerCharacterImage'
+import ImageDropZone from '../../common/ImageDropZone'
 
 const asset = (url, media = null) => ({ url: url || '', media, file: null })
 const inputClass = 'w-full rounded-xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-2.5 text-sm text-[var(--shadow-text-primary)]'
@@ -16,13 +17,29 @@ function Photo({ item, label, onChange, onRemove, disabled, profile, text }) {
     const url = URL.createObjectURL(item.file); setPreview(url)
     return () => URL.revokeObjectURL(url)
   }, [item?.file, item?.url])
-  return <div className="relative min-w-0">
+  return <ImageDropZone
+  className="relative min-w-0 rounded-xl"
+  disabled={disabled}
+  multiple={false}
+  maxFiles={1}
+  accept="image/jpeg,image/png,image/webp"
+  onFiles={files => {
+    if (files[0]) onChange(files[0])
+  }}
+  onRejectedFiles={files => {
+    const invalid = files.find(file =>
+      !['image/jpeg', 'image/png', 'image/webp']
+        .includes(file.type)
+    )
+    if (invalid) onChange(invalid)
+  }}
+>
     <label className={`relative flex cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] ${profile ? 'aspect-square w-28' : 'aspect-[3/4] w-full'}`}>
       {item?.file ? <img src={preview || undefined} alt={label} className={`h-full w-full ${profile ? 'object-cover' : 'object-contain'}`} /> : item?.url ? <OwnerCharacterImage imageRef={item.url} media={item.media} kind={profile ? 'profile' : 'gallery'} alt={label} className={`h-full w-full ${profile ? 'object-cover' : 'object-contain'}`} /> : <><Camera size={20} /><span className="mt-1 px-1 text-center text-[10px]">{text('upload')}</span></>}
       <input type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled} aria-label={label} className="sr-only" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) onChange(file) }} />
     </label>
     {(item?.file || item?.url) && <button type="button" disabled={disabled} onClick={onRemove} aria-label={text('remove')} className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white"><X size={15}/></button>}
-  </div>
+  </ImageDropZone>
 }
 export default function AuthorCharacterForm({ character, onBack, onSaved, text }) {
   const [draft, setDraft] = useState(() => ({ ...emptyCharacter(), ...character }))
