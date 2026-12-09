@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Camera, X } from 'lucide-react'
+import { ChevronLeft, Camera, X } from 'lucide-react'
 import { CHARACTER_FIELDS, CHARACTER_POLICY, emptyCharacter } from '../../../utils/authorCharacterRules'
 import { uploadCharacterImage } from '../../../utils/authorCharacterMedia'
 import { saveAuthorCharacter } from '../../../services/authorCharacter.service'
@@ -184,7 +184,7 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, text }
     if (!controller.signal.aborted) onSaved()
   }
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
-    <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={() => { if (!dirty || window.confirm(text('discard'))) onBack() }}><ArrowLeft size={22}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
+    <header className="flex min-h-14 items-center gap-3"><button type="button" disabled={busy} aria-label={text('back')} onClick={() => { if (!dirty || window.confirm(text('discard'))) onBack() }}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="text-xl font-bold">{text(character ? 'edit' : 'add')}</h1></header>
     <form onSubmit={save} className="space-y-5">
       <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={busy} text={text} onChange={file => select(file, setProfile)} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={busy} onChange={file => select(file, item => setGallery(old => i < old.length ? old.map((v,j)=>j===i?item:v) : [...old,item]))} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
