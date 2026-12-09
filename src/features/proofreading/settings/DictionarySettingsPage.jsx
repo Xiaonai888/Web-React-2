@@ -61,7 +61,21 @@ export default function DictionarySettingsPage({controller,locale='en',versions=
     <header className="spd-header"><button type="button" className="spd-icon-button spd-back" onClick={back} aria-label={t.back}><ChevronLeft size={24} strokeWidth={1.8}/></button><h1 id={`${id}-title`}>{t.title}</h1><button type="button" className="spd-icon-button" onClick={()=>setHelpOpen(true)} aria-label={t.help}><CircleHelp size={21} strokeWidth={1.65}/></button></header>
     <div className="spd-body">
       <section className="spd-section"><SectionTitle icon={BookOpen} featured description={t.languageHint}>{t.languages}</SectionTitle>
-        <div className="spd-language-list">{['km','en'].map(l=><Choice key={l} label={t[l]} description={t[`${l}Desc`]} checked={draft.languages[l]} onChange={v=>update(l,v)} boxed leading={<span className="spd-language-logo" aria-hidden="true">{l==='km'?'ខ':'Aa'}</span>}/>)}</div>
+        <div className="spd-language-list">{['km','en'].map(l=><Choice key={l} label={t[l]} description={t[`${l}Desc`]} checked={draft.languages[l]} onChange={v=>update(l,v)} boxed leading={
+  <img
+    className="spd-language-logo"
+    src={
+      l === 'km'
+        ? '/assets/Icons/Dictionary/Chuon%20Nath.webp'
+        : '/assets/Icons/Dictionary/English%20Dictionary.webp'
+    }
+    alt=""
+    width={36}
+    height={36}
+    aria-hidden="true"
+    style={{ objectFit: 'contain', background: 'transparent' }}
+  />
+}/>)}</div>
         {!enabledLanguages(draft).length&&<p className="spd-muted">{t.off}</p>}
       </section>
       <section className="spd-section"><SectionTitle icon={ListChecks}>{t.checks}</SectionTitle><div className="spd-row-list">{CHECK_OPTIONS.map(k=><Choice key={k} label={t[k]} checked={draft[k]} onChange={v=>update(k,v)}/>)}</div></section>
