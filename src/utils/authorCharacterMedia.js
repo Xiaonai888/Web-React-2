@@ -47,6 +47,33 @@ export async function refreshOwnerCharacterMedia(ref, kind, options = {}) {
   if (!Array.isArray(data.items) || data.items.length !== 1 || data.items[0].ref !== ref || !validCharacterMedia(data.items[0].media, kind)) throw new Error('Invalid image grant.')
   return data.items[0].media
 }
+
+// Stable codes only: never expose the signed URL, signature, token or object key.
+function resultError(code) {
+  throw Object.assign(new Error(code), { code })
+}
+
+export function verifyCharacterUploadResult(saved, kind) {
+  if (typeof saved?.image_url !== 'string' || !saved.image_url) resultError('CHARACTER_IMAGE_REF_MISSING')
+  const match = REF.exec(saved.image_url)
+  if (!match) resultError('CHARACTER_IMAGE_REF_INVALID')
+  if (match[1] !== kind) resultError('CHARACTER_IMAGE_KIND_MISMATCH')
+  if (!saved.media || typeof saved.media.url !== 'string' || !saved.media.url) resultError('CHARACTER_READ_URL_MISSING')
+  if (saved.media.expires_in !== 300) resultError('CHARACTER_READ_EXPIRY_INVALID')
+  if (saved.media.url.length > 4096) resultError('CHARACTER_READ_URL_TOO_LONG')
+  let url
+  try { url = new URL(saved.media.url) } catch { resultError('CHARACTER_READ_URL_INVALID') }
+  if (url.protocol !== 'https:' || !/^[a-z0-9-]+\.r2\.cloudflarestorage\.com$/i.test(url.hostname) || url.username || url.password || url.port || url.hash) resultError('CHARACTER_READ_DESTINATION_INVALID')
+  if (url.searchParams.get('X-Amz-Algorithm') !== 'AWS4-HMAC-SHA256') resultError('CHARACTER_READ_ALGORITHM_INVALID')
+  if (url.searchParams.get('X-Amz-Expires') !== '300') resultError('CHARACTER_READ_SIGNED_EXPIRY_INVALID')
+  if (url.searchParams.getAll('X-Amz-Signature').length !== 1 || !/^[0-9a-f]{64}$/i.test(url.searchParams.get('X-Amz-Signature') || '')) resultError('CHARACTER_READ_SIGNATURE_INVALID')
+  if (!url.pathname.startsWith('/shadow-character-private-media/')) resultError('CHARACTER_READ_BUCKET_MISMATCH')
+  if (!url.pathname.endsWith(new URL(saved.image_url).pathname)) resultError('CHARACTER_OBJECT_PATH_MISMATCH')
+  // Retain the original shared security validator; the checks above only explain failures.
+  if (!validCharacterMedia(saved.media, kind)) resultError('CHARACTER_READ_GRANT_INVALID')
+  return { ref: saved.image_url, media: saved.media }
+}
+
 export async function uploadCharacterImage(file, kind, { signal, onProgress, token = getAuthToken() } = {}) {
   onProgress?.(0, 'prepare-image')
   active(token, signal)
@@ -59,17 +86,16 @@ export async function uploadCharacterImage(file, kind, { signal, onProgress, tok
     token,
     apiBaseUrl: API_BASE_URL,
     signal,
-    onProgress,
+    // Shared uploader's complete means its own response checks passed, not our private grant checks.
+    onProgress: (percent, step) => {
+      if (step !== 'complete') onProgress?.(percent, step)
+    },
     assertActive: () => active(token, signal),
   })
 
   onProgress?.(99, 'verify-result')
   active(token, signal)
-  const match = REF.exec(saved.image_url || '')
-  if (!match || match[1] !== kind || !validCharacterMedia(saved.media, kind) ||
-      !new URL(saved.media.url).pathname.endsWith(new URL(saved.image_url).pathname)) {
-    throw Object.assign(new Error('Unable to upload photo. Please try again.'), { code: 'CHARACTER_UPLOAD_RESULT_INVALID' })
-  }
-
-  return { ref: saved.image_url, media: saved.media }
+  const result = verifyCharacterUploadResult(saved, kind)
+  onProgress?.(100, 'character-verified')
+  return result
 }
