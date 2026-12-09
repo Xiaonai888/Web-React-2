@@ -1,0 +1,84 @@
+name: Fix Khmer Dictionary Path
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix-dictionary:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Move Aksara directory
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SOURCE="src/features/proofreading/khmer/generated/vendor/aksara"
+          TARGET="src/features/proofreading/khmer/vendor/aksara"
+
+          if [ ! -d "$SOURCE" ]; then
+            echo "ERROR: Source folder not found."
+            exit 1
+          fi
+
+          if [ -e "$TARGET" ]; then
+            echo "ERROR: Target already exists."
+            exit 1
+          fi
+
+          COUNT=$(git ls-files "$SOURCE/" | wc -l)
+
+          if [ "$COUNT" -ne 17 ]; then
+            echo "ERROR: Expected 17 files, found $COUNT."
+            exit 1
+          fi
+
+          mkdir -p "$(dirname "$TARGET")"
+          git mv "$SOURCE" "$TARGET"
+
+          test -f "$TARGET/lib/khmer-breaker.ts"
+          test -f "$TARGET/lib/khmer-kcc-tagger.ts"
+          test -f "$TARGET/public/lib/symspell-browser.js"
+
+          git diff --cached --stat
+
+          RENAMED=$(git diff --cached --name-status -M100% | grep -c '^R100' || true)
+
+          if [ "$RENAMED" -ne "$COUNT" ]; then
+            echo "ERROR: File integrity check failed."
+            exit 1
+          fi
+
+          echo "All 17 files moved without content changes."
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify dictionary
+        run: npm run dictionary:verify
+
+      - name: Test production build
+        run: npm run build
+
+      - name: Commit and push fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "Fix Khmer dictionary vendor directory"
+          git push origin HEAD:main
+
+          echo "Dictionary path fixed successfully."
