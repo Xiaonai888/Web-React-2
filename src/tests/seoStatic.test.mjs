@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, writeFile, rm, readdir } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, rm, readdir, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createSeoConfig } from '../seo/seoConfig.js'
@@ -15,13 +15,13 @@ const DAY = 86400000
 
 test('guest HTML contains title only, safe escaping, no JS or content requests', () => {
  const html=renderPublicStoryTitle(a,cfg)
- assert.match(html,/<h1>រឿង &lt;script&gt; &amp;<\/h1>/)
- assert.match(html,/nosnippet/); assert.match(html,/shadowerabook\.com\/story\//)
- assert.match(html,/\/login\?returnTo=%2Fstory%2F/)
- assert.doesNotMatch(html,/<script|<img|SECRET|\/api\/|description|\.site\/story/)
+ assert.ok(html.includes('<h1>រឿង &lt;script&gt; &amp;</h1>'))
+ assert.ok(html.includes('nosnippet')); assert.ok(html.includes('https://www.shadowerabook.com/story/'))
+ assert.ok(html.includes('/login?returnTo=%2Fstory%2F'))
+ for (const forbidden of ['<script','<img','secret','/api/','description','.site/story']) assert.equal(html.toLowerCase().includes(forbidden),false)
 })
 test('all five languages render; invalid or ineligible rows never render', () => {
- for (const language of ['km','en','zh','ko','ja']) assert.match(renderPublicStoryTitle({...a,language}),new RegExp(`<html lang="${language}">`))
+ for (const language of ['km','en','zh','ko','ja']) assert.ok(renderPublicStoryTitle({...a,language}).startsWith(`<!doctype html>\n<html lang="${language}">\n`))
  assert.throws(()=>renderPublicStoryTitle({...a,eligible:false})); assert.throws(()=>renderPublicStoryTitle({...a,id:'../foo'}))
 })
 test('shards store minimal records and deterministic canonical sitemap index', () => {
@@ -29,7 +29,7 @@ test('shards store minimal records and deterministic canonical sitemap index', (
  assert.deepEqual(JSON.parse(files.get('catalog/12.json')),[{id:a.id,title:a.title,language:a.language}])
  assert.deepEqual(JSON.parse(files.get('catalog/manifest.json')).prefixes,['12','22'])
  assert.match(files.get('sitemap.xml'),/sitemap-stories-12\.xml/)
- assert.match(files.get('sitemap-stories-22.xml'),new RegExp(b.id))
+ assert.ok(files.get('sitemap-stories-22.xml').includes(`<loc>${cfg.siteOrigin}/story/${b.id}</loc>`))
  assert.doesNotMatch([...files.values()].join('\n'),/SECRET|\.site\/|<lastmod>/)
  assert.deepEqual([...files], [...buildStaticSeoArtifacts([a,b],cfg)])
 })
@@ -67,5 +67,20 @@ test('offline build writes separate snapshot and refuses incomplete or existing 
   await assert.rejects(buildOffline({input,output:join(dir,'bad'),siteUrl:cfg.siteOrigin}))
   assert.equal(await readFile(join(output,'sitemap.xml'),'utf8'),xml)
   assert.deepEqual((await readdir(dir)).sort(),['input.json','snapshot'])
+ } finally { await rm(dir,{recursive:true,force:true}) }
+})
+test('offline build prevents concurrent overwrite and rejects symlink input', async () => {
+ const dir=await mkdtemp(join(tmpdir(),'shadow-seo-race-'))
+ try {
+  const input=join(dir,'input.json'), output=join(dir,'snapshot')
+  await writeFile(input,JSON.stringify({complete:true,count:1,records:[a]}))
+  const args={input,output,siteUrl:cfg.siteOrigin}
+  const results=await Promise.allSettled([buildOffline(args),buildOffline(args)])
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1)
+  assert.equal(JSON.parse(await readFile(join(output,'catalog/manifest.json'),'utf8')).count,1)
+  const link=join(dir,'link.json')
+  try { await symlink(input,link,'file') }
+  catch (error) { if (['EPERM','EACCES','ENOSYS','ENOTSUP'].includes(error.code)) return; throw error }
+  await assert.rejects(buildOffline({...args,input:link,output:join(dir,'linked-output')}))
  } finally { await rm(dir,{recursive:true,force:true}) }
 })
