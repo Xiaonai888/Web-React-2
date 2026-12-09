@@ -52,10 +52,19 @@ test('excluded, missing, mismatched and ineligible metadata fail closed', () => 
   }
 })
 test('untrusted title is escaped in static HTML', () => {
-  const head=renderSeoHead(buildSeoMetadata({pathname:storyPath(ID),record:{...row,title:'</title><script>alert(1)</script>&"'}}))
-  assert.doesNotMatch(head,/<script>/)
-  assert.match(head,/&lt;\/title&gt;/)
-  assert.match(head,/&amp;&quot;/)
+  // Assert exact serialized output, not a regex-based HTML filter.
+  for (const [title, escaped] of [
+    ['</title><script>alert(1)</script>&"', '&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;&amp;&quot;'],
+    ['</TITLE><ScRiPt src=x></ScRiPt>', '&lt;/TITLE&gt;&lt;ScRiPt src=x&gt;&lt;/ScRiPt&gt;'],
+    ["<img src=x onerror='alert(1)'>", '&lt;img src=x onerror=&#39;alert(1)&#39;&gt;'],
+  ]) {
+    const head=renderSeoHead(buildSeoMetadata({pathname:storyPath(ID),record:{...row,title}}))
+    assert.equal(head, [
+      `<title>${escaped} | Shadow</title>`,
+      `<meta name="robots" content="${INDEX_ROBOTS}">`,
+      `<link rel="canonical" href="${DEFAULT_SEO_CONFIG.siteOrigin}/story/${ID}">`,
+    ].join('\n'))
+  }
 })
 test('catalog is sorted, minimal, bounded and rejects invalid rows or duplicates', () => {
   const snapshot=buildCatalogShard([{...row,id:OTHER},row])
