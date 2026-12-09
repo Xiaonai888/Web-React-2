@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEpisodeProofreading } from '../../features/proofreading/integration/useEpisodeProofreading.js'
+import { ENGLISH_VERSION } from '../../features/proofreading/english/englishOptions.js'
 import { ArrowDown, ArrowUp, BookOpen, Check, CheckCircle2, Download, Eye, ImagePlus, Menu, Plus, Redo2, Share2, Trash2, Undo2 } from 'lucide-react'
 import { getManuscriptOverview } from './ShadowDocsManuscriptTools'
 import { loadShadowDocsFont, shadowDocsFontFamily } from './ShadowDocsFontCatalog'
@@ -211,6 +213,13 @@ export default function ShadowDocsWritingStudioPanel({
   status = 'Saved on this device',
 }) {
   const editorRef = useRef(null)
+  const [proofreadingRoot, setProofreadingRoot] = useState(null)
+  const [dictionaryReviewOpen, setDictionaryReviewOpen] = useState(false)
+
+  const bindProofreadingEditor = useCallback(node => {
+    editorRef.current = node
+    setProofreadingRoot(node)
+  }, [])
   const selectionRef = useRef(null)
   const imageInputRef = useRef(null)
   const imageTargetRef = useRef(null)
@@ -247,7 +256,59 @@ export default function ShadowDocsWritingStudioPanel({
   const chapterIndex = book?.chapters?.findIndex(item => item.id === chapter?.id) ?? -1
   const overview = useMemo(() => getManuscriptOverview(book), [book])
   const chapterStats = overview.outline[chapterIndex]
-  const settings = book?.settings || {}
+    const settings = book?.settings || {}
+
+  const proofreading = useEpisodeProofreading({
+    root:
+      book?.id &&
+      chapter?.id &&
+      typeof onChangeHTML === 'function' &&
+      !ribbonState.protectedEditing &&
+      !ribbonState.trackChanges &&
+      ribbonState.viewMode !== 'read'
+        ? proofreadingRoot
+        : null,
+    accountId: 'shadow-docs-device',
+    episodeId: book?.id && chapter?.id
+      ? JSON.stringify([book.id, chapter.id])
+      : '',
+    versions: { en: ENGLISH_VERSION },
+    onCommit: ({ html }) => {
+      if (!chapter) return
+      onChangeHTML?.(chapter.id, html)
+      setLocalSaveDirty(true)
+      setLocalSaveSeconds(10)
+    },
+    onIssueClick: () => {
+      setDictionaryReviewOpen(true)
+      setFindReplaceOpen('more')
+    },
+  })
+
+  useEffect(() => {
+    setDictionaryReviewOpen(false)
+  }, [book?.id, chapter?.id])
+
+  function locateDictionaryRange(range) {
+    const editor = editorRef.current
+    if (!editor || !range) return
+    if (!editor.contains(range.startContainer) ||
+        !editor.contains(range.endContainer)) return
+
+    setFindReplaceOpen(false)
+    setDictionaryReviewOpen(false)
+
+    requestAnimationFrame(() => {
+      if (editorRef.current !== editor) return
+      if (!editor.contains(range.startContainer) ||
+          !editor.contains(range.endContainer)) return
+
+      editor.focus()
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    })
+  }
   const firstLineIndent = Math.min(15, Math.max(0, Number(settings.firstLineIndent) || 0))
   const paragraphSpacing = settings.paragraphSpacing == null ? 10 : Math.min(20, Math.max(0, Number(settings.paragraphSpacing) || 0))
     const homeAdvancedContextRef = useRef(null)
@@ -2299,16 +2360,25 @@ export default function ShadowDocsWritingStudioPanel({
     />
 
     <ShadowDocsFindReplaceMoreOptionsPage
-  open={findReplaceOpen === 'more'}
-  editorRef={editorRef}
-  onBack={() => setFindReplaceOpen(false)}
-  onChange={html => {
-    if (!chapter) return
-    onChangeHTML?.(chapter.id, html)
-    setLocalSaveDirty(true)
-    setLocalSaveSeconds(10)
-  }}
-/>
+      key={JSON.stringify([book?.id, chapter?.id])}
+      open={findReplaceOpen === 'more'}
+      editorRef={editorRef}
+      editorRevision={chapter?.html}
+      proofreading={proofreading}
+      dictionaryReviewOpen={dictionaryReviewOpen}
+      onDictionaryReviewChange={setDictionaryReviewOpen}
+      onLocateDictionary={locateDictionaryRange}
+      onBack={() => {
+        setDictionaryReviewOpen(false)
+        setFindReplaceOpen(false)
+      }}
+      onChange={html => {
+        if (!chapter) return
+        onChangeHTML?.(chapter.id, html)
+        setLocalSaveDirty(true)
+        setLocalSaveSeconds(10)
+      }}
+    />
     <ShadowDocsPrintPanel
       open={printOpen}
       book={book}
@@ -2405,7 +2475,7 @@ export default function ShadowDocsWritingStudioPanel({
                 <div style={{ position: 'relative' }}>
           <div
             key={`${book.id}-${chapter.id}`}
-            ref={editorRef}
+            ref={bindProofreadingEditor}
           data-chapter-id={chapter.id}
           className={`sd-writing-area sd-view-${ribbonState.viewMode || 'print'} ${ribbonState.gridlines ? 'sd-gridlines' : ''}`}
           contentEditable={typeof onChangeHTML === 'function' && !ribbonState.protectedEditing && ribbonState.viewMode !== 'read'}
@@ -2441,7 +2511,10 @@ export default function ShadowDocsWritingStudioPanel({
           role="textbox"
           aria-label="Chapter text editor"
           aria-multiline="true"
-          spellCheck={readShadowDocsReviewPreferences(chapter.id).spellCheck}
+          spellCheck={
+  !proofreading.state.settings.languages.en &&
+  readShadowDocsReviewPreferences(chapter.id).spellCheck
+}
           style={{
             fontFamily: shadowDocsFontFamily(settings.font),
             fontSize: `${Number(settings.fontSize) || 13}pt`,
