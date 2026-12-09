@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Plus } from 'lucide-react'
+import { ChevronLeft, Plus, Network, List } from 'lucide-react'
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
 import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
 import { getAuthToken } from '../../config/api'
@@ -8,6 +8,7 @@ import { getReaderSessionIdentity, isActiveReaderSession } from '../../utils/rea
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { CR_PATH, CR_POLICY, crEditorPath, crId, crRequestId, crText, crTrimTo } from '../../utils/characterRelationshipRules'
 import * as api from '../../services/characterRelationships.service'
+import CharacterRelationshipGraph from '../../components/author/characters/relationships/CharacterRelationshipGraph'
 import RelationshipMemberList from '../../components/author/characters/relationships/RelationshipMemberList'
 import RelationshipMemberDialog from '../../components/author/characters/relationships/RelationshipMemberDialog'
 import RelationshipSlotPurchase, { readPendingRelationshipPurchase } from '../../components/author/characters/relationships/RelationshipSlotPurchase'
@@ -24,6 +25,7 @@ function Editor({routeId}){
   const draftKey=`shadow_cr_editor_v1:${encodeURIComponent(getReaderSessionIdentity(token)?.userId||'')}:new`
   const [draft,setDraft]=useState(()=>id?{name:'',visibility:'private'}:readDraft(draftKey)||{name:'',visibility:'private'})
   const [structure,setStructure]=useState(null),[data,setData]=useState(null),[page,setPage]=useState(1),[reload,setReload]=useState(0),[loading,setLoading]=useState(Boolean(id)),[busy,setBusy]=useState(false),[error,setError]=useState(''),[dialog,setDialog]=useState(null),[purchase,setPurchase]=useState(false),[status,setStatus]=useState('')
+  const [mode,setMode]=useState('structure')
   const locked=useRef(false),alive=useRef(false),initialized=useRef(false)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
   useEffect(()=>{
@@ -49,19 +51,20 @@ function Editor({routeId}){
     void run(()=>api.updateStructure(id,{name:draft.name.trim(),visibility:draft.visibility,revision:structure.revision},{token}),r=>{const clean={name:draft.name.trim(),visibility:draft.visibility};setDraft(clean);setStructure(s=>({...s,...clean,revision:r.revision}));setStatus(text('saved'));refresh()})
   }
   const pending=id&&readPendingRelationshipPurchase('member',id,token),full=data&&data.used>=data.limit,hard=full&&data.limit>=CR_POLICY.maxMembers
-  function openAdd(anchor){if(!data||loading||busy)return;if(pending||(full&&!hard)){setPurchase(true);return}if(hard)return;setError('');setDialog({anchor})}
+  function openAdd(anchor,position='below'){if(!data||loading||busy)return;if(pending||(full&&!hard)){setPurchase(true);return}if(hard)return;setError('');setDialog({anchor,position})}
   function mutate(fn){if(!structure||!data)return;void run(()=>fn(structure.revision),()=>{setDialog(null);setStatus(text('saved'));refresh()})}
   return <main className="min-h-screen bg-white text-[#171923]"><div className="mx-auto max-w-[640px] space-y-4 px-4 pb-8">
     <header className="-ml-3 flex min-h-14 items-center gap-2"><button type="button" onClick={back} disabled={busy} aria-label={text('back')} className="flex h-10 w-10 items-center justify-center rounded-full"><ChevronLeft size={26}/></button><h1 className="min-w-0 flex-1 break-words text-xl font-bold">{id?structure?.name||text('edit'):text('newStructure')}</h1></header>
     {loading&&<p role="status" className="text-sm text-gray-500">{text('loading')}</p>}
     {(!id||structure)&&<section className="space-y-3"><label className="block space-y-1 text-sm"><span>{text('structureName')} *</span><input className={inputClass} value={draft.name} disabled={busy||loading||(!id&&Boolean(draft.request_id))} onChange={e=>setDraft(d=>({...d,name:crTrimTo(e.target.value,200)}))}/></label><fieldset disabled={busy||loading||(!id&&Boolean(draft.request_id))}><legend className="mb-1 text-sm">{text('private')} / {text('public')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border p-3 text-sm"><input type="radio" name="cr-visibility" checked={draft.visibility===v} onChange={()=>setDraft(d=>({...d,visibility:v}))}/>{text(v)}</label>)}</div></fieldset>
     {!id&&draft.request_id&&<p className="text-xs text-amber-700">{text('retryCreate')}</p>}<button type="button" disabled={busy||loading||!draft.name.trim()||(id&&(!dirty||!data))} onClick={save} className="w-full rounded-xl bg-[#171923] p-3 font-semibold text-white disabled:opacity-40">{text(busy?'loading':'save')}</button></section>}
-    {data&&<><div className="flex items-center justify-between border-t pt-3"><h2 className="font-semibold">{text('list')}</h2><span className="text-sm text-gray-500">{data.used} / {data.limit} {text('members')}</span></div>
+    {data&&<><div className="flex items-center justify-between border-t pt-3"><h2 className="font-semibold">{text('members')}</h2><span className="text-sm text-gray-500">{data.used} / {data.limit} {text('members')}</span></div>
       {(!data.used||full||pending)&&<button type="button" disabled={busy||loading||(hard&&!pending)} onClick={()=>openAdd(null)} className="flex w-full items-center justify-center gap-2 rounded-xl border p-3 font-medium disabled:opacity-40"><Plus size={18}/>{pending?text('retryPurchase'):hard?text('limit'):text('addMember')}{full&&!hard&&!pending&&<><img src="/assets/Icons/Diamond.svg" alt="" className="h-5 w-5"/>1</>}</button>}
-      {!!data.used&&<p className="text-xs text-gray-500">{text('selectAnchor')}</p>}
-      <RelationshipMemberList data={data} page={page} onPage={setPage} onAdd={openAdd} onEdit={member=>{setError('');setDialog({member})}} disabled={busy||loading} text={text}/></>}
+      <nav className="grid grid-cols-2 border-b" aria-label="Editor view">{[['structure',Network,base('relationships')],['list',List,text('list')]].map(([key,Icon,label])=><button key={key} type="button" disabled={busy||loading} aria-pressed={mode===key} onClick={()=>setMode(key)} className={`flex items-center justify-center gap-2 border-b-2 p-3 text-sm ${mode===key?'border-[#7945E7] text-[#7945E7]':'border-transparent text-gray-500'}`}><Icon size={18}/>{key==='structure'?(dict===km?'រចនាសម្ព័ន្ធ':'Structure'):label}</button>)}</nav>
+      {mode==='structure'?<CharacterRelationshipGraph id={id} mode="owner" token={token} revision={structure.revision} disabled={busy||loading} onRefresh={refresh} onAdd={openAdd} onEdit={member=>{setError('');setDialog({member})}}/>:<>{!!data.used&&<p className="text-xs text-gray-500">{text('selectAnchor')}</p>}
+      <RelationshipMemberList data={data} page={page} onPage={setPage} onAdd={openAdd} onEdit={member=>{setError('');setDialog({member})}} disabled={busy||loading} text={text}/></>}</>}
     {status&&<p role="status" className="text-sm text-green-700">{status}</p>}{error&&!dialog&&<div role="alert" className="space-y-2 text-sm text-red-600"><p>{error}</p>{id&&<button type="button" onClick={refresh} disabled={busy} className="underline">{text('refresh')}</button>}</div>}
-    {dialog&&<RelationshipMemberDialog structureId={id} token={token} anchor={dialog.anchor} member={dialog.member} busy={busy} error={error} text={text} onClose={()=>{setDialog(null);setError('')}} onSubmit={body=>mutate(revision=>dialog.member?api.editMember(id,dialog.member.character_id,{display_name:body.display_name,revision},{token}):api.addMember(id,{...body,revision},{token}))} onRemove={()=>{if(window.confirm(text('removeConfirm')))mutate(revision=>api.removeMember(id,dialog.member.character_id,{revision},{token}))}} onEditEdge={(edge,label)=>mutate(revision=>api.editConnection(id,edge.id,{label,revision},{token}))} onRemoveEdge={edge=>{if(window.confirm(text('edgeConfirm')))mutate(revision=>api.removeConnection(id,edge.id,{revision},{token}))}}/>}
+    {dialog&&<RelationshipMemberDialog structureId={id} token={token} anchor={dialog.anchor} initialPosition={dialog.position} member={dialog.member} busy={busy} error={error} text={text} onClose={()=>{setDialog(null);setError('')}} onSubmit={body=>mutate(revision=>dialog.member?api.editMember(id,dialog.member.character_id,{display_name:body.display_name,revision},{token}):api.addMember(id,{...body,revision},{token}))} onRemove={()=>{if(window.confirm(text('removeConfirm')))mutate(revision=>api.removeMember(id,dialog.member.character_id,{revision},{token}))}} onEditEdge={(edge,label)=>mutate(revision=>api.editConnection(id,edge.id,{label,revision},{token}))} onRemoveEdge={edge=>{if(window.confirm(text('edgeConfirm')))mutate(revision=>api.removeConnection(id,edge.id,{revision},{token}))}}/>}
     {purchase&&<RelationshipSlotPurchase kind="member" structureId={id} text={text} onClose={()=>setPurchase(false)} onPurchased={()=>{setPurchase(false);refresh()}} onFreeSlotAvailable={()=>{setPurchase(false);refresh()}}/>}
   </div></main>
 }
