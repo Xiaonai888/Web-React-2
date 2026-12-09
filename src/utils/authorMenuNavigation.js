@@ -151,8 +151,14 @@ export function useAuthorMenuReturn() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  return (fallback) => {
+  return (fallback, localBack) => {
+    // Validate the session-bound navigation record on every back action.
+    // Local search/detail navigation is UI state, not an authorization decision.
     const flow = readFlow()
+    if (typeof localBack === 'function') {
+      localBack()
+      return
+    }
     if (!flow || location.pathname !== flow.root) {
       fallback()
       return
