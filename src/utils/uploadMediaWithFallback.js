@@ -264,32 +264,46 @@ export async function uploadMediaWithFallback({
 
   if (characterKind) reportProgress(onProgress, 0, 'validate-destination')
 
-  if (typeof init.upload_url !== 'string' || !init.upload_url ||
-      typeof init.upload_token !== 'string' || !init.upload_token) {
+  if (typeof init?.upload_url !== 'string' || !init.upload_url) {
     throw uploadError(
-      'Direct upload response is incomplete',
+      'Upload URL is missing',
       503,
-      'DIRECT_UPLOAD_UNAVAILABLE'
+      'DIRECT_UPLOAD_URL_MISSING'
+    )
+  }
+
+  if (typeof init.upload_token !== 'string' || !init.upload_token) {
+    throw uploadError(
+      'Upload token is missing',
+      503,
+      'DIRECT_UPLOAD_TOKEN_MISSING'
     )
   }
 
   if (!isSignedR2Put(init.upload_url, 'PUT')) {
     throw uploadError(
-      'Unable to upload photo. Please try again.',
+      'Invalid Cloudflare R2 signed URL',
       503,
-      'DIRECT_UPLOAD_UNAVAILABLE'
+      'DIRECT_UPLOAD_SIGNED_URL_INVALID'
     )
   }
 
-  if (characterKind && (
-    init.expires_in_seconds !== 300 ||
-    init.required_headers?.['Content-Type'] !== 'image/webp'
-  )) {
-    throw uploadError(
-      'Unable to upload photo. Please try again.',
-      503,
-      'DIRECT_UPLOAD_UNAVAILABLE'
-    )
+  if (characterKind) {
+    if (init.expires_in_seconds !== 300) {
+      throw uploadError(
+        'Invalid upload URL expiration',
+        503,
+        'CHARACTER_UPLOAD_EXPIRY_INVALID'
+      )
+    }
+
+    if (init.required_headers?.['Content-Type'] !== 'image/webp') {
+      throw uploadError(
+        'Invalid upload content type',
+        503,
+        'CHARACTER_UPLOAD_HEADER_INVALID'
+      )
+    }
   }
 
   if (characterKind) reportProgress(onProgress, 0, 'uploading')
