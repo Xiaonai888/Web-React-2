@@ -20,6 +20,9 @@ import {
 } from 'lucide-react'
 import RichFindReplacePanel from '../../components/Author/RichFindReplacePanel'
 import SmartFindReplacePanel from '../../components/Author/SmartFindReplacePanel'
+import DictionaryFindReplaceSection, {
+  DictionaryOwnSettingsView
+} from '../../features/proofreading/integration/DictionaryFindReplaceSection.jsx'
 import { useEpisodeProofreading } from '../../features/proofreading/integration/useEpisodeProofreading.js'
 import { ENGLISH_VERSION } from '../../features/proofreading/english/englishOptions.js'
 import YouTubeVideoSheet from '../../components/author/YouTubeVideoSheet'
@@ -4091,6 +4094,7 @@ function EpisodeEditorSession() {
     setProofreadingRoot(node)
   }, [])
   const [dictionaryReviewOpen, setDictionaryReviewOpen] = useState(false)
+  const [dictionaryOwnSettingsOpen, setDictionaryOwnSettingsOpen] = useState(false)
   const imageInputRef = useRef(null)
   const savedSelectionRef = useRef(null)
   const isComposingRef = useRef(false)
@@ -5074,7 +5078,50 @@ return true
     },
   })
 
-  const locateDictionaryRange = (range) => {
+  useEffect(() => {
+  setDictionaryOwnSettingsOpen(false)
+}, [dictionaryAccountId, proofreadingEpisodeKey])
+
+useEffect(() => {
+  if (!proofreading.controller) {
+    setDictionaryOwnSettingsOpen(false)
+  }
+}, [proofreading.controller])
+
+useEffect(() => {
+  if (!dictionaryOwnSettingsOpen) return
+
+  const previousOverflow = document.body.style.overflow
+  document.body.style.overflow = 'hidden'
+
+  return () => {
+    document.body.style.overflow = previousOverflow
+  }
+}, [dictionaryOwnSettingsOpen])
+
+const openDictionarySettings = () => {
+  if (!proofreading.controller) return
+
+  editorRef.current?.blur()
+  setEditorFocused(false)
+  setFindReplaceOpen(false)
+  setSmartFindReplaceOpen(false)
+  setDictionaryReviewOpen(false)
+  setDictionaryOwnSettingsOpen(true)
+}
+
+const openDictionaryReview = () => {
+  if (!proofreading.controller) return
+
+  editorRef.current?.blur()
+  setEditorFocused(false)
+  setDictionaryOwnSettingsOpen(false)
+  setFindReplaceOpen(false)
+  setDictionaryReviewOpen(true)
+  setSmartFindReplaceOpen(true)
+}
+
+const locateDictionaryRange = (range) => {
     const root = editorRef.current
 
     if (!root || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return
@@ -6607,8 +6654,27 @@ releaseOption={releaseOption}
     setSmartFindReplaceOpen(false)
     window.setTimeout(() => editorRef.current?.focus(), 60)
   }}
-  onChange={(nextHtml, previousHtml) => syncEditorContent(nextHtml, true, previousHtml)}
+   onChange={(nextHtml, previousHtml) => syncEditorContent(nextHtml, true, previousHtml)}
 />
+
+{dictionaryOwnSettingsOpen && proofreading.controller && (
+  <div className="fixed inset-0 z-[191] overflow-y-auto bg-[var(--shadow-bg-page)]">
+    <DictionaryOwnSettingsView
+      key={JSON.stringify([dictionaryAccountId, proofreadingEpisodeKey])}
+      controller={proofreading.controller}
+      language={displayLanguageId}
+      versions={{
+        en: ENGLISH_VERSION,
+        ...Object.fromEntries(
+          Object.entries(proofreading.state.engines ?? {}).map(
+            ([key, engine]) => [key, engine?.version]
+          )
+        )
+      }}
+      onBack={() => setDictionaryOwnSettingsOpen(false)}
+    />
+  </div>
+)}
         </>
       ) : null}
 
@@ -6912,6 +6978,27 @@ releaseOption={releaseOption}
     onClick={() => setFindReplaceOpen(true)}
   />
 </div>
+                                <div className="mb-2 mt-3">
+                  <DictionaryFindReplaceSection
+                    controller={proofreading.controller}
+                    state={proofreading.state}
+                    language={displayLanguageId}
+                    onOpenSettings={openDictionarySettings}
+                    onOpenReview={openDictionaryReview}
+                  />
+
+                  {!proofreading.controller && (
+                    <p
+                      role="status"
+                      className="mt-2 text-xs text-[var(--shadow-text-secondary)]"
+                    >
+                      {!dictionaryAccountId
+                        ? 'Dictionary unavailable: account could not be identified.'
+                        : 'Dictionary is waiting for the editor to be ready.'}
+                    </p>
+                  )}
+                </div>
+
                 <div
                   ref={bindProofreadingEditor}
                   contentEditable
