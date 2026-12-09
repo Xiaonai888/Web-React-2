@@ -17,7 +17,12 @@ export function createKhmerWorkerHandler({load=loadKhmerScanner,post}) {
     } catch(error) {post({id,ok:false,error:String(error?.message||error).slice(0,500)});}
   };
 }
-if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof document==='undefined') {
+if(typeof DedicatedWorkerGlobalScope!=='undefined'&&typeof self!=='undefined'&&self instanceof DedicatedWorkerGlobalScope) {
   const handler=createKhmerWorkerHandler({post:message=>self.postMessage(message)});
-  self.addEventListener('message',event=>{void handler(event.data);});
+  self.addEventListener('message',event=>{
+    // Dedicated Worker.postMessage uses a private message port; origin can be empty.
+    if(event.origin!==''&&event.origin!==self.location.origin) return;
+    if(!event.isTrusted || event.source!==null) return;
+    void handler(event.data);
+  });
 }
