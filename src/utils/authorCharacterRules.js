@@ -2,7 +2,7 @@ import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { validCharacterDiscoveryId } from './characterDiscoveryRules'
 
 export const CHARACTER_POLICY = Object.freeze({ starterSlots: 10, unlockedSlots: 100, followers: 10, episodes: 20, priceDiamonds: 10, galleryLimit: 4, profileBytes: 200 * 1024, galleryBytes: 500 * 1024 })
-export const CHARACTER_FIELDS = Object.freeze({ name: 100, nickname: 100, gender: 60, age: 60, role: 100, birthday: 60, height: 60, occupation: 120, personality: 300, biography: 3000, relationships: 1000, private_notes: 2000 })
+export const CHARACTER_FIELDS = Object.freeze({ name: 200, nickname: 150, gender: 100, age: 100, role: 200, birthday: 100, height: 100, occupation: 200, personality: 5000, biography: 10000, relationships: 3000, private_notes: 5000 })
 export const emptyCharacter = () => ({ ...Object.fromEntries(Object.keys(CHARACTER_FIELDS).map(key => [key, ''])), profile_url: '', gallery_urls: [], visibility: 'private' })
 export function characterPayload(value) {
   const fields = Object.fromEntries(Object.entries(CHARACTER_FIELDS).map(([key, max]) => {
