@@ -1,5 +1,5 @@
 // Small original corpus for regression testing; not a linguistic accuracy benchmark.
-// Mandatory expectations use explicit options/rules, not a guess about dictionary coverage.
+// Mandatory expectations use explicit rules or a pinned, verified dictionary case.
 export const KHMER_CASES=Object.freeze([
   {id:'empty',text:'',options:{},expect:{noIssues:true}},
   {id:'english-emoji',text:'English only 🙂 123',options:{},expect:{noIssues:true}},
@@ -9,6 +9,10 @@ export const KHMER_CASES=Object.freeze([
   {id:'mixed-text',text:'🙂 គាត់បានទិញទូរសព្ទ័ថ្មីមួយ។ English text.',options:{},observe:true},
   {id:'clean-prose',text:'គាត់បានទៅផ្ទះវិញ។ នៅពេលព្រឹក គាត់បានអានសៀវភៅ។',options:{},observe:true},
   {id:'fiction-name',text:'លីណា បាននិយាយថា៖ «សួស្តី!»',options:{allowedWords:['លីណា']},expect:{forbiddenOriginal:'លីណា'}},
+  // The pinned corpus contains the typo as a frequency-only token, not a
+  // headword, spelling entry or accepted variant. The candidate index must
+  // never hide the verified target behind that exact typo match.
+  {id:'frequency-only-typo',text:'ពត៌មាន',options:{grammar:false},expect:{issue:{original:'ពត៌មាន',suggestion:'ព័ត៌មាន',kind:'possible',confidence:'review'}}},
   {id:'approved-correction',text:'🙂 ទូរសព្ទ័។',options:{corrections:[{wrong:'ទូរសព្ទ័',correct:'ទូរស័ព្ទ',safe:true}]},expect:{issue:{original:'ទូរសព្ទ័',suggestion:'ទូរស័ព្ទ',kind:'spelling',confidence:'safe'}}},
   {id:'zero-width-boundary',text:'គាត់\u200Bបាន\u200Bទៅផ្ទះ។',options:{},observe:true},
   {id:'variants',text:'សំដី សម្ដី',options:{},observe:true},

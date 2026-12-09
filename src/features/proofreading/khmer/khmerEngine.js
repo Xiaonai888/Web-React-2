@@ -1,8 +1,10 @@
 // Local scanner. No HTTP, storage, DOM or server dependencies in scan().
 // Offsets are UTF-16 positions in the original unchanged text.
-import {createKhmerPredictionPolicy,selectPredictionGroups} from './khmerPrediction.js';
+import {createKhmerPredictionPolicy,selectPredictionGroups,isKhmerPredictionWord,PREDICTION_LIMITS} from './khmerPrediction.js';
 import {createKhmerBoundaryRecovery} from './khmerBoundaryRecovery.js';
 import {createKhmerContext} from './khmerContext.js';
+import {createLazyTargetLookup,createScanSegmenter} from './khmerRuntime.js';
+import {MAX_TEXT_LENGTH} from './khmerRules.js';
 const KH_RUN=/[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+/gu;
 const KH_WORD=/^[\u1780-\u17D3\u17D7\u17DD\u200C\u200D]+$/u;
 const KH_LETTER=/[\u1780-\u17B3]/u;
@@ -22,19 +24,18 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
   if(data.compilerVersion>=2&&data.chuon.some(w=>!words.has(key(w))))throw Error('Compiled Chuon Nath word lost at runtime');
   const breaker=new KhmerBreaker([...freq].map(([word,frequency])=>({word,frequency})));
   if(data.tagger?.weights&&KhmerBoundaryTagger)breaker.setBoundaryTagger(new KhmerBoundaryTagger(data.tagger.weights));
-  // Distance 1 is deliberate for the initial mobile RAM budget. Broader search is a later benchmark decision.
-  const sym=new SymSpell(1,7,1);
-  for(const [w,n] of freq)sym.createDictionaryEntry(w,n);
+  const sym=createLazyTargetLookup({SymSpell,headwords,frequency:freq,isTarget:isKhmerPredictionWord,minFrequency:PREDICTION_LIMITS.minTargetFrequency});
   function scan(text,{spelling=true,grammar=true,unknown=true,allowedWords=[],corrections=[],maxIssues=1000}={}) {
-    if(typeof text!=='string')throw new TypeError('Expected plain text');
+    if(typeof text!=='string'||text.length>MAX_TEXT_LENGTH)throw new TypeError(`Expected plain text up to ${MAX_TEXT_LENGTH} UTF-16 units`);
     if(!Number.isInteger(maxIssues)||maxIssues<1||maxIssues>10000)throw Error('Invalid issue limit');
     const allowed=new Set(allowedWords.filter(isWord).map(key));
     const correctionMap=new Map();
     for(const item of corrections)if(isWord(item?.wrong)&&isWord(item?.correct)&&key(item.correct)!==key(item.wrong))correctionMap.set(key(item.wrong),item);
     const policy=createKhmerPredictionPolicy({headwords,accepted,frequency:freq,sym,
-      verbosity:Verbosity.CLOSEST,corrections:[...correctionMap.values()],allowed});
+      verbosity:Verbosity.ALL??Verbosity.CLOSEST,corrections:[...correctionMap.values()],allowed});
     const boundary=createKhmerBoundaryRecovery({policy,headwords,accepted,frequency:freq,corrections:correctionMap,allowPredictions:spelling&&unknown});
-    const context=createKhmerContext({text,accepted,corrections:correctionMap});
+    const context=spelling&&unknown?createKhmerContext({text,accepted,corrections:correctionMap}):null;
+    const segmenter=createScanSegmenter(breaker);
     const safeConfirmed=[],reviewConfirmed=[],repetitions=[],groups=new Map();let truncated=false,segmentationSkipped=0;
     // Separate explicit corrections from speculative matches. Never let a
     // low-confidence guess consume the cap before a later Admin correction.
@@ -46,6 +47,7 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
       group.count++;
       if(group.issues.length<maxIssues)group.issues.push({x,prediction,evidence});
     };
+    if(!spelling&&!grammar)return {language:'km',version:data.version,issues:[],truncated:false,segmentationSkipped:0};
     let previous=null;
     for(const m of text.matchAll(KH_RUN)) {
       const run=m[0],base=m.index;
@@ -54,7 +56,7 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
       const runKey=key(run);
       // Exact accepted headwords and user rules take precedence over a heuristic split.
       // This also preserves full forms ending in the Khmer repetition sign U+17D7.
-      let segments=words.has(runKey)||allowed.has(runKey)||correctionMap.has(runKey)?[run]:breaker.getSegments(run);
+      let segments=words.has(runKey)||allowed.has(runKey)||correctionMap.has(runKey)?[run]:segmenter.getSegments(run);
       if(!Array.isArray(segments)||segments.some(s=>typeof s!=='string'||!s)||segments.join('')!==run){segmentationSkipped++;previous=null;continue;}
       // Upstream may return U+17D7 as a separate token. Rejoin only when the
       // resulting original span is an accepted word or an explicit user rule.
@@ -84,13 +86,13 @@ export function createKhmerEngine({data,KhmerBreaker,KhmerBoundaryTagger,SymSpel
         const current={word:w,start,end:offset,original:segment,recovered,correction:!!correction};
         const next=reviewed[i+1];
         const right=next?{word:key(next.text),start:offset,end:offset+next.text.length,recovered:next.recovered}:null;
-        context.observe(previous,current);
-        const evidence=context.evidence(previous,right,current);
+        context?.observe(previous,current);
+        const evidence=context?.evidence(previous,right,current);
         // Published exact corrections take precedence over local exceptions.
         if(spelling&&correction) {
           const safe=correction.safe===true&&!recovered;
           emit(safe?safeConfirmed:reviewConfirmed,issue(start,segment,'spelling',[correction.correct],'admin-correction',safe?'safe':'review'));
-        } else if(spelling&&unknown&&!trusted&&!evidence.nameCue) {
+        } else if(spelling&&unknown&&!trusted&&!evidence?.nameCue) {
           const prediction=policy.predict(w);
           if(prediction)addPrediction(w,{...prediction,score:prediction.score-(recovered?12:0)},{...issue(start,segment,'possible',prediction.suggestions,prediction.ruleId),message:recovered?'សំណើផ្អែកលើការបំបែកពាក្យឡើងវិញ និងពាក្យជិតខាងក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':prediction.ruleId==='learned-spelling-pattern'?'សំណើផ្អែកលើទម្រង់កំហុសដែលបានផ្ទៀងផ្ទាត់ និងពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។':'សំណើផ្អែកលើភាពស្រដៀងអក្ខរាវិរុទ្ធ និងប្រេកង់ពាក្យក្នុងវចនានុក្រម។ សូមពិនិត្យបរិបទ។'},evidence);
         }

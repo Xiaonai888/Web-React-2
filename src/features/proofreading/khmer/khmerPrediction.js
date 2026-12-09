@@ -1,13 +1,13 @@
 // Conservative local spelling predictions. Frequency is evidence, not a dictionary.
 // No model, network, storage, user-text collection, or executable Admin rules.
-export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v4-local-context';
+export const KHMER_SCAN_POLICY_VERSION = 'khmer-prediction-v5-local-runtime';
 export const PREDICTION_LIMITS = Object.freeze({groups:20, suggestions:3, lookupWords:4096,
   wordLength:48, minTargetFrequency:100, protectedFrequency:2000, minFrequencyRatio:8,
   learnedPatterns:32, minPatternExamples:2, symspellCandidates:64, markMoveDistance:4});
 const mark = c => !!c && /\p{M}/u.test(c);
 const skeleton = w => w.replace(/\p{M}/gu,'');
 const canonical = w => w.normalize('NFC');
-const wordShape = w => typeof w==='string' && w.length>=4 && w.length<=PREDICTION_LIMITS.wordLength &&
+export const isKhmerPredictionWord = w => typeof w==='string' && w.length>=4 && w.length<=PREDICTION_LIMITS.wordLength &&
   /^[\u1780-\u17D3\u17D7\u17DD]+$/u.test(w) && (w.match(/[\u1780-\u17B3]/gu)||[]).length>=2;
 function difference(a,b){
   let start=0,endA=a.length,endB=b.length;
@@ -43,7 +43,7 @@ function correctionEvidence(corrections){
 export function learnKhmerPatterns(corrections=[],protectedWords=new Set()){
   const evidence=new Map(),{eligible}=correctionEvidence(corrections);
   for(const r of eligible){
-    if(!wordShape(r.wrong)||!wordShape(r.correct)||protectedWords.has(r.wrong))continue;
+    if(!isKhmerPredictionWord(r.wrong)||!isKhmerPredictionWord(r.correct)||protectedWords.has(r.wrong))continue;
     const a=r.wrong,b=r.correct,d=difference(a,b);
     if(d.old.length>3||d.replacement.length>3||(!d.left&&!d.right)||
       ![...d.old,...d.replacement].some(mark))continue;
@@ -82,19 +82,35 @@ function movedMarkCandidates(word,accept){
 // word. A frequency-only token is protected if common, but is not an authority.
 export function createKhmerPredictionPolicy({headwords,accepted,frequency,sym,verbosity,corrections=[],allowed=new Set()}){
   const {eligible,wrongWords}=correctionEvidence(corrections);
-  const patterns=learnKhmerPatterns(corrections,accepted);
+  let patterns,adminBySkeleton;
   const approvedTargets=new Set(eligible.map(r=>r.correct));
+  // Approved targets outside the static headword index remain eligible. Build
+  // a bounded per-scan lookup lazily, using the same target/frequency rules.
+  function adminCandidates(word){
+    if(!adminBySkeleton){
+      adminBySkeleton=new Map();
+      for(const target of approvedTargets){
+        if(headwords.has(target)||!isKhmerPredictionWord(target)||(frequency.get(target)||0)<PREDICTION_LIMITS.minTargetFrequency)continue;
+        const k=skeleton(target);
+        if(!adminBySkeleton.has(k))adminBySkeleton.set(k,[]);
+        const bucket=adminBySkeleton.get(k);bucket.push(target);
+        bucket.sort((a,b)=>(frequency.get(b)||0)-(frequency.get(a)||0)||compareText(a,b));
+        if(bucket.length>PREDICTION_LIMITS.symspellCandidates)bucket.pop();
+      }
+    }
+    return adminBySkeleton.get(skeleton(word))||[];
+  }
   const seen=new Map();let budgetExceeded=false;
   const known=w=>accepted.has(w)||allowed.has(w)||approvedTargets.has(w)||(frequency.get(w)||0)>=PREDICTION_LIMITS.protectedFrequency;
   function predict(raw){
-    if(!wordShape(raw))return null;
+    if(!isKhmerPredictionWord(raw))return null;
     const word=canonical(raw);
     if(known(word)||wrongWords.has(word))return null;
     if(seen.has(word))return seen.get(word);
     if(seen.size>=PREDICTION_LIMITS.lookupWords){budgetExceeded=true;return null;}
     const found=new Map(),sourceFreq=frequency.get(word)||0;
     function accept(rawTarget,support=0,method='mark-edit'){
-      if(!wordShape(rawTarget))return;
+      if(!isKhmerPredictionWord(rawTarget))return;
       const target=canonical(rawTarget);
       if(target===word||wrongWords.has(target)||!(headwords.has(target)||approvedTargets.has(target)))return;
       const targetFreq=frequency.get(target)||0;
@@ -111,7 +127,9 @@ export function createKhmerPredictionPolicy({headwords,accepted,frequency,sym,ve
       if(!old||score>old.score)found.set(target,{target,score,support});
     }
     for(const item of sym.lookup(word,verbosity,1).slice(0,PREDICTION_LIMITS.symspellCandidates))accept(item?.term);
+    for(const target of adminCandidates(word))accept(target);
     movedMarkCandidates(word,accept);
+    patterns??=learnKhmerPatterns(corrections,accepted);
     patternCandidates(word,patterns,accept);
     const ranked=[...found.values()].sort((a,b)=>b.score-a.score||compareText(a.target,b.target));
     // Very close, unlearned alternatives are ambiguous. Prefer silence.
