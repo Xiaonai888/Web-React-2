@@ -9,7 +9,7 @@ import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { useSellerCapabilities } from '../../providers/SellerRuntime.jsx'
 import { REFERRAL_RUNTIME_READY } from '../../providers/ReferralRuntime.jsx'
 import { createReferralRuntimeRequest, referralData } from '../../services/referralRuntimeRequest.js'
-import { sellerStorePath, SELLER_CREATE_PATH } from '../../utils/sellerNavigation.js'
+import { sellerStorePath } from '../../utils/sellerNavigation.js'
 import { createReferralApi, decimal } from '../referralApi.js'
 import { useReferralQuery } from '../useReferralQuery.js'
 import { PageShell, SurfaceCard } from '../../components/common/PagePrimitives'
@@ -102,26 +102,29 @@ function EarningsInner({ token, identity, scope }) {
   const ctx = useSellerStore(), capabilities = useSellerCapabilities()
   const [revision, setRevision] = useState(0)
   const current = useCallback(() => isSameReaderSession(token, getAuthToken()), [token])
-  const request = useMemo(() => REFERRAL_RUNTIME_READY ? createReferralRuntimeRequest({
+  const request = useMemo(() => createReferralRuntimeRequest({
     ready: true, writesReady: false, qrReady: false, withdrawalReady: REFERRAL_WITHDRAW_READY,
     baseUrl: API_BASE_URL, getToken: getAuthToken, isCurrent: current, fetcher: (url, init) => window.fetch(url, init),
-  }) : null, [current])
+  }), [current])
   const referralApi = useMemo(() => request ? createReferralApi(request) : null, [request])
   const sellerApi = ctx?.enabled === true && ctx.accountId === identity.userId ? ctx.api : null
+  const storeKnown = ctx?.accountId === identity.userId && ctx.status === 'ready'
+  const store = storeKnown ? ctx.store : null
+  const noStore = storeKnown && store === null
   const loadFinance = useCallback(async signal => {
     const data = await sellerApi.finance(signal)
     if (!current() || !data || !['available_diamonds','seller_net_diamonds','referral_net_diamonds'].every(k => isAmount(data[k]))) throw new Error('SELLER_INVALID_DATABASE_RESPONSE')
     return data
   }, [sellerApi, current])
-  const finance = useReferralQuery(scope, sellerApi ? loadFinance : null, revision)
+  const finance = useReferralQuery(scope, sellerApi && storeKnown && store ? loadFinance : null, revision)
   const loadReferral = useCallback(async signal => {
     const data = await referralApi.overview(signal)
     if (!current() || !data || !isAmount(data.available_diamonds)) throw new Error('REFERRAL_INVALID_DATABASE_RESPONSE')
     return data
   }, [referralApi, current])
-  // Referral overview is only a fallback for the shared balance. Its net earned
-  // value may include Seller credits, so never label that field Referral-only.
-  const referral = useReferralQuery(scope, referralApi && (!sellerApi || finance.status === 'error') ? loadReferral : null, revision)
+  // Referral totals may include seller credits. Use them as Referral-only
+  // only when the authenticated seller overview confirms no store exists.
+  const referral = useReferralQuery(scope, referralApi && (!storeKnown || noStore || !sellerApi || finance.status === 'error') ? loadReferral : null, revision)
   const loadTerms = useCallback(async signal => referralData(await request({ path: '/api/referral/payment/terms', signal })), [request])
   const terms = useReferralQuery(scope, request && REFERRAL_WITHDRAW_READY ? loadTerms : null, revision)
   const loadReaderWallet = useCallback(async signal => {
@@ -137,41 +140,28 @@ function EarningsInner({ token, identity, scope }) {
   const wallet = useReferralQuery(scope, loadReaderWallet, revision)
 
   const data = finance.status === 'success' ? finance.data : null
-  const available = data?.available_diamonds ?? (referral.status === 'success' ? referral.data.available_diamonds : null)
+  const referralDataValue = referral.status === 'success' ? referral.data : null
+  const available = data?.available_diamonds ?? referralDataValue?.available_diamonds ?? null
+  const referralEarned = data?.referral_net_diamonds ?? (noStore && isAmount(referralDataValue?.net_earned_diamonds) ? referralDataValue.net_earned_diamonds : null)
+  const storeEarned = data?.seller_net_diamonds ?? (noStore ? '0' : null)
+  const hasBreakdown = isAmount(referralEarned) && isAmount(storeEarned)
   const rate = terms.status === 'success' ? terms.data?.usdPerDiamond : null
-  const pending = finance.status === 'loading' || (!data && referral.status === 'loading') || capabilities.status === 'loading'
-  const walletReady = !capabilities.ready || capabilities.walletReady === true
+  const pending = finance.status === 'loading' || (!data && referral.status === 'loading') || capabilities.status === 'loading' || ctx?.status === 'loading'
+  const walletReady = capabilities.status === 'resolved' && (!capabilities.ready || capabilities.walletReady === true)
   const canConvert = REFERRAL_WRITES_READY && walletReady && isAmount(available)
   const canWithdraw = REFERRAL_WITHDRAW_READY && walletReady && isAmount(available)
-  const store = ctx?.accountId === identity.userId && ctx.status === 'ready' ? ctx.store : null
   let storePath = null
-  if (ctx?.accountId === identity.userId && ctx.status === 'ready' && ctx.enabled === true) {
-    try { storePath = !store ? SELLER_CREATE_PATH : store.status === 'active' ? sellerStorePath(store.slug) : null } catch { /* Invalid store identity: fail closed. */ }
+  if (storeKnown && store?.status === 'active') {
+    try { storePath = sellerStorePath(store.slug) } catch { /* Invalid store identity: fail closed. */ }
   }
   const go = path => () => {
-  if (!current()) return
-
-  const referralPaths = [
-    '/me/referral',
-    '/me/referral/withdraw',
-    '/me/referral/transfer',
-  ]
-
-  if (referralPaths.includes(path)) {
-    nav(path, {
-      state: {
-        earningsReturn: {
-          version: 1,
-          readerId: identity.userId,
-          from: 'earnings',
-        },
-      },
-    })
-    return
+    if (!current()) return
+    if (['/me/referral', '/me/referral/withdraw', '/me/referral/transfer'].includes(path) || path === storePath) {
+      nav(path, { state: { earningsReturn: { version: 1, readerId: identity.userId, from: 'earnings' } } })
+      return
+    }
+    nav(path)
   }
-
-  nav(path)
-}
   const retry = () => { if (ctx?.enabled && ctx.status === 'error') void ctx.refresh(); setRevision(v => v + 1) }
 
   return <PageShell className="pb-8">
@@ -179,7 +169,7 @@ function EarningsInner({ token, identity, scope }) {
     <main className="mx-auto max-w-[680px] space-y-4 px-4 py-4">
       <section className="relative overflow-hidden rounded-[18px] border border-[#e9e1f8] bg-gradient-to-br from-white to-[#eee6ff] p-4 dark:border-[#453561] dark:from-[#211b30] dark:to-[#302346]">
         <div className="flex items-center justify-between gap-2"><div className="min-w-0 flex-1"><p className="app-muted text-sm font-medium">{tr('balance')}</p><Money value={available} rate={rate} pending={pending} tr={tr} className="mt-1 [&>div]:text-[34px]"/>
-          <div className="mt-2 flex items-center gap-1.5 app-title"><Glyph kind="diamond" className="h-4 w-4 text-[#7435df] dark:text-[#b79aff]"/><span className="text-[13px]">{wallet.status === 'loading' ? '…' : decimal(wallet.data)} {tr('diamonds')}</span></div>
+          <div className="mt-2 flex items-center gap-1.5 app-title"><img src="/assets/Icons/Diamond.svg" alt="" width="18" height="18" className="h-[18px] w-[18px] shrink-0 object-contain"/><span className="text-[13px]">{wallet.status === 'loading' ? '…' : decimal(wallet.data)} {tr('diamonds')}</span></div>
         </div><div className="flex h-[76px] w-[76px] shrink-0 items-center justify-center rounded-[24px] bg-white/60 text-[#8e65e5] dark:bg-white/5 dark:text-[#b79aff]"><Glyph kind="wallet" className="h-12 w-12"/></div></div>
         {!pending && isAmount(available) && <p className="app-muted mt-3 text-[11px]">{tr('sharedDiamonds')}: {decimal(available)}</p>}
         {!pending && isAmount(available) && !usdEquivalent(available, rate) && <p className="app-muted mt-1 text-[11px]">{tr('rateUnavailable')}</p>}
@@ -187,10 +177,10 @@ function EarningsInner({ token, identity, scope }) {
       <div className="grid grid-cols-2 gap-2"><button type="button" disabled={!canWithdraw} onClick={go('/me/referral/withdraw')} className="rounded-xl bg-[#ffd43b] px-3 py-3 text-sm font-bold text-[#171717] disabled:opacity-40">{tr('withdraw')}</button><button type="button" disabled={!canConvert} onClick={go('/me/referral/transfer')} className="rounded-xl border border-[#d8c7fa] bg-[#f5efff] px-3 py-3 text-sm font-bold text-[#7435df] disabled:opacity-40 dark:border-[#554078] dark:bg-[#28203b] dark:text-[#c4abff]">{tr('convert')}</button></div>
       {!canWithdraw && !canConvert && !pending && <p className="app-muted text-xs">{tr('actionsUnavailable')}</p>}
       <h2 className="app-title pt-1 text-[17px] font-extrabold">{tr('sources')}</h2>
-      <SourceCard kind="referral" title={tr('referral')} subtitle={tr('referralSub')} label={tr('referralEarned')} value={data?.referral_net_diamonds} rate={rate} pending={pending} action={tr('myReferral')} onAction={REFERRAL_RUNTIME_READY ? go('/me/referral') : null} tr={tr} primary/>
-      <SourceCard kind="store" title={tr('store')} subtitle={tr('storeSub')} label={tr('storeEarned')} value={data?.seller_net_diamonds} rate={rate} pending={pending} action={store ? tr('myStore') : ctx?.status === 'ready' && storePath === SELLER_CREATE_PATH ? tr('createStore') : tr('myStore')} onAction={storePath ? go(storePath) : null} tr={tr}/>
-      {!pending && !data && <p className="app-muted text-xs" role="status">{tr('breakdownUnavailable')}</p>}
-      {!pending && (!data || !isAmount(available) || wallet.status === 'error' || terms.status === 'error' || ctx?.status === 'error') && <button type="button" onClick={retry} className="app-title w-full rounded-xl border border-[var(--shadow-border)] py-3 text-sm font-semibold">{tr('retry')}</button>}
+      <SourceCard kind="referral" title={tr('referral')} subtitle={tr('referralSub')} label={tr('referralEarned')} value={referralEarned} rate={rate} pending={pending} action={tr('myReferral')} onAction={go('/me/referral')} tr={tr} primary/>
+      <SourceCard kind="store" title={tr('store')} subtitle={tr('storeSub')} label={tr('storeEarned')} value={storeEarned} rate={rate} pending={pending} action={tr('myStore')} onAction={storePath ? go(storePath) : null} tr={tr}/>
+      {!pending && !hasBreakdown && <p className="app-muted text-xs" role="status">{tr('breakdownUnavailable')}</p>}
+      {!pending && (!hasBreakdown || !isAmount(available) || wallet.status === 'error' || terms.status === 'error' || ctx?.status === 'error') && <button type="button" onClick={retry} className="app-title w-full rounded-xl border border-[var(--shadow-border)] py-3 text-sm font-semibold">{tr('retry')}</button>}
     </main>
   </PageShell>
 }
