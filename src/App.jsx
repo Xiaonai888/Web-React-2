@@ -2138,8 +2138,15 @@ const shouldShowOpeningAds =
   }
 />
 
-{REFERRAL_RUNTIME_READY && (
+<Route
+  path="/me/referral"
+  element={<ReferralRoute page="overview" />}
+/>
 
+{REFERRAL_RUNTIME_READY && (
+  <>
+    <Route
+      path="/me/referral/transfer"
       element={<ReferralRoute page="transfer" />}
     />
     <Route
