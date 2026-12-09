@@ -7,7 +7,7 @@ import {SellerStoreProvider} from './SellerStoreProvider.jsx'
 import {createSellerRuntimeRequest} from '../services/sellerRuntimeRequest.js'
 import {PageLoadingState,PageShell} from '../components/common/PagePrimitives'
 import {useDisplayTranslation} from '../utils/displayLanguage'
-import {loadSellerWebFlags,SELLER_WEB_OFF} from '../utils/sellerReleaseConfig.js'
+import {loadSellerWebFlags,SELLER_WEB_OFF,restrictSellerProfileRequest} from '../utils/sellerReleaseConfig.js'
 import {sellerWalletTarget} from '../utils/sellerWalletNavigation.js'
 
 // Backend owns Seller release flags. No Seller ENV is compiled into Web.
@@ -31,10 +31,17 @@ function subscribe(listener){
 function ActiveSellerRuntime({children,flags}){
   const token=useSyncExternalStore(subscribe,getAuthToken,()=> '')
   const identity=getReaderSessionIdentity(token)
-  // Decoded token only scopes UI; the Backend verifies every request.
-  const request=useMemo(()=>flags.ready?createSellerRuntimeRequest({ready:true,baseUrl:API_BASE_URL,token,getToken:getAuthToken,fetcher:(url,init)=>window.fetch(url,init)}):null,[token,flags.ready])
-  const value=useMemo(()=>({request,readerId:identity?.userId??null,viewerKey:identity?`${identity.userId}:${identity.sessionId}:${identity.deviceId}:${identity.jwtId}`:'guest'}),[request,identity?.userId,identity?.sessionId,identity?.deviceId,identity?.jwtId])
-  return <Runtime.Provider value={value}><SellerStoreProvider enabled={flags.ready} readerId={identity?.userId??null} request={request}>{children}</SellerStoreProvider></Runtime.Provider>
+  const readerId=identity?.userId??null
+  const profileReady=flags.profileReady===true || flags.ready===true
+  // The full adapter is unchanged. In profile-only mode expose only the three
+  // private owner endpoints; the existing Backend authorizes every operation.
+  const request=useMemo(()=>{
+    if(!flags.ready && (!profileReady || !readerId))return null
+    const adapter=createSellerRuntimeRequest({ready:true,baseUrl:API_BASE_URL,token,getToken:getAuthToken,fetcher:(url,init)=>window.fetch(url,init)})
+    return flags.ready ? adapter : restrictSellerProfileRequest(adapter)
+  },[token,readerId,flags.ready,profileReady])
+  const value=useMemo(()=>({request,readerId,viewerKey:identity?`${identity.userId}:${identity.sessionId}:${identity.deviceId}:${identity.jwtId}`:'guest'}),[request,readerId,identity?.sessionId,identity?.deviceId,identity?.jwtId])
+  return <Runtime.Provider value={value}><SellerStoreProvider enabled={profileReady} readerId={readerId} request={request}>{children}</SellerStoreProvider></Runtime.Provider>
 }
 export function SellerRuntimeProvider({children}){
   const [flags,setFlags]=useState({...SELLER_WEB_OFF,status:'loading'})
@@ -62,9 +69,14 @@ export function SellerRuntimeProvider({children}){
 export function SellerRoute({page}){
   const runtime=useContext(Runtime),flags=useSellerCapabilities(),navigate=useNavigate(),{t}=useDisplayTranslation()
   if(flags.status==='loading')return <PageShell><PageLoadingState label={t('sellerCreate.loading')}/></PageShell>
-  if(!flags.ready||!runtime||!Object.hasOwn(pages,page))return <Navigate to="/" replace/>
+  if(!runtime||!Object.hasOwn(pages,page))return <Navigate to="/" replace/>
+  // CreateStorePage checks the verified provider before rendering the form.
+  // Do not redirect an unavailable create request to the home page.
+  if(page==='create'&&!runtime.readerId)return <Navigate to="/login" replace state={{returnTo:'/me'}}/>
+  const profileOnly=!flags.ready && page==='store' && Boolean(runtime.readerId)
+  if(!flags.ready && page!=='create' && !profileOnly)return <Navigate to="/" replace/>
   const Page=pages[page]
-  const walletReady=flags.walletReady&&!!runtime.readerId
+  const walletReady=flags.ready&&flags.walletReady&&!!runtime.readerId
   const openWallet=action=>{
     const current=getReaderSessionIdentity(getAuthToken())
     if(!current||current.userId!==runtime.readerId)return
@@ -72,5 +84,5 @@ export function SellerRoute({page}){
     if(target)navigate(target.path,{state:target.state})
   }
   const installed=typeof window!=='undefined'&&(window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true)
-  return <Suspense fallback={<PageShell><PageLoadingState label={t('sellerCreate.loading')}/></PageShell>}><Page key={runtime.viewerKey} enabled={flags.ready} request={runtime.request} viewerKey={runtime.viewerKey} onSwitchProfile={()=>navigate('/me?switch-account=1')} installed={installed} avatarReady={flags.avatarReady&&!!runtime.readerId} walletReady={walletReady} onTransfer={walletReady?()=>openWallet('transfer'):undefined} onWithdraw={walletReady?()=>openWallet('withdraw'):undefined}/></Suspense>
+  return <Suspense fallback={<PageShell><PageLoadingState label={t('sellerCreate.loading')}/></PageShell>}><Page key={runtime.viewerKey} enabled={flags.ready} profileOnly={profileOnly} request={runtime.request} viewerKey={runtime.viewerKey} onSwitchProfile={()=>navigate('/me?switch-account=1')} installed={installed} avatarReady={flags.avatarReady&&!!runtime.readerId} walletReady={walletReady} onTransfer={walletReady?()=>openWallet('transfer'):undefined} onWithdraw={walletReady?()=>openWallet('withdraw'):undefined}/></Suspense>
 }
