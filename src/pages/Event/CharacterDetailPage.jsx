@@ -6,6 +6,7 @@ import { getAuthToken } from '../../config/api'
 import { CHARACTER_EVENT_PATH, relatedStoryPath } from '../../utils/characterDiscoveryRules'
 import { fetchPublicCharacter, recordCharacterView } from '../../services/characterDiscovery.service'
 import PrivateCharacterImage from '../../components/events/PrivateCharacterImage'
+import CharacterRelationshipMaps from '../../components/events/CharacterRelationshipMaps'
 import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
 
 const facts=['nickname','gender','age','birthday','height','occupation']
@@ -112,6 +113,7 @@ function AuthenticatedCharacterDetail({ id }) {
         </section>
         {facts.some(key=>hasText(c[key]))&&<section className="border-b border-[var(--shadow-border)] pb-4"><h3 className="mb-3 font-bold">{information}</h3><dl className="grid grid-cols-2 gap-x-4 gap-y-3">{facts.filter(key=>hasText(c[key])).map(key=><div key={key} className="min-w-0"><dt className="text-xs text-[var(--shadow-text-secondary)]">{text(key)}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium [overflow-wrap:anywhere]">{c[key]}</dd></div>)}</dl></section>}
         {sections.filter(([key])=>hasText(c[key])).map(([key,lines])=><ExpandableText key={key} title={text(key)} value={c[key]} lines={lines} more={more} less={less}/>)}
+        <CharacterRelationshipMaps characterId={id} />
         {c.gallery_media.length>0&&<section><h3 className="mb-2 font-bold">{text('gallery')}</h3><div className="grid grid-cols-4 gap-2">{c.gallery_media.map((media,i)=><button key={media.url} type="button" onClick={()=>setPhoto({id,media})} className="min-w-0 overflow-hidden rounded-lg bg-[var(--shadow-bg-soft)]"><PrivateCharacterImage className="aspect-[3/4] w-full object-contain" media={media} loading="lazy" alt={`${c.name} ${i+1}`}/></button>)}</div></section>}
         {storyPath&&<section className="space-y-2"><Link to={storyPath} className="block rounded-xl bg-[#171923] px-4 py-3 text-center font-semibold text-white"><i className="fa-solid fa-book-open mr-2" aria-hidden="true"/>{text('readNow')}</Link><p className="text-center text-xs opacity-70">{text('readHint')}</p></section>}
       </div>}
