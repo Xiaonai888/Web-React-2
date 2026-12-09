@@ -1,4 +1,3 @@
-
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
@@ -6,11 +5,11 @@ import { SELLER_CREATE_PATH, sellerStorePath } from '../../utils/sellerNavigatio
 import { SellerAvatar } from './SellerStoreHeader.jsx'
 
 registerTranslationNamespace('sellerProfileEntry', {
-  en: { create: 'Create Store', store: 'Store' },
-  km: { create: 'បង្កើតហាង', store: 'ហាង' },
-  zh: { create: '创建商店', store: '商店' },
-  ja: { create: 'ストアを作成', store: 'ストア' },
-  ko: { create: '스토어 만들기', store: '스토어' },
+  en: { create: 'Create Store', store: 'Store', check: 'Check availability', loading: 'Loading…' },
+  km: { create: 'បង្កើតហាង', store: 'ហាង', check: 'ពិនិត្យភាពអាចប្រើបាន', loading: 'កំពុងផ្ទុក…' },
+  zh: { create: '创建商店', store: '商店', check: '检查可用性', loading: '加载中…' },
+  ja: { create: 'ストアを作成', store: 'ストア', check: '利用状況を確認', loading: '読み込み中…' },
+  ko: { create: '스토어 만들기', store: '스토어', check: '사용 가능 여부 확인', loading: '불러오는 중…' },
 })
 
 export default function SellerProfileEntry({
@@ -22,42 +21,30 @@ export default function SellerProfileEntry({
   const context = useSellerStore()
   const { t } = useDisplayTranslation()
 
-  if (
-    context?.enabled !== true ||
-    context?.status !== 'ready' ||
-    typeof onNavigate !== 'function'
-  ) {
-    return null
-  }
+  if (!context || typeof onNavigate !== 'function') return null
 
-  const store = context.store
+  const known = context.enabled === true && context.status === 'ready'
+  const store = known ? context.store : null
   const isSettings = mode === 'settings'
 
-  // Hide creation after a store already exists.
+  // Never claim a reader has no store until the authenticated API confirms it.
+  // Keep a neutral entry available to eligible users when the API is offline;
+  // the existing Create Store page verifies readiness before showing its form.
   if (isSettings && store) return null
-
-  // Reader without a store creates it from Settings.
   if (!store && !allowCreate) return null
-
-  // Respect existing store status.
   if (store && store.status !== 'active') return null
 
   let path = SELLER_CREATE_PATH
-
   try {
-    if (store) {
-      path = sellerStorePath(store.slug)
-    }
+    if (store) path = sellerStorePath(store.slug)
   } catch {
     return null
   }
 
-  const selected =
-    Boolean(store) && activeProfile === 'seller'
-
+  const selected = Boolean(store) && activeProfile === 'seller'
   const title = store
     ? store.name || t('sellerProfileEntry.store')
-    : t('sellerProfileEntry.create')
+    : t(known ? 'sellerProfileEntry.create' : 'sellerProfileEntry.store')
 
   return (
     <button
@@ -100,17 +87,14 @@ export default function SellerProfileEntry({
         <div className="min-w-0">
           <div
             className={`truncate text-[#111827] dark:text-white ${
-              isSettings
-                ? 'text-[13.5px] font-normal'
-                : 'text-[16px] font-extrabold'
+              isSettings ? 'text-[13.5px] font-normal' : 'text-[16px] font-extrabold'
             }`}
           >
             {title}
           </div>
-
-          {store && (
+          {(store || !known) && (
             <div className="mt-0.5 text-[11.5px] text-[#8d94a1] dark:text-white/50">
-              {t('sellerProfileEntry.store')}
+              {t(store ? 'sellerProfileEntry.store' : context.status === 'loading' ? 'sellerProfileEntry.loading' : 'sellerProfileEntry.check')}
             </div>
           )}
         </div>
@@ -121,10 +105,7 @@ export default function SellerProfileEntry({
           <i className="fa-solid fa-check text-[10px]" />
         </span>
       ) : (
-        <i
-          className="fa-solid fa-chevron-right shrink-0 text-[11px] text-[#c6c9d1] dark:text-white/35"
-          aria-hidden="true"
-        />
+        <i className="fa-solid fa-chevron-right shrink-0 text-[11px] text-[#c6c9d1] dark:text-white/35" aria-hidden="true" />
       )}
     </button>
   )

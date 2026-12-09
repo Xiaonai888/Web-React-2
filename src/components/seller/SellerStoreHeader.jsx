@@ -19,7 +19,7 @@ export function SellerAvatar({store,size='h-14 w-14'}){
  useEffect(()=>setFailed(false),[url])
  return <span className={`app-soft flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-full ring-1 ring-[var(--shadow-border)]`}>{!failed&&typeof url==='string'&&url.startsWith('https://')?<img src={url} alt="" className="h-full w-full object-cover" onError={()=>setFailed(true)}/>:<span className="app-title text-xl font-bold">{Array.from(store?.name||'S')[0]}</span>}</span>
 }
-export default function SellerStoreHeader({owner,store,bookCount,keyword,onKeyword,language,onLanguage,onMenu,onSwitchProfile,onExplore,onInstall,onReport,shareUrl}){
+export default function SellerStoreHeader({owner,store,bookCount,keyword,onKeyword,language,onLanguage,onMenu,onSwitchProfile,onExplore,onInstall,onReport,shareUrl,onBack,backLabel}){
  const tr=useSellerStoreText(),[search,setSearch]=useState(Boolean(keyword)),[more,setMore]=useState(false),[notice,setNotice]=useState(''),moreRef=useRef(null),searchRef=useRef(null)
  useEffect(()=>{if(!more)return;const close=e=>{if(!moreRef.current?.contains(e.target))setMore(false)},key=e=>{if(e.key==='Escape')setMore(false)};document.addEventListener('pointerdown',close);document.addEventListener('keydown',key);return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',key)}},[more])
  useEffect(()=>{if(search)searchRef.current?.focus()},[search])
@@ -29,6 +29,7 @@ export default function SellerStoreHeader({owner,store,bookCount,keyword,onKeywo
  const items=[['fa-share-nodes','share',share],['fa-link','copy',copy],['fa-house','explore',act(onExplore)],...(onInstall?[['fa-download','install',act(onInstall)]]:[]),...(!owner&&onReport?[['fa-flag','report',act(onReport)]]:[])]
  return <>
  <header className="app-nav sticky top-0 z-40 border-b"><div className="mx-auto flex min-h-14 max-w-[960px] items-center gap-2 px-3">
+ {typeof onBack==='function'&&<button type="button" aria-label={backLabel||'Back'} onClick={onBack} className={sellerIconClass}><i className="fa-solid fa-chevron-left text-[17px]" aria-hidden="true"/></button>}
  {owner?<button type="button" aria-label={tr('menu')} onClick={onMenu} className={sellerIconClass}><i className="fa-solid fa-bars text-lg" aria-hidden="true"/></button>:<span className="app-title flex h-10 w-10 items-center justify-center"><i className="fa-solid fa-store" aria-hidden="true"/></span>}
  <div className="flex-1"/><AuthLanguageMenu/>
  <button type="button" aria-label={tr('search')} aria-expanded={search} className={sellerIconClass} onClick={()=>setSearch(v=>!v)}><i className="fa-solid fa-magnifying-glass" aria-hidden="true"/></button>
