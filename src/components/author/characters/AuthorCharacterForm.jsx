@@ -136,7 +136,7 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
   }
   const formDisabled=busy || !ready || memoryRetry
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
-    <header className="flex min-h-14 items-center gap-2">
+    <header className="-ml-3 flex min-h-14 items-center gap-2">
   <button
     type="button"
     className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#21183D] transition hover:bg-[#F6F3FA] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#7945E7] disabled:opacity-50"
