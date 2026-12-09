@@ -18,6 +18,11 @@ export default function ShadowDocsFindReplaceMoreOptionsPage({
   editorRef,
   onBack,
   onChange,
+  editorRevision,
+  proofreading,
+  dictionaryReviewOpen,
+  onDictionaryReviewChange,
+  onLocateDictionary,
 }) {
   if (!open) return null
 
@@ -28,6 +33,11 @@ export default function ShadowDocsFindReplaceMoreOptionsPage({
         editorRef={editorRef}
         onClose={onBack}
         onChange={onChange}
+        editorRevision={editorRevision}
+        proofreading={proofreading}
+        dictionaryReviewOpen={dictionaryReviewOpen}
+        onDictionaryReviewChange={onDictionaryReviewChange}
+        onLocateDictionary={onLocateDictionary}
       />
     </div>
   )
