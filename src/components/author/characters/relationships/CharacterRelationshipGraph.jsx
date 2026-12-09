@@ -11,7 +11,7 @@ const km={search:'ស្វែងរកសមាជិក',reset:'ផ្ទុ�
 const control='flex min-h-9 items-center justify-center gap-1 rounded-lg border border-[#E5E1EA] bg-white px-2 text-xs disabled:opacity-40'
 export default function CharacterRelationshipGraph({ id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRefresh }) {
   useDisplayTranslation();const lang=getDisplayLanguageId(),t=['km','kh'].includes(String(lang).toLowerCase())?km:en
-  const {graph,busy,error,windowInfo,reset,search,expand,next}=useRelationshipGraph({id,mode,token,revision})
+  const {graph,busy,error,windowInfo,reset,search,expand,next}=useRelationshipGraph({id,mode,token,revision,highlightId})
   const [query,setQuery]=useState(''),[zoom,setZoom]=useState(1),[selected,setSelected]=useState(null),[menu,setMenu]=useState(false)
   const viewport=useRef(null),drag=useRef(null)
   const layout=useMemo(()=>layoutGraph(graph.items,graph.connections),[graph.items,graph.connections])
@@ -21,7 +21,12 @@ export default function CharacterRelationshipGraph({ id, mode='reader', token, r
   const paths=dense?layout.paths.filter(e=>e.source_id===active||e.target_id===active):layout.paths
   const blocked=disabled||busy
   useEffect(()=>{if(!node)setMenu(false)},[node])
-  useEffect(()=>{if(!viewport.current||!layout.positions.length)return;const v=viewport.current;v.scrollLeft=Math.max(0,(layout.width-v.clientWidth)/2)},[id,layout.positions.length===0])
+  useEffect(()=>{
+    if(!viewport.current||!layout.positions.length)return
+    const v=viewport.current, focus=layout.positions.find(p=>p.node.character_id===highlightId)
+    v.scrollLeft=Math.max(0,focus?focus.x*zoom-v.clientWidth/2:(layout.width*zoom-v.clientWidth)/2)
+    if(focus)v.scrollTop=Math.max(0,focus.y*zoom-v.clientHeight/2)
+  },[id,highlightId,layout.positions.length===0])
   function zoomBy(delta){setZoom(z=>Math.min(1.6,Math.max(.4,Math.round((z+delta)*10)/10)))}
   function startDrag(e){if(e.pointerType!=='mouse'||e.button!==0||e.target.closest('button'))return;const v=viewport.current;drag.current={x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop,id:e.pointerId};v.setPointerCapture(e.pointerId)}
   function moveDrag(e){const d=drag.current;if(!d||e.pointerId!==d.id)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;viewport.current.scrollLeft=d.left-dx;viewport.current.scrollTop=d.top-dy}
