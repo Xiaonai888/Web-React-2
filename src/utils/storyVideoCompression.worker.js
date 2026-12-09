@@ -62,12 +62,17 @@ async function compress(file) {
   }
 }
 
-self.onmessage = async ({ data }) => {
-  try {
-    const buffer = await compress(data)
-    if (!buffer) return self.postMessage({ type: 'skip' })
-    self.postMessage({ type: 'done', buffer }, [buffer])
-  } catch {
-    self.postMessage({ type: 'skip' })
+if (typeof DedicatedWorkerGlobalScope !== 'undefined' && typeof self !== 'undefined' && self instanceof DedicatedWorkerGlobalScope) {
+  self.onmessage = async (event) => {
+    // The owning page communicates through the dedicated worker's private port.
+    if (event.origin !== '' && event.origin !== self.location.origin) return
+    if (!event.isTrusted || event.source !== null) return
+    try {
+      const buffer = await compress(event.data)
+      if (!buffer) return self.postMessage({ type: 'skip' })
+      self.postMessage({ type: 'done', buffer }, [buffer])
+    } catch {
+      self.postMessage({ type: 'skip' })
+    }
   }
 }
