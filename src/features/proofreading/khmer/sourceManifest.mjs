@@ -17,6 +17,7 @@ export const SOURCES = Object.freeze([
   ak('lib/protected-phrases.ts','eff7549e2c9230830f5914f55082dda826a4448c'),
   ak('lib/khmer-affixes.ts','074cd46d75984bde8ef573a3f6c316b84e35e1f2'),
   ak('lib/khmer-titles.ts','d81ffad53b065787541c87a28a3b95851441e221'),
+  ak('lib/khmer-titles.json','348f1cf888bce40d696a4b90f8ce8218bc2da23d'),
   ak('lib/khmer-normalize.ts','9351f3e0be3ea4a4b1e3011d9a2f16ab1ccb0bcc'),
   ak('public/lib/symspell-browser.js','21b8aca0edcfec353cecbbcb46614da8b2a2d5bc'),
   ak('public/workers/spell-check-worker.js','18a7de7b726a5d97b6effa2ba0611e873d9b88ec'),
