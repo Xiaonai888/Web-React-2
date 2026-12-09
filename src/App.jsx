@@ -184,6 +184,10 @@ const AuthorStoreManagerPage = lazy(() => import('./pages/Author/AuthorStoreMana
 const AuthorPreOrderPage = lazy(() => import('./pages/Author/AuthorPreOrderPage'))
 const AuthorCharacterRegistrationPage = lazy(() => import('./pages/Author/AuthorCharacterRegistrationPage'))
 const CharacterDetailPage = lazy(() => import('./pages/Event/CharacterDetailPage'))
+const CharacterRelationshipsPage = lazy(() => import('./pages/Author/CharacterRelationshipsPage'))
+const CharacterStructureEditorPage = lazy(() => import('./pages/Author/CharacterStructureEditorPage'))
+const CharacterRelationshipLabelsPage = lazy(() => import('./pages/Author/CharacterRelationshipLabelsPage'))
+const ReaderCharacterStructurePage = lazy(() => import('./pages/Event/ReaderCharacterStructurePage'))
 const AuthorPreOrderCreatePage = lazy(() => import('./pages/Author/AuthorPreOrderCreatePage'))
 const AuthorPreOrderRecordPage = lazy(() => import('./pages/Author/AuthorPreOrderRecordPage'))
 const AuthorPreOrderOrdersPage = lazy(() => import('./pages/Author/AuthorPreOrderOrdersPage'))
@@ -683,6 +687,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   location.pathname.startsWith('/author/auto-post/') ||
   location.pathname.startsWith('/story/') ||
   location.pathname.startsWith('/event/characters/') ||
+    location.pathname.startsWith('/event/character-relationships/') ||
 /^\/genre\/[^/]+\/(latest|updates|completed)$/.test(location.pathname) ||
   location.pathname.startsWith('/report/') ||
   location.pathname.startsWith('/reader/post/') ||
@@ -1308,6 +1313,21 @@ const shouldShowOpeningAds =
 <Route
   path="/author/page/character-registration"
   element={<LazyPage><AuthorCharacterRegistrationPage /></LazyPage>}
+/>
+
+          <Route
+  path="/author/page/character-registration/relationships"
+  element={<LazyPage><CharacterRelationshipsPage /></LazyPage>}
+/>
+
+<Route
+  path="/author/page/character-registration/relationships/labels"
+  element={<LazyPage><CharacterRelationshipLabelsPage /></LazyPage>}
+/>
+
+<Route
+  path="/author/page/character-registration/relationships/:id"
+  element={<LazyPage><CharacterStructureEditorPage /></LazyPage>}
 />
 
 <Route
@@ -1971,6 +1991,12 @@ const shouldShowOpeningAds =
             </LazyPage>
           }
         />
+
+          <Route
+  path="/event/character-relationships/:id"
+  element={<LazyPage><ReaderCharacterStructurePage /></LazyPage>}
+/>
+          
         <Route path="/profile" element={<ProfilePage />} />
           <Route
   path="/profile/photo-library"
