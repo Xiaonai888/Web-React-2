@@ -2143,6 +2143,11 @@ const shouldShowOpeningAds =
   element={<ReferralRoute page="overview" />}
 />
 
+<Route
+  path="/me/referral"
+  element={<ReferralRoute page="overview" />}
+/>
+
 {REFERRAL_RUNTIME_READY && (
   <>
     <Route
