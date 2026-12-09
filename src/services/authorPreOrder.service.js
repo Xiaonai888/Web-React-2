@@ -2,16 +2,94 @@ import { API_BASE_URL, getAuthToken } from '../config/api'
 import { optimizeImageForUpload } from '../utils/imageUploadOptimizer'
 import { uploadMediaWithFallback } from '../utils/uploadMediaWithFallback'
 import { preOrderCampaignPayload } from '../utils/authorPreOrderRules'
-import { isSameReaderSession } from '../utils/readerActiveAccount'
+import { getReaderSessionIdentity, isSameReaderSession } from '../utils/readerActiveAccount'
 
 const ROOT = `${API_BASE_URL}/api/author-store/me/pre-orders`
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
+// This is only for explicit page-access verification, never for menu visibility.
 const ACCESS_CACHE_MS = 60 * 1000
-
+const MENU_CACHE_PREFIX = 'shadow:author-preorder:v3:'
+export const AUTHOR_PRE_ORDER_ACCESS_CHANGED = 'shadow:author-preorder-access-changed'
+const accessFallback = new Map()
 let accessCache = null
 let accessPending = null
 
+function menuCacheKey(userId, authorId) {
+  return `${MENU_CACHE_PREFIX}${userId}:${authorId}`
+}
+
+// Keep the existing v3 storage format so previously verified accounts need no
+// extra API call after deploying this fix. A boolean false is also a cache hit.
+export function getRememberedAuthorPreOrderAccess(authorPageId, token = getAuthToken()) {
+  const userId = getReaderSessionIdentity(token)?.userId
+  const authorId = String(authorPageId || '')
+  if (!userId || !authorId) return null
+  const key = menuCacheKey(userId, authorId)
+  let snapshot = accessFallback.get(key) || null
+  if (!snapshot) {
+    try { snapshot = JSON.parse(localStorage.getItem(key) || 'null') } catch {}
+  }
+  if (snapshot?.userId !== userId || snapshot?.authorId !== authorId || typeof snapshot.allowed !== 'boolean') return null
+  return snapshot.allowed
+}
+
+function rememberMenuAccess(token, authorPageId, allowed, checkedAt = Date.now()) {
+  const userId = getReaderSessionIdentity(token)?.userId
+  const authorId = String(authorPageId || '')
+  if (!userId || !authorId || !isSameReaderSession(token, getAuthToken())) return
+  const key = menuCacheKey(userId, authorId)
+  const before = getRememberedAuthorPreOrderAccess(authorId, token)
+  const snapshot = { userId, authorId, allowed, checkedAt }
+  try {
+    localStorage.setItem(key, JSON.stringify(snapshot))
+    accessFallback.delete(key)
+  } catch {
+    accessFallback.set(key, snapshot)
+  }
+  if (before !== allowed && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTHOR_PRE_ORDER_ACCESS_CHANGED))
+  }
+}
+
+// A definitive server-side country/author denial supersedes older menu hints
+// for this user only. Network failures never overwrite the saved decision.
+function rememberAccountDenial(token, checkedAt = Date.now()) {
+  const userId = getReaderSessionIdentity(token)?.userId
+  if (!userId || !isSameReaderSession(token, getAuthToken())) return
+  const prefix = `${MENU_CACHE_PREFIX}${userId}:`
+  const keys = new Set(accessFallback.keys())
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(prefix)) keys.add(key)
+    }
+  } catch {}
+  for (const key of keys) {
+    if (key.startsWith(prefix)) rememberMenuAccess(token, key.slice(prefix.length), false, checkedAt)
+  }
+}
+
+// The menu uses persistent access hints, with no expiry and no revalidation
+// on refresh. It only asks the server if the current account/page is unknown.
+export async function getAuthorPreOrderMenuAccess(authorPageId) {
+  const token = getAuthToken()
+  const authorId = String(authorPageId || '')
+  if (!authorId || !getReaderSessionIdentity(token)?.userId) {
+    throw Object.assign(new Error('Please sign in first.'), { code: 'LOGIN_REQUIRED' })
+  }
+  const remembered = getRememberedAuthorPreOrderAccess(authorId, token)
+  if (remembered !== null) return remembered
+
+  const result = await getAuthorPreOrderAccess()
+  if (!isSameReaderSession(token, getAuthToken())) throw new Error('Account changed')
+  const allowed = result.allowed === true && result.authorPageId === authorId
+  rememberMenuAccess(token, authorId, allowed, result.checkedAt)
+  return allowed
+}
+
+// Explicit entry to a protected Pre-order page retains the original live
+// access check and in-flight deduplication. Client storage grants no rights.
 export async function getAuthorPreOrderAccess() {
   const token = getAuthToken()
 
@@ -53,7 +131,7 @@ export async function getAuthorPreOrderAccess() {
 
     if (
       data.allowed &&
-      typeof data.authorPageId !== 'string'
+      (typeof data.authorPageId !== 'string' || !data.authorPageId)
     ) {
       throw new Error('Missing author page ID')
     }
@@ -69,6 +147,11 @@ export async function getAuthorPreOrderAccess() {
         token,
         result,
         expiresAt: result.checkedAt + ACCESS_CACHE_MS,
+      }
+      if (result.allowed) {
+        rememberMenuAccess(token, result.authorPageId, true, result.checkedAt)
+      } else {
+        rememberAccountDenial(token, result.checkedAt)
       }
     }
 
@@ -117,6 +200,10 @@ async function requestPreOrder(path = '', { method = 'GET', body, signal } = {})
     const error = new Error(String(data.message || (response.status === 404 ? 'Pre-order service is not available yet.' : 'Pre-order request failed.')))
     error.status = response.status
     error.code = data.code || (response.status === 404 ? 'PRE_ORDER_NOT_READY' : 'PRE_ORDER_REQUEST_FAILED')
+    if (response.status === 403 && ['PRE_ORDER_COUNTRY_DENIED', 'PRE_ORDER_AUTHOR_REQUIRED'].includes(error.code) && isSameReaderSession(token, getAuthToken())) {
+      accessCache = null
+      rememberAccountDenial(token)
+    }
     throw error
   }
   return data
