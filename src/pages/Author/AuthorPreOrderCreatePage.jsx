@@ -12,6 +12,8 @@ import {
   fetchAuthorPreOrder, publishAuthorPreOrder, saveAuthorPreOrderDraft,
   uploadAuthorPreOrderImage, verifyAuthorPreOrderAccess,
 } from '../../services/authorPreOrder.service'
+import { createPreOrderBackGuard } from '../../utils/preOrderEditorBackGuard'
+import PreOrderImageGallery from '../../components/author/preorder/PreOrderImageGallery'
 import AuthorPreOrderDeliverySection from '../../components/author/preorder/AuthorPreOrderDeliverySection'
 import ShadowAiAuthorRequirements from '../../components/shadow-ai/ShadowAiAuthorRequirements'
 import {
@@ -161,6 +163,9 @@ export default function AuthorPreOrderCreatePage() {
   const [editingBookId, setEditingBookId] = useState('')
   const saveLock = useRef(false)
   const dirtyRef = useRef(false)
+  const backGuard = useRef(null)
+  const bookOpenRef = useRef(false)
+  bookOpenRef.current = Boolean(editingBookId)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const leaveCopy = language === 'km'
     ? { title: 'រក្សាទុកការកែប្រែ?', help: 'អ្នកមានព័ត៌មានមិនទាន់រក្សាទុក។', save: 'រក្សាទុកព្រាង', discard: 'បោះបង់', cancel: 'បន្តកែ' }
@@ -205,22 +210,59 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     return () => window.removeEventListener('beforeunload', warn)
   }, [])
 
+  useEffect(() => {
+    const guard = createPreOrderBackGuard(window, ({ arm }) => {
+      if (saveLock.current) { arm(); return }
+      if (bookOpenRef.current) {
+        bookOpenRef.current = false
+        setEditingBookId('')
+        if (dirtyRef.current) arm()
+        return
+      }
+      if (dirtyRef.current) { arm(); setLeaveOpen(true) }
+    })
+    backGuard.current = guard
+    return () => { guard.dispose(); backGuard.current = null }
+  }, [])
+
+  function markDirty() {
+    dirtyRef.current = true
+    backGuard.current?.arm()
+  }
+
+  function openBook(id) {
+    bookOpenRef.current = true
+    backGuard.current?.arm()
+    setEditingBookId(id)
+  }
+
+  function closeBook() {
+    bookOpenRef.current = false
+    setEditingBookId('')
+    if (!dirtyRef.current) backGuard.current?.release()
+  }
+
+  function afterGuard(callback) {
+    if (backGuard.current) backGuard.current.release(callback)
+    else callback()
+  }
+
   function requestLeave() {
     if (saveLock.current) return
     if (dirtyRef.current) setLeaveOpen(true)
-    else navigate('/author/page/pre-order')
+    else afterGuard(() => navigate('/author/page/pre-order'))
   }
 
   function discardAndLeave() {
     if (saveLock.current) return
     dirtyRef.current = false
     setLeaveOpen(false)
-    navigate('/author/page/pre-order', { replace: true })
+    afterGuard(() => navigate('/author/page/pre-order', { replace: true }))
   }
 
   function patch(data) {
     if (saveLock.current) return
-    dirtyRef.current = true
+    markDirty()
     setCampaign(current => ({ ...current, ...data }))
     setError('')
     setSuccess('')
@@ -228,7 +270,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
 
   function updateBook(clientId, changes) {
     if (saveLock.current) return
-    dirtyRef.current = true
+    markDirty()
     setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === clientId ? { ...book, ...changes } : book) }))
     setError('')
   }
@@ -282,7 +324,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     const preview = URL.createObjectURL(file)
     urlRef.current.set(key, preview)
     fileRef.current.set(key, file)
-    dirtyRef.current = true
+    markDirty()
     setImagePreviews(current => ({ ...current, [key]: preview }))
     setError('')
   }
@@ -293,7 +335,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     if (previous) URL.revokeObjectURL(previous)
     urlRef.current.delete(key)
     fileRef.current.delete(key)
-    dirtyRef.current = true
+    markDirty()
     setImagePreviews(current => { const next = { ...current }; delete next[key]; return next })
     setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === key ? { ...book, cover_url: '' } : book) }))
   }
@@ -337,6 +379,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       }
     }
     saveLock.current = true
+    backGuard.current?.arm()
     setBusy(true)
     try {
       const selectedKeys = Array.isArray(campaign.delivery_company_keys)
@@ -364,16 +407,17 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       if (publish) {
         await publishAuthorPreOrder(saved.id)
         setSuccess(text('published'))
-        navigate('/author/page/pre-order', { replace: true })
+        afterGuard(() => navigate('/author/page/pre-order', { replace: true }))
       } else if (leaveAfterSave) {
         setLeaveOpen(false)
-        navigate('/author/page/pre-order', { replace: true })
+        afterGuard(() => navigate('/author/page/pre-order', { replace: true }))
       } else {
         setSuccess(text('draftSaved'))
-        if (!recordId) navigate(`/author/page/pre-order/${encodeURIComponent(saved.id)}/edit`, { replace: true })
+        afterGuard(() => { if (!recordId) navigate(`/author/page/pre-order/${encodeURIComponent(saved.id)}/edit`, { replace: true }) })
       }
     } catch (err) {
-      setError(err.code === 'PRE_ORDER_NOT_READY' ? text('noBackend') : err.message || text(publish ? 'publishFailed' : 'saveFailed'))
+      setError(err.message || (err.code === 'PRE_ORDER_NOT_READY' ? text('noBackend') : text(publish ? 'publishFailed' : 'saveFailed')))
+      if (!dirtyRef.current) backGuard.current?.release()
     } finally {
       saveLock.current = false
       setBusy(false)
@@ -392,9 +436,9 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     <main className="min-h-[100dvh] bg-white pb-8 text-[#171717]">
       <div className="mx-auto max-w-[720px] space-y-4 px-4 pt-3 sm:px-6">
         <header className="flex h-12 items-center gap-3">
-          <button type="button" onClick={() => setEditingBookId('')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center"><ChevronLeft size={24} /></button>
+          <button type="button" onClick={closeBook} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center"><ChevronLeft size={24} /></button>
           <h1 className="flex-1 text-[19px] font-bold">{copy.bookInfo}</h1>
-          <button type="button" onClick={() => setEditingBookId('')} className="rounded-xl bg-[#ffcc28] px-4 py-2 text-[13px] font-bold">{copy.done}</button>
+          <button type="button" onClick={closeBook} className="rounded-xl bg-[#ffcc28] px-4 py-2 text-[13px] font-bold">{copy.done}</button>
         </header>
         <Section icon={BookOpen} title={`${text('book')} ${campaign.books.indexOf(editingBook) + 1}`}>
           <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[editingBook.client_id] || editingBook.cover_url} onChoose={file => chooseImage(editingBook.client_id, file)} onRemove={() => removeImage(editingBook.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
@@ -440,7 +484,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
             <Section icon={BookOpen} title={copy.bookInfo}>
               {campaign.books.map((book, index) => (
                 <div key={book.client_id} className="flex items-center gap-2 rounded-[14px] border border-[#e7e7e7] p-2">
-                  <button type="button" disabled={busy} onClick={() => { setError(''); setEditingBookId(book.client_id) }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <button type="button" disabled={busy} onClick={() => { setError(''); openBook(book.client_id) }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <div className="flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f5f5f5]">
                       {imagePreviews[book.client_id] || book.cover_url ? <img src={imagePreviews[book.client_id] || book.cover_url} alt="" className="h-full w-full object-contain" /> : <BookOpen size={20} className="text-[#888]" />}
                     </div>
@@ -451,7 +495,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
                 </div>
               ))}
               {campaign.books.length < AUTHOR_PRE_ORDER_MAX_BOOKS ? (
-                <button type="button" disabled={busy} onClick={() => { const book = emptyPreOrderBook(); patch({ books: [...campaign.books, book] }); setEditingBookId(book.client_id) }} className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#c9c9c9] py-3 text-[12px] font-semibold"><Plus size={16} />{text('addBook')}</button>
+                <button type="button" disabled={busy} onClick={() => { const book = emptyPreOrderBook(); patch({ books: [...campaign.books, book] }); openBook(book.client_id) }} className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#c9c9c9] py-3 text-[12px] font-semibold"><Plus size={16} />{text('addBook')}</button>
               ) : null}
             </Section>
             <Section icon={BookOpen} title={text('signature')}>
@@ -472,7 +516,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
             <ShadowAiAuthorRequirements campaignId={recordId} instruction={campaign.buyer_note_instruction} savedInstruction={savedInstruction} disabled={busy || !recordId} />
             </Section>
             <Section icon={BookOpen} title={text('preview')}>
-              {images.length ? <img alt="" src={images[0]} className="max-h-[280px] w-full rounded-xl bg-[#f7f7f7] object-contain" /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text('emptyPreview')}</div>}
+              {images.length ? <PreOrderImageGallery campaign={campaign} language={language} allowLocalPreview /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text('emptyPreview')}</div>}
               <p className="text-[15px] font-bold">{campaign.title || text('campaignTitle')}</p>
               <p className="whitespace-pre-wrap text-[12px] text-[#717171]">{campaign.description}</p>
               <div className="flex items-center justify-between rounded-xl bg-[#f6f6f6] px-3 py-3 text-[12px]">

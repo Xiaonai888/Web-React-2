@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { getPreOrderImageUrls } from '../../../utils/authorPreOrderRules'
 
-export default function PreOrderImageGallery({ campaign, fallback = '', language = 'en' }) {
-  const images = getPreOrderImageUrls(campaign).filter(url => /^https:\/\/[^\s]+$/i.test(url)).slice(0, 10)
+export default function PreOrderImageGallery({ campaign, fallback = '', language = 'en', allowLocalPreview = false }) {
+  const images = getPreOrderImageUrls(campaign).filter(url => /^https:\/\/[^\s]+$/i.test(url) || (allowLocalPreview && url.startsWith('blob:'))).slice(0, 10)
   if (!images.length && fallback) images.push(fallback)
   const [selected, setSelected] = useState('')
   const current = images.includes(selected) ? selected : images[0]
