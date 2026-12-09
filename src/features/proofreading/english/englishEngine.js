@@ -10,7 +10,15 @@ function lintRange(lint,text,offsets){
     return {start,end,original};
   }finally{free(span);}
 }
-const category=lint=>{const raw=String(lint.lint_kind?.()??lint.lint_kind_pretty?.()??'');return /spell/i.test(raw)?'spelling':/grammar|agreement|repetition|capitalization|punctuation|word.?choice|usage|article/i.test(raw)?'grammar':'possible';};
+// Harper 2.4.0's AnA rule reports Miscellaneous, not Grammar.
+// See harper-core/src/linting/an_a.rs at v2.4.0. Match the exact known
+// message, not every Miscellaneous or style suggestion. Unknown categories
+// remain review-only possible issues.
+const category=(lint,message)=>{
+  const raw=String(lint.lint_kind?.()??lint.lint_kind_pretty?.()??'');
+  if(raw==='Miscellaneous'&&message==='Incorrect indefinite article.')return 'grammar';
+  return /spell/i.test(raw)?'spelling':/grammar|agreement|repetition|capitalization|punctuation|word.?choice|usage|article/i.test(raw)?'grammar':'possible';
+};
 export function createEnglishEngine({linter,version=ENGLISH_VERSION}){
   if(!linter||typeof linter.lint!=='function'||typeof linter.applySuggestion!=='function')throw Error('Invalid Harper linter');
   let customKey=null,closed=false,queue=Promise.resolve();
@@ -27,7 +35,7 @@ export function createEnglishEngine({linter,version=ENGLISH_VERSION}){
       try{for(const lint of lints){
         if(issues.length>=options.maxIssues){truncated=true;break;}
         const range=lintRange(lint,run.text,offsets);if(!range)continue;
-        const kind=category(lint);if((kind==='spelling'&&!options.spelling)||(kind==='grammar'&&!options.grammar)||(kind==='possible'&&!options.unknown))continue;
+        const message=String(lint.message());const kind=category(lint,message);if((kind==='spelling'&&!options.spelling)||(kind==='grammar'&&!options.grammar)||(kind==='possible'&&!options.unknown))continue;
         if(kind==='spelling'&&allowed.has(range.original.toLowerCase()))continue;
         const start=run.start+range.start,end=run.start+range.end;
         if(issues.some(x=>x.start<end&&start<x.end))continue;
@@ -39,7 +47,7 @@ export function createEnglishEngine({linter,version=ENGLISH_VERSION}){
           const replacement=fixed.slice(prefix.length,fixed.length-suffix.length);
           if(replacement!==range.original&&!suggestions.includes(replacement))suggestions.push(replacement);
         }}finally{for(const s of raw)free(s);}
-        issues.push({language:'en',start,end,original:range.original,kind,suggestions,ruleId:'harper-'+kind,confidence:'review',message:String(lint.message()).slice(0,400)});
+        issues.push({language:'en',start,end,original:range.original,kind,suggestions,ruleId:'harper-'+kind,confidence:'review',message:message.slice(0,400)});
       }}finally{for(const lint of lints)free(lint);}
     }
     // Literal admin matches are prioritized; overlapping replacements must not both be applied.
