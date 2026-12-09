@@ -5,6 +5,18 @@ import {useSellerStore} from '../../providers/SellerStoreProvider.jsx'
 import {sellerStorePath} from '../../utils/sellerNavigation.js'
 import {uploadSellerAvatar} from '../../services/sellerAvatarUpload.js'
 import {useSellerFinanceText,inputClass,primaryClass,secondaryClass} from '../../components/seller/SellerFinanceUi.jsx'
+
+// Persisted avatars are remote HTTPS URLs; local previews are created by this page.
+// Never reinterpret a stored string as HTML or as an arbitrary URL scheme.
+function safeSellerAvatarUrl(value){
+ if(typeof value!=='string'||!value||value.length>2048)return null
+ try{
+  const url=new URL(value)
+  if(url.protocol!=='https:'||url.username||url.password||url.hash)return null
+  return url.href
+ }catch{return null}
+}
+
 export default function SellerSettingsPage({avatarReady=false}={}){
  const ctx=useSellerStore(),{tr}=useSellerFinanceText(),nav=useNavigate(),loc=useLocation()
  const back=()=>ctx?.store?.slug?nav(sellerStorePath(ctx.store.slug),{replace:true,state:loc.state}):nav(-1)
@@ -17,11 +29,12 @@ function Editor({ctx,avatarReady,onSaved}){
  function choose(e){const f=e.target.files?.[0];e.target.value='';if(!f)return;if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size<16||f.size>5*1024*1024){setNotice('invalid');return}setNotice('');setFile(f)}
  async function save(e){e.preventDefault();if(lock.current)return;if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250){setNotice('invalid');return}
  const c=new AbortController();lock.current=c;setBusy(true);setNotice('')
- try{let url=avatar;if(file){url=await uploadSellerAvatar({file,signal:c.signal,ready:avatarReady});if(c.signal.aborted)return;setAvatar(url);setFile(null)}
+ try{let url=avatar;if(file){url=await uploadSellerAvatar({file,signal:c.signal,ready:avatarReady});if(c.signal.aborted)return;if(!safeSellerAvatarUrl(url))throw Error('SELLER_INVALID_AVATAR');setAvatar(url);setFile(null)}
  await ctx.api.updateStore(s.id,{name:name.trim(),bio,avatarUrl:url},c.signal);if(c.signal.aborted)return;
  // Navigate before refreshing: provider enters loading and unmounts this form.
  onSaved();void ctx.refresh()
  }catch{if(!c.signal.aborted)setNotice('failed')}finally{if(lock.current===c){lock.current=null;setBusy(false)}}
  }
- return <SurfaceCard className="p-4"><form onSubmit={save} className="grid gap-4"><div className="flex flex-col items-center gap-3"><span className="app-soft app-title flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border text-3xl font-bold">{preview||avatar?<img className="h-full w-full object-cover" src={preview||avatar} alt={tr('photo')}/>:Array.from(name.trim())[0]?.toUpperCase()||'S'}</span><label className={secondaryClass+(busy||!avatarReady?' opacity-40':' cursor-pointer')}>{tr('photo')}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||!avatarReady} onChange={choose}/></label>{!avatarReady&&<p className="app-muted text-xs">{tr('uploadUnavailable')}</p>}{(file||avatar)&&<button type="button" className="app-danger text-sm" disabled={busy} onClick={()=>{setFile(null);setAvatar(null)}}>{tr('removePhoto')}</button>}</div><label className="grid gap-2 text-sm font-semibold">{tr('username')}<input readOnly value={s.slug} className={inputClass}/></label><label className="grid gap-2 text-sm font-semibold">{tr('name')}<input required className={inputClass} value={name} disabled={busy} onChange={e=>setName(Array.from(e.target.value).slice(0,50).join(''))}/></label><label className="grid gap-2 text-sm font-semibold">{tr('bio')}<textarea rows={4} className={inputClass} value={bio} disabled={busy} onChange={e=>setBio(Array.from(e.target.value).slice(0,250).join(''))}/></label>{notice&&<p role="alert" className="app-danger text-sm">{tr(notice)}</p>}<button className={primaryClass} type="submit" disabled={busy}>{tr(busy?'saving':'save')}</button></form></SurfaceCard>
+ const remoteAvatar=safeSellerAvatarUrl(avatar)
+ return <SurfaceCard className="p-4"><form onSubmit={save} className="grid gap-4"><div className="flex flex-col items-center gap-3"><span className="app-soft app-title flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border text-3xl font-bold">{preview?<img className="h-full w-full object-cover" src={preview} alt={tr('photo')}/>:remoteAvatar?<img className="h-full w-full object-cover" src={remoteAvatar} alt={tr('photo')}/>:Array.from(name.trim())[0]?.toUpperCase()||'S'}</span><label className={secondaryClass+(busy||!avatarReady?' opacity-40':' cursor-pointer')}>{tr('photo')}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||!avatarReady} onChange={choose}/></label>{!avatarReady&&<p className="app-muted text-xs">{tr('uploadUnavailable')}</p>}{(file||avatar)&&<button type="button" className="app-danger text-sm" disabled={busy} onClick={()=>{setFile(null);setAvatar(null)}}>{tr('removePhoto')}</button>}</div><label className="grid gap-2 text-sm font-semibold">{tr('username')}<input readOnly value={s.slug} className={inputClass}/></label><label className="grid gap-2 text-sm font-semibold">{tr('name')}<input required className={inputClass} value={name} disabled={busy} onChange={e=>setName(Array.from(e.target.value).slice(0,50).join(''))}/></label><label className="grid gap-2 text-sm font-semibold">{tr('bio')}<textarea rows={4} className={inputClass} value={bio} disabled={busy} onChange={e=>setBio(Array.from(e.target.value).slice(0,250).join(''))}/></label>{notice&&<p role="alert" className="app-danger text-sm">{tr(notice)}</p>}<button className={primaryClass} type="submit" disabled={busy}>{tr(busy?'saving':'save')}</button></form></SurfaceCard>
 }
