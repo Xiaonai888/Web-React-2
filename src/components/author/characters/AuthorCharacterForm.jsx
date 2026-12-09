@@ -157,7 +157,14 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
       {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' && <span className="text-red-500"> *</span>}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
       <AuthorCharacterRelatedStory value={draft.related_story_id} onChange={value => change('related_story_id', value)} disabled={formDisabled} />
       <fieldset disabled={formDisabled}>
-      <legend className="mb-2 font-semibold">{text('visibility')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3"><input type="radio" name="visibility" value={v} checked={draft.visibility===v} onChange={()=>change('visibility',v)}/>{text(v)}</label>)}</div></fieldset>
+      <legend className="mb-2 font-semibold">{text('visibility')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3"><input
+  type="radio"
+  name="visibility"
+  value={v}
+  checked={draft.visibility === v}
+  onChange={() => change('visibility', v)}
+  className="h-3 w-3 shrink-0 cursor-pointer appearance-none rounded-full border border-gray-400 bg-transparent shadow-none checked:border-[#171923] checked:bg-[#F6B800] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+/>{text(v)}</label>)}</div></fieldset>
       {backup === 'saved' && dirty && !memoryRetry && <div className="flex items-center justify-between gap-2 text-xs text-[var(--shadow-text-secondary)]"><span>{words.draft}</span><button type="button" disabled={busy} className="underline" onClick={()=>void leave(true)}>{words.discard}</button></div>}
       {backup === 'unavailable' && <p role="status" className="text-xs text-amber-700">{words.noBackup}</p>}
       {error && <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
