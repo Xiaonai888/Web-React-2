@@ -12,6 +12,37 @@ import ImageDropZone from '../../common/ImageDropZone'
 
 const asset = (url, media = null) => ({ url: url || '', media, file: null })
 const inputClass = 'w-full rounded-xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-2.5 text-sm text-[var(--shadow-text-primary)]'
+// Count Unicode code points, consistently with backend Array.from and SQL char_length.
+const longFields = new Set(['personality', 'biography', 'relationships', 'private_notes'])
+const countCharacters = value => Array.from(value).length
+const limitCharacters = (value, max) => Array.from(value).slice(0, max).join('')
+function CharacterTextField({ field, max, value, disabled, text, onChange }) {
+  const [focused, setFocused] = useState(false)
+  const composing = useRef(false)
+  const long = longFields.has(field)
+  const count = countCharacters(value)
+  const showCounter = long && (focused || count >= max * 0.9)
+  const counterColor = count >= max ? 'text-red-600' : count >= max * 0.9 ? 'text-amber-700' : 'text-[var(--shadow-text-secondary)]'
+  const props = {
+    className: inputClass,
+    value,
+    disabled,
+    onFocus: () => setFocused(true),
+    onBlur: e => { setFocused(false); composing.current = false; if (countCharacters(e.target.value) > max) onChange(limitCharacters(e.target.value, max)) },
+    onCompositionStart: () => { composing.current = true },
+    onCompositionEnd: e => { composing.current = false; onChange(limitCharacters(e.currentTarget.value, max)) },
+    onChange: e => onChange(composing.current || e.nativeEvent.isComposing ? e.target.value : limitCharacters(e.target.value, max)),
+  }
+  return <label className="block space-y-1">
+    <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+      <span>{text(field)}{field === 'name' && <span className="text-red-500"> *</span>}</span>
+      {showCounter && <span className={`shrink-0 text-xs font-normal tabular-nums ${counterColor}`}>{count.toLocaleString()} / {max.toLocaleString()}</span>}
+    </span>
+    {long ? <textarea {...props} rows={field === 'biography' ? 5 : 3}/> : <input {...props} required={field === 'name'}/>}
+    {field === 'private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}
+  </label>
+}
+
 function Photo({ item, label, onChange, onRemove, disabled, profile, text }) {
   const [preview, setPreview] = useState('')
   useEffect(() => {
@@ -108,6 +139,10 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
     e.preventDefault()
     if(locked.current || !ready)return
     if(!memoryJob.current && (!draft.name.trim() || (!profile.file && !profile.url))){setError(text('required'));return}
+    if(!memoryJob.current){
+      const invalid=Object.entries(CHARACTER_FIELDS).find(([key,max])=>countCharacters(String(draft[key] || ''))>max)
+      if(invalid){setError(`${text(invalid[0])}: ${invalid[1].toLocaleString()} max`);return}
+    }
     locked.current=true;setBusy(true);setError('');prepare.current?.abort()
     const controller=new AbortController();task.current=controller
     try{
@@ -154,7 +189,7 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
     <form onSubmit={save} className="space-y-5">
       <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={formDisabled} onChange={file => select(file, 'gallery', i)} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
-      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <label key={key} className="block space-y-1"><span className="text-sm font-semibold">{text(key)}{key === 'name' && <span className="text-red-500"> *</span>}</span>{max>=300 ? <textarea className={inputClass} rows={key==='biography'?5:3} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/> : <input className={inputClass} required={key==='name'} maxLength={max} value={draft[key] || ''} disabled={formDisabled} onChange={e=>change(key,e.target.value)}/>} {key==='private_notes' && <span className="block text-xs opacity-70">{text('privateHint')}</span>}</label>)}
+      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <CharacterTextField key={key} field={key} max={max} value={draft[key] || ''} disabled={formDisabled} text={text} onChange={value=>change(key,value)}/>)}
       <AuthorCharacterRelatedStory value={draft.related_story_id} onChange={value => change('related_story_id', value)} disabled={formDisabled} />
       <fieldset disabled={formDisabled}>
       <legend className="mb-2 font-semibold">{text('visibility')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3"><input
