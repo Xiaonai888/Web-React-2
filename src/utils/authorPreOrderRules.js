@@ -1,4 +1,12 @@
 export const AUTHOR_PRE_ORDER_MAX_BOOKS = 10
+export const AUTHOR_PRE_ORDER_MAX_IMAGES = 10
+
+export function getPreOrderImageUrls(campaign) {
+  const list = Array.isArray(campaign?.image_urls)
+    ? campaign.image_urls
+    : (campaign?.banner_url ? [campaign.banner_url] : [])
+  return [...new Set(list.filter(url => typeof url === 'string' && url.trim()))]
+}
 export const AUTHOR_PRE_ORDER_FREE_ORDER_QUOTA = 10000
 export const AUTHOR_PRE_ORDER_FEE_PER_ORDER_USD = 0.125
 export const AUTHOR_PRE_ORDER_CAMBODIA_TIME_ZONE = 'Asia/Phnom_Penh'
@@ -29,6 +37,7 @@ export function emptyPreOrderBook() {
     client_id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     title: '',
     cover_url: '',
+    description: '', genre: '', author_note: '',
     editions: {
       standard: { enabled: true, price_usd: '', quota: '' },
       limited: { enabled: false, price_usd: '', quota: '' },
@@ -38,7 +47,7 @@ export function emptyPreOrderBook() {
 
 export function emptyPreOrderCampaign() {
   return {
-    title: '', description: '', genre: '', author_note: '', banner_url: '',
+    title: '', description: '', genre: '', author_note: '', banner_url: '', image_urls: [],
     open_at: '', close_at: '', expected_ship_at: '',
     signature_enabled: false, signature_fee_usd: '0', signature_note: '',
     delivery_company_keys: [], delivery_note: '', buyer_note_instruction: '',
@@ -98,13 +107,16 @@ export function validatePreOrderCampaign(campaign) {
 }
 
 export function preOrderCampaignPayload(campaign) {
+  const images = getPreOrderImageUrls(campaign)
+  if (images.length > AUTHOR_PRE_ORDER_MAX_IMAGES || images.some(url => !/^https:\/\/[^\s]+$/i.test(url))) throw new Error('Invalid campaign images. Upload images before saving.')
   const dateValue = value => { const epoch = khDateTimeToEpoch(value); return Number.isFinite(epoch) ? new Date(epoch).toISOString() : null }
   return {
     title: String(campaign.title || '').trim(),
     description: String(campaign.description || '').trim(),
     genre: String(campaign.genre || '').trim(),
     author_note: String(campaign.author_note || '').trim(),
-    banner_url: String(campaign.banner_url || ''),
+    banner_url: images[0] || '',
+    image_urls: images,
     open_at: campaign.open_at ? dateValue(campaign.open_at) : null,
     close_at: campaign.close_at ? dateValue(campaign.close_at) : null,
     expected_ship_at: campaign.expected_ship_at ? dateValue(campaign.expected_ship_at) : null,
@@ -123,6 +135,9 @@ export function preOrderCampaignPayload(campaign) {
       ...(book.id ? { id: book.id } : {}),
       title: String(book.title || '').trim(),
       cover_url: String(book.cover_url || ''),
+      description: String(book.description || '').trim(),
+      genre: String(book.genre || '').trim(),
+      author_note: String(book.author_note || '').trim(),
       editions: {
         standard: { enabled: Boolean(book.editions?.standard?.enabled), price_usd: Number(book.editions?.standard?.price_usd || 0), quota: Number(book.editions?.standard?.quota || 0) },
         limited: { enabled: Boolean(book.editions?.limited?.enabled), price_usd: Number(book.editions?.limited?.price_usd || 0), quota: Number(book.editions?.limited?.quota || 0) },

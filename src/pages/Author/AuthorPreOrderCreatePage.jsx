@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, BookOpen, CalendarDays, ImagePlus, Plus, Trash2, UploadCloud, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, BookOpen, CalendarDays, ImagePlus, Plus, Trash2, UploadCloud, X } from 'lucide-react'
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
 import ImageDropZone from '../../components/common/ImageDropZone'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import {
-  AUTHOR_PRE_ORDER_MAX_BOOKS, authorPreOrderText, emptyPreOrderBook, emptyPreOrderCampaign,
+  AUTHOR_PRE_ORDER_MAX_BOOKS, AUTHOR_PRE_ORDER_MAX_IMAGES, getPreOrderImageUrls, authorPreOrderText, emptyPreOrderBook, emptyPreOrderCampaign,
   formatKhDateTimeInput, validatePreOrderCampaign,
 } from '../../utils/authorPreOrderRules'
 import {
@@ -74,6 +74,40 @@ function ImageField({ label, preview, hint, onChoose, onRemove, onRejectedFiles,
   )
 }
 
+const EDITOR_COPY = {
+  en: { gallery: 'Campaign images', limit: 'Choose or drop up to 10 images', full: 'Maximum 10 images per campaign.', bookInfo: 'Book Information', done: 'Done', cover: 'Main cover', moveFirst: 'Set as main cover', invalidImage: 'Choose images up to 5 MB each.' },
+  km: { gallery: 'រូបភាពកម្មវិធីកក់', limit: 'ជ្រើស ឬទម្លាក់រូបភាពរហូតដល់ ១០ រូប', full: 'អាចដាក់រូបភាពអតិបរមា ១០ រូប។', bookInfo: 'ព័ត៌មានសៀវភៅ', done: 'រួចរាល់', cover: 'ក្របមេ', moveFirst: 'កំណត់ជាក្របមេ', invalidImage: 'សូមជ្រើសរូបភាពមិនលើស 5 MB ក្នុងមួយរូប។' },
+}
+
+function CampaignGallery({ images, onChoose, onRemove, onMakeMain, onRejected, disabled, copy }) {
+  const remaining = AUTHOR_PRE_ORDER_MAX_IMAGES - images.length
+  const unavailable = disabled || remaining <= 0
+  return (
+    <section className={CARD}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-[15px] font-bold">{copy.gallery}</h2>
+        <span className="text-[12px] text-[#777]">{images.length} / {AUTHOR_PRE_ORDER_MAX_IMAGES}</span>
+      </div>
+      <ImageDropZone multiple maxFiles={Math.max(1, remaining)} accept="image/*" disabled={unavailable} onFiles={onChoose} onRejectedFiles={onRejected} className="rounded-[14px]">
+        <label className={`flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-[14px] border border-dashed border-[#ccc] bg-[#fafafa] p-4 text-center text-[12px] text-[#555] ${unavailable ? 'opacity-50' : 'cursor-pointer'}`}>
+          <ImagePlus size={30} />
+          {remaining > 0 ? copy.limit : copy.full}
+          <input type="file" accept="image/*" multiple disabled={unavailable} className="sr-only" onChange={event => { const files = Array.from(event.target.files || []); event.target.value = ''; if (files.length) onChoose(files) }} />
+        </label>
+      </ImageDropZone>
+      {images.length ? <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+        {images.map((url, index) => <div key={url} className="min-w-0 rounded-xl border border-[#e7e7e7] p-1">
+          <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[#f7f7f7]">
+            <img src={url} alt={`${copy.gallery} ${index + 1}`} className="h-full w-full object-contain" />
+            <button type="button" disabled={disabled} onClick={() => onRemove(url)} aria-label={`${index + 1}: Remove`} className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"><X size={14} /></button>
+          </div>
+          {index === 0 ? <p className="py-1 text-center text-[10px] font-semibold">{copy.cover}</p> : <button type="button" disabled={disabled} onClick={() => onMakeMain(url)} className="w-full py-1 text-[10px] text-[#555] underline">{copy.moveFirst}</button>}
+        </div>)}
+      </div> : null}
+    </section>
+  )
+}
+
 function EditionFields({ label, value, onChange, text }) {
   return (
     <div className="rounded-[13px] bg-[#f7f7f7] p-3">
@@ -100,6 +134,8 @@ function normalizeLoadedCampaign(data) {
   })) : base.books
   return {
     ...base, ...data, books: books.length ? books : base.books,
+    image_urls: getPreOrderImageUrls(data),
+    banner_url: getPreOrderImageUrls(data)[0] || '',
     open_at: formatKhDateTimeInput(data?.open_at),
     close_at: formatKhDateTimeInput(data?.close_at),
     expected_ship_at: formatKhDateTimeInput(data?.expected_ship_at),
@@ -122,6 +158,9 @@ export default function AuthorPreOrderCreatePage() {
   const [busy, setBusy] = useState(false)
   const [retry, setRetry] = useState(0)
   const [imagePreviews, setImagePreviews] = useState({})
+  const [editingBookId, setEditingBookId] = useState('')
+  const saveLock = useRef(false)
+  const copy = EDITOR_COPY[language] || EDITOR_COPY.en
   const fileRef = useRef(new Map())
   const urlRef = useRef(new Map())
 
@@ -160,7 +199,45 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     setError('')
   }
 
+  function setGallery(images) {
+    patch({ image_urls: images, banner_url: images[0] || '' })
+  }
+
+  function chooseGalleryImages(files) {
+    if (saveLock.current || busy) return
+    const images = getPreOrderImageUrls(campaign)
+    let rejected = false
+    for (const file of files) {
+      if (images.length >= AUTHOR_PRE_ORDER_MAX_IMAGES || !String(file?.type || '').startsWith('image/') || !file.size || file.size > 5 * 1024 * 1024) {
+        rejected = true
+        continue
+      }
+      const preview = URL.createObjectURL(file)
+      const key = `gallery:${preview}`
+      fileRef.current.set(key, file)
+      urlRef.current.set(key, preview)
+      images.push(preview)
+    }
+    setGallery(images)
+    if (rejected) setError(`${copy.limit}. ${copy.invalidImage}`)
+  }
+
+  function removeGalleryImage(url) {
+    if (saveLock.current || busy) return
+    const key = `gallery:${url}`
+    if (urlRef.current.has(key)) URL.revokeObjectURL(urlRef.current.get(key))
+    urlRef.current.delete(key)
+    fileRef.current.delete(key)
+    setGallery(getPreOrderImageUrls(campaign).filter(item => item !== url))
+  }
+
+  function makeMainImage(url) {
+    if (saveLock.current || busy) return
+    setGallery([url, ...getPreOrderImageUrls(campaign).filter(item => item !== url)])
+  }
+
   function chooseImage(key, file) {
+    if (saveLock.current || busy) return
     const type = String(file?.type || '')
     if (!type.startsWith('image/') || file.size > 5 * 1024 * 1024) {
       setError(text('uploadFailed'))
@@ -176,30 +253,40 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
   }
 
   function removeImage(key) {
+    if (saveLock.current || busy) return
     const previous = urlRef.current.get(key)
     if (previous) URL.revokeObjectURL(previous)
     urlRef.current.delete(key)
     fileRef.current.delete(key)
     setImagePreviews(current => { const next = { ...current }; delete next[key]; return next })
-    if (key === 'banner') patch({ banner_url: '' })
-    else setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === key ? { ...book, cover_url: '' } : book) }))
+    setCampaign(current => ({ ...current, books: current.books.map(book => book.client_id === key ? { ...book, cover_url: '' } : book) }))
   }
 
   async function uploadPendingImages(current) {
     let result = { ...current, books: current.books.map(book => ({ ...book })) }
     const files = [...fileRef.current.entries()]
     for (const [key, file] of files) {
-      const url = await uploadAuthorPreOrderImage(file, { slot: key === 'banner' ? 'banner' : 'book' })
-      if (key === 'banner') result.banner_url = url
-      else result.books = result.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book)
+      const gallery = key.startsWith('gallery:')
+      const preview = gallery ? key.slice('gallery:'.length) : ''
+      const url = await uploadAuthorPreOrderImage(file, { slot: gallery ? 'banner' : 'book' })
+      if (gallery) {
+        const replace = value => {
+          const images = [...new Set(getPreOrderImageUrls(value).map(item => item === preview ? url : item))]
+          return { ...value, image_urls: images, banner_url: images[0] || '' }
+        }
+        result = replace(result)
+        setCampaign(replace)
+      } else {
+        result.books = result.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book)
+        setCampaign(previous => ({ ...previous, books: previous.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book) }))
+      }
       fileRef.current.delete(key)
-      setCampaign(previous => key === 'banner' ? { ...previous, banner_url: url } : { ...previous, books: previous.books.map(book => book.client_id === key ? { ...book, cover_url: url } : book) })
     }
     return result
   }
 
   async function save(publish = false) {
-    if (busy || access !== 'allowed') return
+    if (saveLock.current || busy || access !== 'allowed') return
     setError('')
     setSuccess('')
     if (publish) {
@@ -208,11 +295,12 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
         setError(text(invalid))
         return
       }
-      if (!campaign.banner_url && !fileRef.current.has('banner')) {
+      if (!getPreOrderImageUrls(campaign).length) {
         setError(text('uploadCover'))
         return
       }
     }
+    saveLock.current = true
     setBusy(true)
     try {
       const selectedKeys = Array.isArray(campaign.delivery_company_keys)
@@ -233,6 +321,9 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
       setRecordId(saved.id)
       setSavedInstruction(String(saved.buyer_note_instruction || ''))
       setCampaign(current => ({ ...current, id: saved.id }))
+      for (const url of urlRef.current.values()) URL.revokeObjectURL(url)
+      urlRef.current.clear()
+      setImagePreviews({})
       if (publish) {
         await publishAuthorPreOrder(saved.id)
         setSuccess(text('published'))
@@ -244,19 +335,47 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
     } catch (err) {
       setError(err.code === 'PRE_ORDER_NOT_READY' ? text('noBackend') : err.message || text(publish ? 'publishFailed' : 'saveFailed'))
     } finally {
+      saveLock.current = false
       setBusy(false)
     }
   }
 
   const setEdition = (book, edition, next) => updateBook(book.client_id, { editions: { ...book.editions, [edition]: next } })
+  const editingBook = campaign.books.find(book => book.client_id === editingBookId)
+  const images = getPreOrderImageUrls(campaign)
   const firstBook = campaign.books[0]
   const primaryPrice = firstBook?.editions?.standard?.enabled ? firstBook.editions.standard.price_usd : firstBook?.editions?.limited?.price_usd
+
+  // Full-page book editor, sharing the campaign state. Done returns to the
+  // same unsaved campaign; it does not create another database record.
+  if (access === 'allowed' && editingBook) return (
+    <main className="min-h-[100dvh] bg-white pb-8 text-[#171717]">
+      <div className="mx-auto max-w-[720px] space-y-4 px-4 pt-3 sm:px-6">
+        <header className="flex h-12 items-center gap-3">
+          <button type="button" onClick={() => setEditingBookId('')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center"><ChevronLeft size={24} /></button>
+          <h1 className="flex-1 text-[19px] font-bold">{copy.bookInfo}</h1>
+          <button type="button" onClick={() => setEditingBookId('')} className="rounded-xl bg-[#ffcc28] px-4 py-2 text-[13px] font-bold">{copy.done}</button>
+        </header>
+        <Section icon={BookOpen} title={`${text('book')} ${campaign.books.indexOf(editingBook) + 1}`}>
+          <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[editingBook.client_id] || editingBook.cover_url} onChoose={file => chooseImage(editingBook.client_id, file)} onRemove={() => removeImage(editingBook.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
+          <Field label={text('bookTitle')} required value={editingBook.title} onChange={title => updateBook(editingBook.client_id, { title })} maxLength={180} />
+          <Field label={text('shortDescription')} multiline value={editingBook.description} onChange={description => updateBook(editingBook.client_id, { description })} maxLength={500} />
+          <Field label={text('genre')} value={editingBook.genre} onChange={genre => updateBook(editingBook.client_id, { genre })} maxLength={160} />
+          <Field label={text('authorNote')} multiline value={editingBook.author_note} onChange={author_note => updateBook(editingBook.client_id, { author_note })} maxLength={500} />
+          <p className="text-[12px] font-bold">{text('editions')}</p>
+          <EditionFields label={text('standard')} value={editingBook.editions.standard} onChange={next => setEdition(editingBook, 'standard', next)} text={text} />
+          <EditionFields label={text('limited')} value={editingBook.editions.limited} onChange={next => setEdition(editingBook, 'limited', next)} text={text} />
+        </Section>
+        {error ? <p role="alert" className="rounded-xl bg-[#fff0ed] px-4 py-3 text-[12px] text-[#943325]">{error}</p> : null}
+      </div>
+    </main>
+  )
 
   return (
     <main className="min-h-[100dvh] bg-white pb-[calc(102px+env(safe-area-inset-bottom))] text-[#171717]">
       <div className="mx-auto max-w-[720px] px-4 pt-3 sm:px-6">
         <header className="mb-4 flex h-12 items-center gap-3">
-          <button type="button" onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#f4f4f4]"><ArrowLeft size={21} /></button>
+          <button type="button" disabled={busy} onClick={() => navigate('/author/page/pre-order')} aria-label={text('back')} className="flex h-10 w-9 items-center justify-center rounded-full hover:bg-[#f4f4f4]"><ChevronLeft size={24} /></button>
           <h1 className="min-w-0 flex-1 truncate text-[19px] font-bold">{campaignId ? text('editTitle') : text('createTitle')}</h1>
         </header>
         {access === 'checking' ? <p className="py-16 text-center text-[13px] text-[#777]">{text('loading')}</p> : access === 'denied' ? (
@@ -265,8 +384,8 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
             <button type="button" className="mt-3 rounded-full border border-[#ccc] px-4 py-2" onClick={() => { setRetry(value => value + 1); setError('') }}>{text('retry')}</button>
           </div>
         ) : (
-          <div className="space-y-4">
-            <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadCover')} hint={text('uploadHint')} preview={imagePreviews.banner || campaign.banner_url} onChoose={file => chooseImage('banner', file)} onRemove={() => removeImage('banner')} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            <CampaignGallery images={images} onChoose={chooseGalleryImages} onRemove={removeGalleryImage} onMakeMain={makeMainImage} disabled={busy} copy={copy} onRejected={() => setError(copy.invalidImage)} />
             <Section icon={BookOpen} title={text('information')}>
               <Field label={text('campaignTitle')} required value={campaign.title} onChange={title => patch({ title })} placeholder={text('campaignTitleHint')} maxLength={160} />
               <Field label={text('shortDescription')} required multiline value={campaign.description} onChange={description => patch({ description })} placeholder={text('descriptionHint')} maxLength={500} />
@@ -278,22 +397,21 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
               <Field label={text('closeDate')} required type="datetime-local" value={campaign.close_at} onChange={close_at => patch({ close_at })} />
               <Field label={text('releaseDate')} required type="datetime-local" value={campaign.expected_ship_at} onChange={expected_ship_at => patch({ expected_ship_at })} />
             </Section>
-            <Section icon={BookOpen} title={text('books')}>
+            <Section icon={BookOpen} title={copy.bookInfo}>
               {campaign.books.map((book, index) => (
-                <div key={book.client_id} className="space-y-3 rounded-[14px] border border-[#e7e7e7] p-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[13px] font-bold">{text('book')} {index + 1}</h3>
-                    {campaign.books.length > 1 ? <button type="button" aria-label={text('removeBook')} onClick={() => { removeImage(book.client_id); setCampaign(current => ({ ...current, books: current.books.filter(item => item.client_id !== book.client_id) })) }} className="text-[#777]"><Trash2 size={17} /></button> : null}
-                  </div>
-                  <ImageField disabled={busy} onRejectedFiles={() => setError(text('uploadFailed'))} label={text('uploadBookCover')} hint={text('uploadHint')} preview={imagePreviews[book.client_id] || book.cover_url} onChoose={file => chooseImage(book.client_id, file)} onRemove={() => removeImage(book.client_id)} chooseLabel={text('chooseFile')} changeLabel={text('changeImage')} removeLabel={text('removeImage')} />
-                  <Field label={text('bookTitle')} required value={book.title} onChange={title => updateBook(book.client_id, { title })} maxLength={180} />
-                  <p className="text-[12px] font-bold">{text('editions')}</p>
-                  <EditionFields label={text('standard')} value={book.editions.standard} onChange={next => setEdition(book, 'standard', next)} text={text} />
-                  <EditionFields label={text('limited')} value={book.editions.limited} onChange={next => setEdition(book, 'limited', next)} text={text} />
+                <div key={book.client_id} className="flex items-center gap-2 rounded-[14px] border border-[#e7e7e7] p-2">
+                  <button type="button" disabled={busy} onClick={() => { setError(''); setEditingBookId(book.client_id) }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                    <div className="flex h-16 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#f5f5f5]">
+                      {imagePreviews[book.client_id] || book.cover_url ? <img src={imagePreviews[book.client_id] || book.cover_url} alt="" className="h-full w-full object-contain" /> : <BookOpen size={20} className="text-[#888]" />}
+                    </div>
+                    <div className="min-w-0 flex-1"><p className="truncate text-[13px] font-bold">{book.title || `${text('book')} ${index + 1}`}</p><p className="truncate text-[11px] text-[#777]">{book.genre || copy.bookInfo}</p></div>
+                    <ChevronRight size={18} className="shrink-0 text-[#777]" />
+                  </button>
+                  {campaign.books.length > 1 ? <button type="button" disabled={busy} aria-label={text('removeBook')} onClick={() => { removeImage(book.client_id); setCampaign(current => ({ ...current, books: current.books.filter(item => item.client_id !== book.client_id) })); setSuccess('') }} className="p-2 text-[#777]"><Trash2 size={17} /></button> : null}
                 </div>
               ))}
               {campaign.books.length < AUTHOR_PRE_ORDER_MAX_BOOKS ? (
-                <button type="button" onClick={() => patch({ books: [...campaign.books, emptyPreOrderBook()] })} className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#c9c9c9] py-3 text-[12px] font-semibold"><Plus size={16} />{text('addBook')}</button>
+                <button type="button" disabled={busy} onClick={() => { const book = emptyPreOrderBook(); patch({ books: [...campaign.books, book] }); setEditingBookId(book.client_id) }} className="flex w-full items-center justify-center gap-2 rounded-[12px] border border-dashed border-[#c9c9c9] py-3 text-[12px] font-semibold"><Plus size={16} />{text('addBook')}</button>
               ) : null}
             </Section>
             <Section icon={BookOpen} title={text('signature')}>
@@ -314,7 +432,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
             <ShadowAiAuthorRequirements campaignId={recordId} instruction={campaign.buyer_note_instruction} savedInstruction={savedInstruction} disabled={busy || !recordId} />
             </Section>
             <Section icon={BookOpen} title={text('preview')}>
-              {campaign.banner_url || imagePreviews.banner ? <img alt="" src={imagePreviews.banner || campaign.banner_url} className="max-h-[280px] w-full rounded-xl bg-[#f7f7f7] object-contain" /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text('emptyPreview')}</div>}
+              {images.length ? <img alt="" src={images[0]} className="max-h-[280px] w-full rounded-xl bg-[#f7f7f7] object-contain" /> : <div className="flex h-[100px] items-center justify-center rounded-xl bg-[#f7f7f7] text-[12px] text-[#999]">{text('emptyPreview')}</div>}
               <p className="text-[15px] font-bold">{campaign.title || text('campaignTitle')}</p>
               <p className="whitespace-pre-wrap text-[12px] text-[#717171]">{campaign.description}</p>
               <div className="flex items-center justify-between rounded-xl bg-[#f6f6f6] px-3 py-3 text-[12px]">
@@ -324,7 +442,7 @@ setSavedInstruction(data ? String(data.buyer_note_instruction || '') : null)
             </Section>
             {error ? <p role="alert" className="rounded-xl bg-[#fff0ed] px-4 py-3 text-[12px] text-[#943325]">{error}</p> : null}
             {success ? <p role="status" className="rounded-xl bg-[#f1f7f1] px-4 py-3 text-[12px] text-[#306834]">{success}</p> : null}
-          </div>
+          </fieldset>
         )}
       </div>
       {access === 'allowed' ? <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#ebebeb] bg-white px-4 py-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
