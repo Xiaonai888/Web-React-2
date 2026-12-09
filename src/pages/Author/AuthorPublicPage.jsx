@@ -2083,9 +2083,12 @@ useEffect(() => {
   }, [])
 
     async function loadAuthor(isCurrent) {
+    // URL parameters select a view only; ownership comes from authenticated /me.
+    const requestToken = getAuthToken()
+    const isCurrentSession = () => isCurrent() && getAuthToken() === requestToken
     const loadMyPage = () => {
-      const token = getAuthToken()
-      if (!token) return Promise.resolve(null)
+      const token = requestToken
+      if (!token || !isCurrentSession()) return Promise.resolve(null)
 
       const cached = AUTHOR_OWNER_CACHE.get(token)
       if (cached && Date.now() - cached.at < 2 * 60 * 1000) return cached.promise
@@ -2115,8 +2118,8 @@ useEffect(() => {
 
       if (!pageUsername) {
         const myPage = await loadMyPage()
-        if (!isCurrent()) return
-        if (!myPage) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
+        if (!isCurrentSession()) return
+        if (!myPage?.id) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
 
         setAuthor(normalizeAuthor(myPage, myPage.page_username, myPage, true))
         localStorage.setItem('shadow_author_page', JSON.stringify(myPage))
@@ -2126,21 +2129,24 @@ useEffect(() => {
       }
 
       const publicPage = await fetchPublicAuthorPage(pageUsername)
-      if (!isCurrent()) return
+      if (!isCurrentSession()) return
       if (!publicPage) throw new Error(getDisplayText('authorPublicPage.authorPageNotFound'))
 
       setAuthor(normalizeAuthor(publicPage, pageUsername, null, false))
       setLoading(false)
 
-      const viewerId = getAuthorPublicQueueAccount(getAuthToken())
+      const viewerId = getAuthorPublicQueueAccount(requestToken)
       if (viewerId && String(viewerId) === String(publicPage.user_id || '')) {
         const myPage = await loadMyPage().catch(() => null)
-        if (!isCurrent()) return
-        setAuthor(normalizeAuthor(publicPage, pageUsername, myPage))
+        if (!isCurrentSession()) return
+        // Do not infer ownership from a local token claim or matching username.
+        if (myPage?.id && publicPage?.id && String(myPage.id) === String(publicPage.id)) {
+          setAuthor(normalizeAuthor(publicPage, pageUsername, myPage))
+        }
       }
       setOwnerResolved(true)
     } catch (loadError) {
-      if (!isCurrent()) return
+      if (!isCurrentSession()) return
       setAuthor(null)
       setOwnerResolved(true)
       setPageError(loadError.message || getDisplayText('authorPublicPage.authorPageNotFound'))
