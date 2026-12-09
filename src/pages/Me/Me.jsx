@@ -11,9 +11,6 @@ import DiamondPurchaseSuccessModal from '../../components/Shop/DiamondPurchaseSu
 import StoryLanguageOnboardingModal from '../../components/StoryLanguageOnboardingModal'
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import MenuRow from '../../components/Me/MeMenuRow'
-import {
-  REFERRAL_RUNTIME_READY
-} from '../../providers/ReferralRuntime.jsx'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { applyTheme, getStoredTheme } from '../../utils/meTheme'
@@ -28,6 +25,14 @@ import {
 } from '../../seo/seoReturnTo.js'
 
 const SettingsSheet = lazy(() => import('../../components/Me/MeSettingsSheet'))
+
+registerTranslationNamespace('meEarnings', {
+  en: { title: 'Earnings' },
+  km: { title: 'ចំណូល' },
+  zh: { title: '收益' },
+  ja: { title: '収益' },
+  ko: { title: '수익' },
+})
 
 registerTranslationNamespace('mePage', {
   en: {
@@ -977,7 +982,7 @@ const handleOpenProfileSwitcher = (event) => {
       <ProfileSwitcherSheet
   open={profileSwitcherOpen}
   activeProfile="reader"
-  showAuthorPage={hasAuthorPage || !hasSellerStore}
+  showAuthorPage={hasAuthorPage}
   onClose={() => {
   setProfileSwitcherOpen(false)
   if (new URLSearchParams(window.location.search).get('switch-account') === '1') {
@@ -1166,24 +1171,32 @@ const handleOpenProfileSwitcher = (event) => {
   title={tx('mePage.shadowMall')}
   divider
 />
-           {REFERRAL_RUNTIME_READY && (
-  <MenuRow
-    to="/me/referral"
-    customIcon={
-      <img
-        src="/assets/Icons/Diamond.svg"
-        alt=""
-        className="h-[16px] w-[16px] object-contain"
-      />
+<MenuRow
+  onClick={() => {
+    if (!isLoggedIn) {
+      navigate('/login', { state: { returnTo: '/me' } })
+      return
     }
-    title={
-      getDisplayLanguageId() === 'km'
-        ? 'កម្មវិធីណែនាំ'
-        : 'Referral Program'
-    }
-    divider
-  />
-)}
+    navigate('/me/earnings')
+  }}
+  customIcon={
+    <svg
+      viewBox="0 0 24 24"
+      className="h-[16px] w-[16px]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6.5v11M15 8.5h-4.5a1.75 1.75 0 0 0 0 3.5h3a1.75 1.75 0 0 1 0 3.5H9" />
+    </svg>
+  }
+  title={tx('meEarnings.title')}
+  divider
+/>
 
             <MenuRow
   to="/comments"
