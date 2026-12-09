@@ -499,7 +499,7 @@ const DELIVERY_COMPANIES = [
     name: 'J&T',
     label: 'J&T Express',
     fee: 2,
-    logo: '/assets/Icons/J&T.svg',
+    logo: '/assets/Icons/J-and-T.svg',
   },
   {
     id: 'vet',

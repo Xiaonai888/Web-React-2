@@ -1355,7 +1355,7 @@ async function handleSaveDeliveryFees() {
         <div className="flex gap-3">
           <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--shadow-bg-surface)] ring-1 ring-[var(--shadow-border)]">
             <img
-  src="/assets/Icons/J%26T.svg"
+  src="/assets/Icons/J-and-T.svg"
   alt="J&T Express"
   className="h-12 w-12 object-contain"
 />

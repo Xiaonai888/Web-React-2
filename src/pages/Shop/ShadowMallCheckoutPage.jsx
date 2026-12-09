@@ -30,7 +30,7 @@ const deliveryCompanies = [
     key: 'jnt',
     name: 'J&T Express',
     shortName: 'J&T',
-    logo: '/assets/Icons/J&T.svg',
+    logo: '/assets/Icons/J-and-T.svg',
   },
   {
     key: 'vireak_buntham',

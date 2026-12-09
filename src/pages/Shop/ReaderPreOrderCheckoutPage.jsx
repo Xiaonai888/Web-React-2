@@ -1,3 +1,4 @@
+import { getPreOrderDeliveryLogo } from '../../services/authorPreOrderDelivery.service'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, RefreshCw, ShieldCheck } from 'lucide-react'
@@ -124,7 +125,7 @@ export default function ReaderPreOrderCheckoutPage() {
               {(record.delivery_companies || []).map(company => (
                 <label key={company.company_key} className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 ${deliveryKey === company.company_key ? 'border-[#e5b624] bg-[#fffaf0]' : 'border-[#e7e7e7]'}`}>
                   <input type="radio" name="reader-pre-order-delivery" checked={deliveryKey === company.company_key} onChange={() => { clearQuote(); setDeliveryKey(company.company_key) }} className="accent-[#cfa200]" />
-                  {company.logo_url ? <img src={company.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : null}
+                  {getPreOrderDeliveryLogo(company) ? <img src={getPreOrderDeliveryLogo(company)} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : null}
                   <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">{company.company_name}</span>
                   <span className="text-[12px] font-bold">{readerPreOrderMoney(company.fee_usd)}</span>
                 </label>

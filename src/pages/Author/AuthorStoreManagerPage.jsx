@@ -2937,7 +2937,7 @@ return {
 }
 
 function DeliveryLogo({ type }) {
-  const src = type === 'jnt' ? '/assets/Icons/J%26T.svg' : '/assets/Icons/VET.svg'
+  const src = type === 'jnt' ? '/assets/Icons/J-and-T.svg' : '/assets/Icons/VET.svg'
   const label = type === 'jnt' ? 'J&T' : 'VET'
 
   return (

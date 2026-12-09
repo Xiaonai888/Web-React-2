@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { RefreshCw, Truck } from 'lucide-react'
+import { Plus, RefreshCw, Truck } from 'lucide-react'
+import CustomDeliveryCompanySheet from '../CustomDeliveryCompanySheet'
 import { useDisplayTranslation } from '../../../utils/displayLanguage'
-import { fetchAuthorPreOrderDeliveryCompanies, findUnavailablePreOrderDeliveryKeys } from '../../../services/authorPreOrderDelivery.service'
+import { fetchAuthorPreOrderDeliverySettings, findUnavailablePreOrderDeliveryKeys } from '../../../services/authorPreOrderDelivery.service'
 
 const COPY = {
   en: { title: 'Delivery Companies', hint: 'Uses your current Author Store delivery settings.', loading: 'Loading companies...', retry: 'Refresh', unavailable: 'These selected companies are no longer active:', empty: 'Select at least one delivery company.', error: 'Could not load delivery companies.', fee: 'Delivery fee' },
@@ -11,10 +12,29 @@ const COPY = {
   ko: { title: '배송 업체', hint: '현재 작가 스토어의 배송 설정을 사용합니다.', loading: '배송 업체 불러오는 중...', retry: '새로고침', unavailable: '선택한 업체가 더 이상 활성화되지 않았습니다:', empty: '배송 업체를 하나 이상 선택하세요.', error: '배송 업체를 불러올 수 없습니다.', fee: '배송비' },
 }
 
+const MANAGE = {
+  en: { add: 'Add Company', edit: 'Edit Company' },
+  km: { add: 'បន្ថែមក្រុមហ៊ុន', edit: 'កែក្រុមហ៊ុន' },
+  zh: { add: '添加公司', edit: '编辑公司' },
+  ja: { add: '配送会社を追加', edit: '配送会社を編集' },
+  ko: { add: '배송사 추가', edit: '배송사 편집' },
+}
+
+function CompanyLogo({ company }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [company.logo_url])
+  return company.logo_url && !failed
+    ? <img src={company.logo_url} alt="" onError={() => setFailed(true)} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+    : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f5f5]"><Truck size={18} className="text-[#888]" /></span>
+}
+
 export default function AuthorPreOrderDeliverySection({ selectedKeys = [], onChange, disabled = false }) {
   const { language } = useDisplayTranslation()
   const t = COPY[language] || COPY.en
+  const manage = MANAGE[language] || MANAGE.en
   const [companies, setCompanies] = useState([])
+  const [customCompany, setCustomCompany] = useState(null)
+  const [customOpen, setCustomOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -23,8 +43,12 @@ export default function AuthorPreOrderDeliverySection({ selectedKeys = [], onCha
     const controller = new AbortController()
     setLoading(true)
     setError('')
-    fetchAuthorPreOrderDeliveryCompanies({ signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setCompanies(data) })
+    fetchAuthorPreOrderDeliverySettings({ signal: controller.signal })
+      .then(data => {
+        if (controller.signal.aborted) return
+        setCompanies(data.companies)
+        setCustomCompany(data.customCompany)
+      })
       .catch(cause => { if (!controller.signal.aborted) { setCompanies([]); setError(cause.message || t.error) } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
@@ -48,13 +72,30 @@ export default function AuthorPreOrderDeliverySection({ selectedKeys = [], onCha
         </div>
         <button type="button" onClick={() => setReload(x => x + 1)} disabled={disabled || loading} aria-label={t.retry} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e5e5e5] text-[#555] disabled:opacity-50"><RefreshCw size={16} /></button>
       </div>
-      {loading ? <p role="status" className="py-3 text-[12px] text-[#777]">{t.loading}</p> : error ? <p role="alert" className="rounded-xl bg-[#f7f7f7] p-3 text-[12px] text-[#777]">{error}</p> : (
+      <button type="button" disabled={disabled || loading || Boolean(error)} onClick={() => setCustomOpen(true)} className="flex items-center gap-2 rounded-xl border border-[#dedede] px-3 py-2 text-[12px] font-semibold disabled:opacity-50">
+        <Plus size={15} />{customCompany ? manage.edit : manage.add}
+      </button>
+      <CustomDeliveryCompanySheet
+        open={customOpen}
+        company={customCompany}
+        onClose={() => setCustomOpen(false)}
+        onSaved={(company) => {
+          setCustomCompany(company)
+          setReload(value => value + 1)
+        }}
+        onDeleted={() => {
+          setCustomCompany(null)
+          onChange?.(selectedKeys.filter(key => key !== 'custom'))
+          setReload(value => value + 1)
+        }}
+      />
+      {loading ? <p role="status"  className="py-3 text-[12px] text-[#777]">{t.loading}</p> : error ? <p role="alert" className="rounded-xl bg-[#f7f7f7] p-3 text-[12px] text-[#777]">{error}</p> : (
         <>
           <div className="space-y-2">
             {companies.map(company => (
               <label key={company.company_key} className="flex cursor-pointer items-center gap-3 rounded-[12px] border border-[#e6e6e6] px-3 py-3">
                 <input type="checkbox" disabled={disabled} checked={selectedKeys.includes(company.company_key)} onChange={event => toggle(company.company_key, event.target.checked)} className="h-4 w-4 shrink-0 accent-[#e2ae00]" />
-                {company.logo_url ? <img src={company.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" /> : <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f5f5]"><Truck size={18} className="text-[#888]" /></span>}
+                <CompanyLogo company={company} />
                 <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-semibold text-[#252525]">{company.company_name}</span><span className="text-[11px] text-[#777]">{t.fee}</span></span>
                 <span className="text-[12px] font-semibold text-[#333]">${company.fee_usd.toFixed(2)}</span>
               </label>
