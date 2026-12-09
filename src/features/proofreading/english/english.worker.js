@@ -8,6 +8,12 @@ export function createEnglishWorkerHandler({load=loadBundledEnglishEngine,post})
     }catch(e){post({id,ok:false,error:String(e?.message||e).slice(0,500)});}
   };
 }
-if(typeof self!=='undefined'&&typeof self.postMessage==='function'&&typeof document==='undefined'){
-  const handler=createEnglishWorkerHandler({post:m=>self.postMessage(m)});self.addEventListener('message',e=>{void handler(e.data);});
+if(typeof DedicatedWorkerGlobalScope!=='undefined'&&typeof self!=='undefined'&&self instanceof DedicatedWorkerGlobalScope) {
+  const handler=createEnglishWorkerHandler({post:m=>self.postMessage(m)});
+  self.addEventListener('message',event=>{
+    // Dedicated Worker.postMessage uses a private message port; origin can be empty.
+    if(event.origin!==''&&event.origin!==self.location.origin) return;
+    if(!event.isTrusted || event.source!==null) return;
+    void handler(event.data);
+  });
 }
