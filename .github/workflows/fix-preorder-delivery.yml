@@ -125,7 +125,7 @@ jobs:
                     setReload(value => value + 1)
                   }}
                 />
-                {loading ? <p role="status"""),
+                {loading ? <p role="status" """),
           ])
 
           reader = 'src/pages/Shop/ReaderPreOrderCheckoutPage.jsx'
