@@ -21,6 +21,10 @@ function readFlow() {
     const flow = JSON.parse(sessionStorage.getItem(FLOW_KEY) || 'null')
     const account = accountKey()
     if (!account || !flow || flow.account !== account || !ROOTS.has(flow.root)) return null
+    if (!flow.restore || typeof flow.restore.id !== 'string' || !flow.restore.id) return null
+    if (!Number.isFinite(flow.restore.scrollY) || flow.restore.scrollY < 0) return null
+    if (flow.originIndex !== null && (!Number.isSafeInteger(flow.originIndex) || flow.originIndex < 0)) return null
+    if (!validatedOrigin(flow.origin, flow.restore.source)) return null
     return flow
   } catch {
     return null
@@ -40,6 +44,23 @@ function locationPath(location) {
 function validOrigin(pathname, source) {
   if (source === 'store') return pathname === '/author/page/store'
   return source === 'page' && /^\/author\/page(?:\/[^/]+)?$/.test(pathname) && !ROOTS.has(pathname) && pathname !== '/author/page/store'
+}
+
+// A persisted route is UI history, not authorization. Never navigate to an
+// arbitrary URL read from sessionStorage. Server-side access checks still apply.
+function validatedOrigin(value, source) {
+  if (typeof value !== 'string' || !value.startsWith('/author/page')) return null
+  try {
+    const parsed = new URL(value, window.location.origin)
+    if (parsed.origin !== window.location.origin) return null
+    if (!validOrigin(parsed.pathname, source)) return null
+    // Reject encoded separators and paths normalized to a different destination.
+    if (/%(?:2f|5c)/i.test(parsed.pathname)) return null
+    if (locationPath(parsed) !== value) return null
+    return parsed.pathname + parsed.search + parsed.hash
+  } catch {
+    return null
+  }
 }
 
 function insideFlow(location, flow) {
@@ -64,7 +85,8 @@ function historyIndex() {
 export function beginAuthorMenuNavigation({ navigate, location, destination, source, activeTab }) {
   if (!ROOTS.has(destination)) return
   const account = accountKey()
-  if (!account || !validOrigin(location.pathname, source)) {
+  const origin = validatedOrigin(locationPath(location), source)
+  if (!account || !origin) {
     clearFlow()
     navigate(destination)
     return
@@ -76,7 +98,6 @@ export function beginAuthorMenuNavigation({ navigate, location, destination, sou
     activeTab,
     scrollY: Math.max(0, window.scrollY || 0),
   }
-  const origin = locationPath(location)
   const flow = {
     account,
     root: destination,
@@ -137,13 +158,20 @@ export function useAuthorMenuReturn() {
       return
     }
 
+    const safeOrigin = validatedOrigin(flow.origin, flow.restore.source)
+    if (!safeOrigin) {
+      clearFlow()
+      fallback()
+      return
+    }
+
     const index = historyIndex()
     if (index !== null && flow.originIndex !== null && index > flow.originIndex) {
       navigate(flow.originIndex - index)
       return
     }
 
-    navigate(flow.origin, {
+    navigate(safeOrigin, {
       replace: true,
       state: { [RESTORE_KEY]: flow.restore },
     })
