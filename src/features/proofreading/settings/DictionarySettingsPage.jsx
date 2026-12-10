@@ -4,6 +4,7 @@ import {normalizeLocalSettings} from '../local/localSettings.js';
 import {changePreference,dictionaryLabels,enabledLanguages,sameSettings,saveMessage,resetLocalPreferences,NOTICE_DURATION_MS,STYLE_OPTIONS,MODE_OPTIONS,CHECK_OPTIONS} from './dictionarySettingsModel.js';
 import DictionaryStylePreview from './DictionaryStylePreview.jsx';
 import PersonalDictionarySection from './PersonalDictionarySection.jsx';
+import LearningConsentSection from '../learning/LearningConsentSection.jsx';
 import './dictionarySettings.css';
 
 const HELP_KEY='shadow.proofreading.intro.v1';
@@ -93,7 +94,12 @@ export default function DictionarySettingsPage({controller,locale='en',versions=
       <section className="spd-section"><SectionTitle icon={ListChecks}>{t.checks}</SectionTitle><div className="spd-row-list">{CHECK_OPTIONS.map(k=><Choice key={k} label={t[k]} checked={draft[k]} onChange={v=>update(k,v)}/>)}</div></section>
       <section className="spd-section"><SectionTitle icon={Highlighter}>{t.appearance}</SectionTitle><fieldset className="spd-options spd-style-grid" aria-label={t.appearance}>{STYLE_OPTIONS.map(v=><Choice key={v} label={t[v]} type="radio" name={`${id}-style`} value={v} checked={draft.style===v} onChange={checked=>{if(checked)update('style',v);}} boxed leading={<StyleSymbol style={v}/>}/>)}</fieldset><DictionaryStylePreview settings={draft} t={t}/></section>
       <section className="spd-section"><SectionTitle icon={ScanLine}>{t.scan}</SectionTitle><fieldset className="spd-options spd-row-list" aria-label={t.scan}>{MODE_OPTIONS.map(v=><Choice key={v} label={t[v]} description={t[`${v}Desc`]} type="radio" name={`${id}-mode`} value={v} checked={draft.mode===v} onChange={checked=>{if(checked)update('mode',v);}} icon={MODE_ICONS[v]}/>)}</fieldset></section>
-      <section className="spd-section spd-more" aria-label={t.moreSettings}>
+      <LearningConsentSection
+  controller={controller.learning}
+  locale={locale}
+/>
+
+<section className="spd-section spd-more" aria-label={t.moreSettings}>
         {[[BookPlus,'personal'],[Settings,'local'],[Database,'storage']].map(([Icon,key])=><button key={key} type="button" className="spd-navigation-row" onClick={()=>openPage(key)}><Icon size={19} strokeWidth={1.65} aria-hidden="true"/><span>{t[key]}</span><ChevronRight size={17} aria-hidden="true"/></button>)}
       </section>
       <p className="spd-privacy"><ShieldCheck size={17} strokeWidth={1.65} aria-hidden="true"/>{t.privacy}</p>
