@@ -7,6 +7,7 @@ import {createWorkspaceLocalStore,workspaceLocalKey} from './workspaceLocalStore
 import {createWorkspaceSaveQueue} from './workspaceSaveQueue.mjs'
 import {replayWorkspaceGraph} from './workspaceGraphReplay.mjs'
 import {createWorkspaceCoverApi} from './workspaceCoverTransport.mjs'
+import {selectNewDraft,validateSelectedDraft} from './workspaceLibrary.mjs'
 const empty=()=>({complete:true,revision:null,limit:100,used:0,items:[],connections:[],structure:{name:'',visibility:'private',cover_id:null}})
 export async function loadWorkspaceBase(api,id,signal){
   if(!id)return empty()
@@ -22,7 +23,7 @@ export async function loadWorkspaceBase(api,id,signal){
   throw draftError('CR_BASE_INCOMPLETE')
 }
 const graphFor=(base,d)=>replayWorkspaceGraph(base,d.content.operations,{availableIds:d.content.operations.filter(o=>o.action==='add').map(o=>o.character_id)})
-export default function useWorkspaceEditor({id,token,onPublished}){
+export default function useWorkspaceEditor({id,token,selectedDraft=null,onDiscardSelected,onPublished}){
   const active=useCallback(()=>isActiveReaderSession(token),[token])
   const api=useMemo(()=>createWorkspaceDraftApi({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession}),[token])
   const coverApi=useMemo(()=>createWorkspaceCoverApi({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession}),[token])
@@ -36,18 +37,21 @@ export default function useWorkspaceEditor({id,token,onPublished}){
     mounted.current=true;const c=new AbortController();setLoading(true);setError('');setDraft(null);setRestore(null);setBase(null);queue.current?.stop();queue.current=null
     ;(async()=>{
       const local=await store.read(key)
+      const newDraftId=id?null:selectNewDraft(local,selectedDraft)
       // A confirmed publication left on disk must never be applied again.
       if(local?.draft?.published){await store.remove(key,local.generation);if(!c.signal.aborted&&active())callback.current(local.draft.published,false);return}
       const b=await loadWorkspaceBase(api,id,c.signal)
       if(c.signal.aborted||!active())return
       baseRef.current=b;setBase(b)
-      const remote=id?await api.find(id,c.signal):local?.draft?.id?await api.get(local.draft.id,c.signal):{draft:null}
+      const remote=id?await api.find(id,c.signal):newDraftId?await api.get(newDraftId,c.signal):{draft:null}
+      if(!id&&newDraftId&&remote.draft)validateSelectedDraft(remote.draft,newDraftId)
+      if(!id&&selectedDraft&&!remote.draft&&!local?.draft)throw draftError('CR_DRAFT_NOT_FOUND','New draft is unavailable. Return to Drafts and refresh.')
       if(c.signal.aborted||!active())return
       if(local?.draft||remote.draft){setRestore({local,remote:remote.draft});return}
       start(fresh(b),0)
     })().catch(e=>{if(!c.signal.aborted)setError(e.message)}).finally(()=>{if(!c.signal.aborted)setLoading(false)})
     return()=>{mounted.current=false;c.abort();queue.current?.stop();queue.current=null}
-  },[api,key,reload])
+  },[api,key,reload,selectedDraft])
   async function action(fn){if(busyRef.current||!active())return;busyRef.current=true;setBusy(true);setError('');try{return await fn()}catch(e){if(mounted.current)setError(e.message||'Workspace request failed.')}finally{busyRef.current=false;if(mounted.current)setBusy(false)}}
   function restoreLocal(){return action(async()=>{
     const l=restore.local,r=restore.remote,b=baseRef.current
@@ -62,7 +66,7 @@ export default function useWorkspaceEditor({id,token,onPublished}){
     if(remote)await api.discard(remote.id,{expected_version:remote.version})
     if(local)await store.remove(key,local.generation)
   }
-  function discardRestore(){return action(async()=>{await discardStored(restore.local,restore.remote);start(fresh(baseRef.current),0)})}
+  function discardRestore(){return action(async()=>{await discardStored(restore.local,restore.remote);if(selectedDraft){onDiscardSelected?.();return}start(fresh(baseRef.current),0)})}
   const graph=useMemo(()=>{if(!base||!draft)return null;try{return graphFor(base,draft)}catch{return null}},[base,draft])
   function edit(fn){try{const q=queue.current;if(!q||busyRef.current)throw draftError('CR_DRAFT_LOCKED');q.edit(d=>{const next=fn(d);graphFor(baseRef.current,next);return next});setStatus('dirty');setError('');return true}catch(e){setError(e.message);return false}}
   function metadata(p){return edit(d=>editMetadata(d,p))}
