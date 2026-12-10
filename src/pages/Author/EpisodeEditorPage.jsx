@@ -1,3 +1,6 @@
+import AuthorCreationGuide from '../../components/author/creation-guide/AuthorCreationGuide.jsx'
+import { getMangaGuideSteps } from '../../components/author/creation-guide/mangaGuideSteps.mjs'
+import { isGuidePending } from '../../components/author/creation-guide/creationGuideProgress.mjs'
 import { useStoryPublishAgreementGate } from '../../components/author/StoryPublishAgreementModal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -3358,6 +3361,7 @@ export function PublishSettingsSheet({
   onClose,
   onSave,
   isChatStory = false,
+  creationGuideType = null,
   previewDraft = null,
 
 }) {
@@ -3502,6 +3506,14 @@ const canSave =
 
   return (
     <>
+      {creationGuideType === 'manga' ? (
+        <AuthorCreationGuide
+          enabled={!languagePickerOpen && !activeHint && !releasePickerOpen && !schedulePickerOpen && !previewOpen}
+          type="manga"
+          stage="publish"
+          steps={getMangaGuideSteps('publish', getDisplayLanguageId(), { showStorySettings: Boolean(showStorySettings) })}
+        />
+      ) : null}
       <EpisodeLocalPreview
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
@@ -3611,7 +3623,7 @@ const canSave =
   ) : null}
 
   {showStorySettings ? (
-    <section>
+    <section data-creation-guide="publish-story-metadata">
       <div>
                   <span className="mb-2 block text-[12px] font-semibold text-[var(--shadow-text-primary)]">
                     <span className="mr-1 text-[#e5484d]">*</span>{getDisplayText('episodeEditor.storyLanguage')}
@@ -3768,7 +3780,7 @@ const canSave =
   {getDisplayText('episodeEditor.episodeSettings')}
 </h3>
 
-              <div className="mt-4 flex items-center justify-between gap-4">
+              <div data-creation-guide="publish-adult" className="mt-4 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <span className="text-[12px] font-normal text-[var(--shadow-text-primary)]">
                     {getDisplayText('episodeEditor.adultEpisode')}
@@ -3791,7 +3803,7 @@ const canSave =
                 />
               </div>
 
-              <div className="mt-5 flex items-center justify-between gap-4">
+              <div data-creation-guide="publish-free" className="mt-5 flex items-center justify-between gap-4">
   <div className="flex items-center gap-2">
     <span className="text-[12px] font-normal text-[var(--shadow-text-primary)]">
       {getDisplayText('episodeEditor.freeEpisode')}
@@ -3817,6 +3829,7 @@ const canSave =
               <div className="mt-5 space-y-1">
   <button
     type="button"
+    data-creation-guide="publish-release"
     onClick={() => setReleasePickerOpen(true)}
     className="flex w-full items-center justify-between gap-4 py-3 text-left"
   >
@@ -3852,7 +3865,9 @@ const canSave =
       </span>
     </button>
   ) : null}
-  <EpisodePreviewRow onClick={() => setPreviewOpen(true)} />
+  <div data-creation-guide="publish-preview">
+    <EpisodePreviewRow onClick={() => setPreviewOpen(true)} />
+  </div>
 </div>
             </section>
           </div>
@@ -3911,7 +3926,7 @@ function MangaPageCard({ page, index, total, onMove, onDelete, onReplace, onRetr
       </div>
 
       <div className="p-3">
-        <div className="flex items-center justify-between gap-2">
+        <div data-creation-guide="manga-page-status" className="flex items-center justify-between gap-2">
           <div className={`text-[11px] font-extrabold ${page.status === 'error' ? 'text-[#d92d20]' : 'text-[var(--shadow-text-secondary)]'}`}>
             {statusLabel}
           </div>
@@ -3926,7 +3941,7 @@ function MangaPageCard({ page, index, total, onMove, onDelete, onReplace, onRetr
           </div>
         ) : null}
 
-        <div className="mt-3 grid grid-cols-4 gap-1.5">
+        <div data-creation-guide="manga-page-actions" className="mt-3 grid grid-cols-4 gap-1.5">
           <button
             type="button"
             onClick={() => onMove(index, index - 1)}
@@ -4187,6 +4202,17 @@ function EpisodeEditorSession() {
   const displayLanguageId = getDisplayLanguageId()
 
   const isManga = storyType === 'manga'
+  const [, refreshCreationGuide] = useState(0)
+  useEffect(() => {
+    if (!isManga || isEditMode) return undefined
+    const update = () => refreshCreationGuide(value => value + 1)
+    window.addEventListener('shadow-author-creation-guide-change', update)
+    window.addEventListener('storage', update)
+    return () => {
+      window.removeEventListener('shadow-author-creation-guide-change', update)
+      window.removeEventListener('storage', update)
+    }
+  }, [isManga, isEditMode])
   const hasServerEpisode = Boolean(currentEpisodeId || editEpisodeId)
   const plainContent = useMemo(() => episodeHtmlToPlainText(content), [content])
   const characterCount = plainContent.length
@@ -6431,6 +6457,20 @@ const handleEditorCompositionEnd = (event) => {
       isManga ? 'manga-red-theme' : ''
     }`}
   >
+    {isManga && !isEditMode && !pageLoading && !loading && storyRecord &&
+      !localRecoveryOpen && !showExitModal && !episodeDetailsOpen && !cropOpen &&
+      !publishSettingsOpen && !successOpen && !mangaUploadPending && !toast &&
+      (isGuidePending('manga', 'editor') ||
+        (mangaPages.length > 0 && isGuidePending('manga', 'pages'))) ? (
+      <AuthorCreationGuide
+        enabled
+        type="manga"
+        stage={isGuidePending('manga', 'editor') ? 'editor' : 'pages'}
+        steps={isGuidePending('manga', 'editor')
+          ? getMangaGuideSteps('editor', displayLanguageId, { minPages: MANGA_MIN_PUBLISH_PAGES, maxPages: MANGA_MAX_PAGES })
+          : mangaPages.length > 0 ? getMangaGuideSteps('pages', displayLanguageId) : []}
+      />
+    ) : null}
     {isManga && mangaUploadPending ? (
   <MangaUploadProgressModal
     pages={mangaPages.filter((page) => mangaUploadBatchIds.includes(page.id))}
@@ -6513,6 +6553,7 @@ const handleEditorCompositionEnd = (event) => {
 />
 {agreementModal}
       <PublishSettingsSheet
+        creationGuideType={isManga && !isEditMode ? 'manga' : null}
         open={publishSettingsOpen}
         episodeTitle={episodeTitle}
         previewDraft={isManga
@@ -6769,6 +6810,7 @@ releaseOption={releaseOption}
       <section className="bg-[var(--shadow-bg-surface)] px-4 py-3 md:mt-4 md:rounded-[12px] md:shadow-sm">
         <button
           type="button"
+          data-creation-guide="episode-details"
           onClick={openEpisodeDetails}
           className="flex min-h-[54px] w-full items-center gap-3 border-b border-[var(--shadow-border)] text-left active:bg-[var(--shadow-bg-soft)]"
         >
@@ -6801,7 +6843,7 @@ releaseOption={releaseOption}
                       {getDisplayText('episodeEditor.mangaPickHelp')}
                     </p>
                   </div>
-                  <div className="shrink-0 rounded-full bg-[var(--shadow-bg-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shadow-text-secondary)]">
+                  <div data-creation-guide="manga-count" className="shrink-0 rounded-full bg-[var(--shadow-bg-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shadow-text-secondary)]">
                     {completedMangaPages.length}/{MANGA_MAX_PAGES}
                   </div>
                 </div>
@@ -6814,6 +6856,7 @@ releaseOption={releaseOption}
                   label={getDisplayText('episodeEditor.dropMangaPages')}
                 >
                   <label
+                    data-creation-guide="manga-upload"
                     className={`flex min-h-[190px] flex-col items-center justify-center rounded-[20px] border border-dashed border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] px-4 py-6 text-center ${
                       mangaUploadPending || mangaPages.length >= MANGA_MAX_PAGES
                         ? 'pointer-events-none opacity-55'
