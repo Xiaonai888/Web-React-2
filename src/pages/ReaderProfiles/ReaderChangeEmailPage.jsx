@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import { completeRegistrationReferral } from '../../utils/referralRegistration.js'
 
 registerTranslationNamespace('readerChangeEmailPage', {
   en: {
@@ -392,6 +393,7 @@ export default function ReaderChangeEmailPage() {
 
       if (data.token && data.user) {
         saveAuthSession(data.token, data.user)
+void completeRegistrationReferral(data.user, data.token)
       }
 
       setUser(data.user || user)
