@@ -39,7 +39,7 @@ function GuideOverlay({ type, stage, steps, language, onClose }) {
     const node = visibleTarget(selector)
     if (node) {
       const rect = node.getBoundingClientRect()
-      if (rect.top < 20 || rect.bottom > window.innerHeight - 30) node.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' })
+      if (rect.top < 20 || rect.bottom > window.innerHeight - 30 || rect.left < 6 || rect.right > window.innerWidth - 6) node.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' })
     }
     function measure() {
       const target = targetBounds(visibleTarget(selector))
