@@ -59,7 +59,10 @@ export function createEpisodeProofreadingController({root,accountId,episodeId,lo
     const issue=highlights.issueAtPoint(event.clientX,event.clientY);if(issue){try{suggestions.focus(issue.id);onIssueClick(issue);}catch{/* stale or unsupported */}}
   }
   root.addEventListener('click',click);
-  const settingsController=Object.freeze({getSettings:()=>normalizeLocalSettings(config),updateSettings,getPersonalDictionary:()=>local.getPersonalDictionary(),addWord:(...a)=>personal('addWord',...a),ignoreWord:(...a)=>personal('ignoreWord',...a),removeWord:(...a)=>personal('removeWord',...a),clearPersonalDictionary:()=>personal('clearPersonalDictionary'),async clearCache(){if(disposed)throw Error('Editor closed');const pending=status==='scanning'||scheduler.pending();scheduler.cancel();serial++;if(pending){result=null;highlights.invalidate('cache-clear');status=enabledForScan(config)?'stale':'disabled';publish();}return await local.clearCache();}});
+  const settingsController=Object.freeze({learning:local.learning??null,getSettings:()=>normalizeLocalSettings(config),updateSettings,getPersonalDictionary:()=>local.getPersonalDictionary(),addWord:(...a)=>personal('addWord',...a),ignoreWord:(...a)=>personal('ignoreWord',...a),removeWord:(...a)=>personal('removeWord',...a),clearPersonalDictionary:()=>personal('clearPersonalDictionary'),async clearCache(){if(disposed)throw Error('Editor closed');const pending=status==='scanning'||scheduler.pending();scheduler.cancel();serial++;if(pending){result=null;highlights.invalidate('cache-clear');status=enabledForScan(config)?'stale':'disabled';publish();}return await local.clearCache();}});
   publish();schedule('mount');
+if(enabledForScan(config)&&local.learning){
+  void local.learning.runOnEntry().catch(()=>{});
+}
   return Object.freeze({getState:state,scan,suggestions,settingsController,updateScanInputs(next={}){if(disposed)return;versions=next.versions??{};customOptions=next.customOptions??{};refresh('inputs');},dispose(){if(disposed)return;disposed=true;serial++;scheduler.dispose();root.removeEventListener('click',click);suggestions.dispose();highlights.dispose();local.cancel();if(!localScanner)void local.dispose().catch(()=>{});}});
 }
