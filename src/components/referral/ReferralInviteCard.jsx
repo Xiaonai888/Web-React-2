@@ -5,9 +5,7 @@ export default function ReferralInviteCard({code,codeUnavailable,writesReady,loc
   const [expanded,setExpanded]=useState(false)
   const kh=locale==='km'
   const valid=typeof code==='string'&&validCode(code)
-  // Keep existing invitation route until Register integration is installed.
-  // Do not publish a new signup URL before it can consume referral codes.
-  const link=valid?`https://shadowerabook.site/me/referral?ref=${encodeURIComponent(code)}`:''
+  const link=valid?`https://shadowerabook.site/register?ref=${encodeURIComponent(code)}`:''
   async function copy(value,isCode) {
     try {await navigator.clipboard.writeText(value);notify(isCode?(kh?'បានចម្លងកូដ':'Code copied'):t.copied)}
     catch {notify(t.copyFail,'error')}
