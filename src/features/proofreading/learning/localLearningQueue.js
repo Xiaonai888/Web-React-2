@@ -37,6 +37,11 @@ export function createLocalLearningQueue(accountId,{indexedDB=browserDB(),now=Da
       return change((rows,t)=>mergeQueue(rows,candidates,t));
     },
     async peek({consent=false}={}){if(consent!==true)return {persisted:false,count:0,batch:[]};return change(rows=>rows);},
+    async removeAccepted(items){
+      const keys=new Set((Array.isArray(items)?items:[]).slice(0,620).map(x=>JSON.stringify([x?.language,x?.word])));
+      if(!keys.size)return {persisted:true,count:0,batch:[]};
+      return change(rows=>rows.filter(x=>!keys.has(JSON.stringify([x.language,x.word]))));
+    },
     clear:()=>change(()=>[]),
     async close(){const db=await pending;db?.close();pending=null;}
   });
