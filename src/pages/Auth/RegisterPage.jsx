@@ -2,7 +2,8 @@ import { useCallback, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { readSellerReaderAuthState } from '../../utils/sellerReaderNavigation.js'
 import { buildSellerOnboardingState } from '../../utils/sellerOnboardingReturn.js'
-import { buildReferralOnboardingState, readReferralAuthState } from '../../utils/referralOnboardingReturn.js'
+import { buildReferralOnboardingState } from '../../utils/referralOnboardingReturn.js'
+import { registrationReferralCode, normalizeRegistrationCode, registrationReferralReturn, rememberRegistrationReferral } from '../../utils/referralRegistration.js'
 import TurnstileBox from '../../components/TurnstileBox'
 import Cropper from 'react-easy-crop'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
@@ -694,6 +695,14 @@ function AddProfileStep({
   )
 }
 
+const registrationReferralTexts = {
+  en: { label:'Referral code', optional:'(Optional)', placeholder:'Enter referral code', fromLink:'Code from your invitation link.', consent:'I agree to link this referral once for 12 months after email verification.', invalid:'Enter a valid referral code (8–32 letters or numbers), or remove it.', agree:'Please agree to link the referral, or remove the code.', clear:'Remove' },
+  km: { label:'កូដណែនាំ', optional:'(ស្រេចចិត្ត)', placeholder:'បញ្ចូលកូដណែនាំ', fromLink:'កូដពីតំណណែនាំរបស់អ្នក។', consent:'ខ្ញុំយល់ព្រមភ្ជាប់ Referral តែម្តងរយៈពេល 12 ខែ ក្រោយផ្ទៀងផ្ទាត់ Email។', invalid:'សូមបញ្ចូលកូដ 8–32 តួអក្សរ ឬលេខ ឬលុបកូដចេញ។', agree:'សូមយល់ព្រមភ្ជាប់ Referral ឬលុបកូដចេញ។', clear:'លុប' },
+  zh: { label:'推荐码', optional:'（选填）', placeholder:'输入推荐码', fromLink:'来自邀请链接的推荐码。', consent:'我同意在验证邮箱后一次性绑定推荐关系，有效期12个月。', invalid:'请输入8–32位字母或数字，或移除推荐码。', agree:'请同意绑定推荐关系，或移除推荐码。', clear:'移除' },
+  ja: { label:'紹介コード', optional:'（任意）', placeholder:'紹介コードを入力', fromLink:'招待リンクの紹介コードです。', consent:'メール認証後、12か月間の紹介関係を一度だけ登録することに同意します。', invalid:'8〜32文字の英数字を入力するか、コードを削除してください。', agree:'紹介の登録に同意するか、コードを削除してください。', clear:'削除' },
+  ko: { label:'추천 코드', optional:'(선택)', placeholder:'추천 코드 입력', fromLink:'초대 링크의 추천 코드입니다.', consent:'이메일 인증 후 12개월간 한 번만 추천 관계를 연결하는 데 동의합니다.', invalid:'8~32자의 영문 또는 숫자를 입력하거나 코드를 제거하세요.', agree:'추천 연결에 동의하거나 코드를 제거하세요.', clear:'제거' },
+}
+
 export default function RegisterPage() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -714,6 +723,11 @@ export default function RegisterPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [initialReferral] = useState(() => registrationReferralCode(location.search, location.state))
+  const [referralExpanded, setReferralExpanded] = useState(Boolean(initialReferral))
+  const [referralCode, setReferralCode] = useState(initialReferral)
+  const [referralConsent, setReferralConsent] = useState(false)
+  const referralText = registrationReferralTexts[getDisplayLanguageId()] || registrationReferralTexts.en
 
   const [rawAvatarImage, setRawAvatarImage] = useState('')
   const [avatarPreview, setAvatarPreview] = useState('')
@@ -790,6 +804,13 @@ export default function RegisterPage() {
     event.preventDefault()
     setMessage('')
 
+    const submittedReferral = normalizeRegistrationCode(referralCode)
+    if (referralCode.trim() && (!submittedReferral || !referralConsent)) {
+      setReferralExpanded(true)
+      setMessage(submittedReferral ? referralText.agree : referralText.invalid)
+      return
+    }
+
     if (!acceptedTerms) {
       setMessage(t('registerPage.agreeTermsRequired'))
       return
@@ -835,9 +856,11 @@ export default function RegisterPage() {
 
       if (data.deviceKey) persistReaderDeviceKey(data.deviceKey)
 
+      const newReaderId = String(data.user?.id || '')
+      // Save the consented invitation before account activation. The existing
+      // verified-account API binds it later; registration never bypasses verification.
+      const referralSaved = rememberRegistrationReferral(newReaderId, submittedReferral, referralConsent)
       saveLogin(data.token, data.user)
-
-const newReaderId = String(data.user?.id || '')
 
 if (newReaderId) {
   try {
@@ -864,7 +887,7 @@ navigate('/me', {
       newReaderId
     ) ||
     buildReferralOnboardingState(
-      location.state,
+      referralSaved ? null : registrationReferralReturn(submittedReferral),
       newReaderId
     )
 })
@@ -1258,6 +1281,30 @@ navigate('/me', {
             </div>
 
             <div className="mb-4">
+              <button type="button" aria-expanded={referralExpanded} aria-controls="register-referral-fields"
+                className="flex min-h-10 w-full items-center gap-2 text-left text-[13px] text-[#111827]"
+                onClick={() => setReferralExpanded(value => !value)} disabled={loading}>
+                <i className="fa-solid fa-gift shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 font-semibold">{referralText.label} <span className="font-normal text-[#8d94a1]">{referralText.optional}</span></span>
+                <i className={`fa-solid fa-chevron-${referralExpanded ? 'up' : 'down'} shrink-0 text-[#8d94a1]`} aria-hidden="true" />
+              </button>
+              {referralExpanded && <div id="register-referral-fields" className="space-y-2 pt-1">
+                <div className="flex min-h-12 items-center gap-2 rounded-[16px] border border-[#e5e7eb] bg-[#fafafe] px-4">
+                  <input type="text" value={referralCode} maxLength={32} autoComplete="off" spellCheck={false}
+                    aria-label={referralText.label} placeholder={referralText.placeholder} disabled={loading}
+                    className="min-w-0 flex-1 bg-transparent text-[13px] text-[#111827] outline-none"
+                    onChange={event => { setReferralCode(event.target.value.toUpperCase()); setReferralConsent(false) }} />
+                  {referralCode && <button type="button" disabled={loading} onClick={() => {setReferralCode('');setReferralConsent(false)}} className="shrink-0 text-[12px] font-semibold text-[#555b66]">{referralText.clear}</button>}
+                </div>
+                {initialReferral && referralCode === initialReferral && <p className="text-[12px] text-[#8d94a1]">{referralText.fromLink}</p>}
+                {referralCode && <label className="flex items-start gap-2 text-[12px] leading-5 text-[#555b66]">
+                  <input type="checkbox" checked={referralConsent} disabled={loading} onChange={event => setReferralConsent(event.target.checked)} className="mt-1 shrink-0 accent-[#111827]" />
+                  <span>{referralText.consent}</span>
+                </label>}
+              </div>}
+            </div>
+
+            <div className="mb-4">
               <TurnstileBox
                 siteKey={TURNSTILE_SITE_KEY}
                 refreshKey={turnstileRefreshKey}
@@ -1304,7 +1351,7 @@ navigate('/me', {
   'login',
   readSeoReturnTo(location.search)
 )}
-              state={readSellerReaderAuthState(location.state) || readReferralAuthState(location.state) || undefined}
+              state={readSellerReaderAuthState(location.state) || registrationReferralReturn(referralCode) || undefined}
               className="font-extrabold text-[#111827] transition hover:text-[#f6b800]"
             >
               {t('registerPage.login')}
