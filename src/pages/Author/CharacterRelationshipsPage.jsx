@@ -8,7 +8,7 @@ import { getAuthToken } from '../../config/api'
 import { isActiveReaderSession } from '../../utils/readerActiveAccount'
 import { CR_ROOT, CR_POLICY, crEditorPath, crLabelsPath, crText } from '../../utils/characterRelationshipRules'
 import { fetchStructures, deleteStructure } from '../../services/characterRelationships.service'
-import WorkspaceDraftLibrary, { StructureCoverArt, useStructureCovers } from '../../components/author/characters/relationships/WorkspaceLibrary'
+import WorkspaceDraftLibrary, { StructureCoverArt, useStructureCovers } from '../../components/author/characters/relationships/WorkspaceLibrary.jsx'
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import RelationshipSlotPurchase, { readPendingRelationshipPurchase } from '../../components/author/characters/relationships/RelationshipSlotPurchase'
 
