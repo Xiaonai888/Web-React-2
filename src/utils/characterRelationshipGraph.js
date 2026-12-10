@@ -1,3 +1,4 @@
+import {compareMemberOrder,validLayoutOrder} from './characterPositionRules.mjs'
 // Bounded graph state: never persist grants or graph data to browser storage.
 export const GRAPH_LIMIT = 120
 export const emptyGraph = () => ({ structure: null, items: [], connections: [], has_more: false })
@@ -13,7 +14,7 @@ export function mergeGraph(previous, response, { replace = false, reader = false
     if (retained.has(row.character_id) && (!replace || row.character_id === anchor)) nodes.set(row.character_id, row)
   }
   for (const row of response.items) {
-    if (!validId(row?.character_id) || !Number.isInteger(row.level) || row.level < 0 || row.level > 9999 || typeof row.display_name !== 'string' || (reader && (row.available !== true || !row.profile_media))) throw new Error('Invalid graph member.')
+    if (!validId(row?.character_id) || !Number.isInteger(row.level) || row.level < 0 || row.level > 9999 || !validLayoutOrder(row.layout_order) || typeof row.display_name !== 'string' || (reader && (row.available !== true || !row.profile_media))) throw new Error('Invalid graph member.')
     nodes.set(row.character_id, row)
   }
   if (nodes.size > GRAPH_LIMIT) throw new Error('Graph window exceeded.')
@@ -24,22 +25,14 @@ export function mergeGraph(previous, response, { replace = false, reader = false
   return { changed: false, graph: { structure: response.structure, items: [...nodes.values()], connections: [...edges.values()], has_more: response.has_more } }
 }
 const X = 190, Y = 156, PAD = 90
-// Compact sparse levels. Stable ordering favors proximity to known parents and same-level neighbors.
+// Compact sparse levels. Canonical order is shared with SQL and the draft engine.
 export function layoutGraph(items, connections) {
-  const levels = new Map(), lookup = new Map(items.map(n => [n.character_id,n]))
+  const levels = new Map()
   for (const node of items) { if (!levels.has(node.level)) levels.set(node.level, []); levels.get(node.level).push(node) }
-  const positions = new Map(), incoming = new Map(), peers = new Map()
-  for (const e of connections) {
-    if (!lookup.has(e.source_id) || !lookup.has(e.target_id)) continue
-    if (e.position === 'below') { if (!incoming.has(e.target_id)) incoming.set(e.target_id, []); incoming.get(e.target_id).push(e.source_id) }
-    else for (const [a,b] of [[e.source_id,e.target_id],[e.target_id,e.source_id]]) { if (!peers.has(a)) peers.set(a, []); peers.get(a).push(b) }
-  }
+  const positions = new Map()
   const rows = [...levels.entries()].sort((a,b)=>a[0]-b[0]), width = Math.max(360, Math.max(1,...rows.map(([,r])=>r.length))*X + PAD*2)
   rows.forEach(([level,row],i)=>{
-    const parentX = n => { const xs=(incoming.get(n.character_id)||[]).map(id=>positions.get(id)?.x).filter(Number.isFinite); return xs.length?xs.reduce((a,b)=>a+b,0)/xs.length:Infinity }
-    row.sort((a,b)=>(parentX(a)-parentX(b))||a.character_id.localeCompare(b.character_id))
-    const remaining = new Map(row.map(n=>[n.character_id,n])), ordered=[]
-    for (const n of row) { if(!remaining.delete(n.character_id))continue; ordered.push(n); for(const id of peers.get(n.character_id)||[]){if(remaining.has(id)){ordered.push(remaining.get(id));remaining.delete(id)}} }
+    const ordered=row.sort(compareMemberOrder)
     ordered.forEach((node,j)=>positions.set(node.character_id,{x:width/2+(j-(ordered.length-1)/2)*X,y:PAD+i*Y,level,node}))
   })
   const paths = connections.flatMap(edge=>{
