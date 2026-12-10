@@ -46,7 +46,7 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
   const tabs=['overview','readers','history','rewards']
   const rows=list.data?.items||[]
   return <main className="sr-page">
-    <header className="sr-header"><button type="button" className="sr-icon-button" onClick={onBack} disabled={!onBack} aria-label={t.back}>←</button><h1>{t.title}</h1><button type="button" className="sr-icon-button" aria-expanded={help} onClick={()=>setHelp(v=>!v)} aria-label={t.help}>?</button></header>
+    <header className="sr-header"><button type="button" className="sr-icon-button" onClick={onBack} disabled={!onBack} aria-label={t.back}><i className="fa-solid fa-chevron-left text-[17px]" aria-hidden="true"/></button><h1>{t.title}</h1><button type="button" className="sr-icon-button" aria-expanded={help} onClick={()=>setHelp(v=>!v)} aria-label={t.help}>?</button></header>
     {help&&<section className="sr-card"><h2>{t.help}</h2><p>{t.helpText}</p></section>}
     {notice&&<p className="sr-message" role="status">{notice}</p>}
     <StateMessage state={overview} t={t} onRetry={refresh}/>
