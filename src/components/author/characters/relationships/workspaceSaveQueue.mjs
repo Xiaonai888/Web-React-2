@@ -1,4 +1,10 @@
 import {LOCAL_SAVE_MS,SERVER_SYNC_MS,contentKey,needsSync,syncPayload,draftError,id} from './workspaceDraftModel.mjs'
+// These specific SQL rejections occur before commit (or roll back the entire
+// transaction). The exact request receipt/version is checked before validation.
+// Never unlock on network errors, 429/503, unknown errors or revision conflicts.
+const correctableSync = new Set(['CR_INVALID_PAYLOAD','CR_INVALID_ACTION','CR_INVALID_CONNECTION','CR_ANCHOR_REQUIRED','CR_DRAFT_LIMIT','CR_COVER_NOT_FOUND','CR_COVER_ALREADY_ATTACHED'])
+const correctablePublish = new Set([...correctableSync,'CR_QUOTA_FULL','CR_SLOT_LIMIT','CR_CHARACTER_UNAVAILABLE','CR_DUPLICATE_MEMBER','CR_DUPLICATE_CONNECTION','CR_LAYOUT_CONFLICT','CR_LEVEL_LIMIT','CR_CONNECTION_LIMIT'])
+const isDefiniteRejection=(e,codes)=>[400,404,409].includes(e?.status)&&codes.has(e?.code)
 // Instance owned by the active editor. Call stop() on account/route change.
 // Store pending checkpoint & publish request before sending, so ambiguous results
 // can be retried with the exact same payload and request ID after reopening.
@@ -16,7 +22,11 @@ export function createWorkspaceSaveQueue({initial,generation=0,key,store,api,isA
     // Persist immutable payload first. If edit occurs in flight, only mark the sent snapshot synced.
     if(!state.pendingSync){const body=syncPayload(state);replace({...state,pendingSync:{body,key:contentKey(state.content)}})}
     await persist();const sent=state.pendingSync,draftId=state.id;lastAttempt=clock();emit('syncing')
-    const r=await network(signal=>api.put(draftId,sent.body,signal))
+    let r
+    try{r=await network(signal=>api.put(draftId,sent.body,signal))}catch(e){
+      if(isDefiniteRejection(e,correctableSync)){replace({...state,pendingSync:null});await persist()}
+      throw e
+    }
     if(r?.ok!==true||r.draft_id!==draftId||!Number.isSafeInteger(r.version)||r.version<1||![sent.body.expected_version,sent.body.expected_version+1].includes(r.version))throw draftError('CR_INVALID_RESPONSE')
     replace({...state,version:r.version,syncedKey:sent.key,pendingSync:null});await persist();emit(needsSync(state)?'local-saved':'server-draft-saved')
   }
@@ -29,7 +39,11 @@ export function createWorkspaceSaveQueue({initial,generation=0,key,store,api,isA
       if(!state.content.name.trim())throw draftError('CR_INVALID_PAYLOAD','Structure name is required.')
       if(state.pendingPublish&&state.pendingPublish.visibility!==visibility)throw draftError('CR_PUBLISH_PENDING','Retry with the original visibility.')
       if(!state.pendingPublish){await sync(state.version===0);if(needsSync(state))await sync();if(needsSync(state)||state.version<1)throw draftError('CR_SYNC_UNCONFIRMED');replace({...state,pendingPublish:{expected_version:state.version,request_id:id(requestId()),visibility}})}
-      await persist();const ticket=state.pendingPublish;emit('publishing');const r=await network(signal=>api.publish(state.id,ticket,signal))
+      await persist();const ticket=state.pendingPublish;emit('publishing');let r
+      try{r=await network(signal=>api.publish(state.id,ticket,signal))}catch(e){
+        if(isDefiniteRejection(e,correctablePublish)){replace({...state,pendingPublish:null});await persist()}
+        throw e
+      }
       if(r?.ok!==true||typeof r.id!=='string'||!Number.isSafeInteger(r.revision)||r.revision<0||r.visibility!==ticket.visibility||(state.structure_id&&r.id!==state.structure_id))throw draftError('CR_INVALID_RESPONSE');id(r.id)
       const published={id:r.id,revision:r.revision,visibility:r.visibility};replace({...state,published,pendingPublish:null});await persist();emit('published');return published
     })}finally{publishing=false}
