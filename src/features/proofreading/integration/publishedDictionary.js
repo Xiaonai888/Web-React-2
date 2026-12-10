@@ -3,7 +3,8 @@ import {createPublishedDictionaryStorage} from './publishedDictionaryStorage.js'
 // PUBLIC HTTPS origin only (Cloudflare dictionary bucket custom domain).
 // Empty disables remote updates; bundled Chuon Nath + Harper still work.
 // Never put an R2 key, Gemini key, token or Render/Supabase URL here.
-export const DICTIONARY_PUBLIC_ORIGIN='';
+export const DICTIONARY_PUBLIC_ORIGIN =
+import.meta.env?.VITE_SMART_DICTIONARY_PUBLIC_ORIGIN || '';
 export const CHECK_INTERVAL_MS=24*60*60*1000;
 export const RETRY_INTERVAL_MS=15*60*1000;
 function originOnly(value){if(!value)return '';const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('Dictionary must use a public HTTPS origin');return u.origin;}
