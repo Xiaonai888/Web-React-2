@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,useCallback} from 'react'
 import {API_BASE_URL} from '../../../../config/api'
 import {getReaderSessionIdentity,isActiveReaderSession} from '../../../../utils/readerActiveAccount'
-import {createDraft,restoreServerDraft,editMetadata,appendOperation,undoDraft,redoDraft,draftError,needsSync} from './workspaceDraftModel.mjs'
+import {createDraft,restoreServerDraft,editMetadata,appendOperations,undoDraft,redoDraft,draftError,needsSync} from './workspaceDraftModel.mjs'
 import {createWorkspaceDraftApi} from './workspaceDraftTransport.mjs'
 import {createWorkspaceLocalStore,workspaceLocalKey} from './workspaceLocalStore.mjs'
 import {createWorkspaceSaveQueue} from './workspaceSaveQueue.mjs'
@@ -70,7 +70,7 @@ export default function useWorkspaceEditor({id,token,selectedDraft=null,onDiscar
   const graph=useMemo(()=>{if(!base||!draft)return null;try{return graphFor(base,draft)}catch{return null}},[base,draft])
   function edit(fn){try{const q=queue.current;if(!q||busyRef.current)throw draftError('CR_DRAFT_LOCKED');q.edit(d=>{const next=fn(d);graphFor(baseRef.current,next);return next});setStatus('dirty');setError('');return true}catch(e){setError(e.message);return false}}
   function metadata(p){return edit(d=>editMetadata(d,p))}
-  function operation(o){return edit(d=>appendOperation(d,o))}
+  function operation(o){return edit(d=>appendOperations(d,Array.isArray(o)?o:[o]))}
   function publish(visibility,leave=false){return action(async()=>{const q=queue.current;if(!q)throw draftError('CR_DRAFT_LOCKED');const result=await q.publish(visibility);const row=await store.read(key);if(row?.draft?.published?.id===result.id)await store.remove(key,row.generation);q.stop();if(mounted.current&&active())callback.current(result,leave)})}
   function flushAndLeave(fn){return action(async()=>{if(queue.current)await queue.current.flushLocal();if(mounted.current&&active())fn()})}
   function discardAndLeave(fn){return action(async()=>{const q=queue.current;if(q){await q.flushLocal();q.stop();const l=await store.read(key),r=await api.get(q.getState().id);try{await discardStored(l,r.draft)}catch(e){setReload(n=>n+1);throw e}}if(mounted.current&&active())fn()})}

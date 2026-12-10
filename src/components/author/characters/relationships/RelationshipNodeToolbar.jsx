@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 // This toolbar lives outside the scaled graph canvas, inside the visible viewport.
 function ToolbarIcon({name}) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="h-[19px] w-[19px] shrink-0" aria-hidden="true">
-    {name==='same'?<><path d="M3 6h10M3 12h8M3 18h6M13 12h8m-3.5-3.5L21 12l-3.5 3.5"/></>:
+    {name==='addLeft'?<><path d="M14 5v8m-4-4h8M10 19H3m3-3-3 3 3 3"/></>:name==='addRight'?<><path d="M10 5v8m-4-4h8M14 19h7m-3-3 3 3-3 3"/></>:name==='same'?<><path d="M3 6h10M3 12h8M3 18h6M13 12h8m-3.5-3.5L21 12l-3.5 3.5"/></>:
       name==='below'?<><path d="M4 6h6"/><path d="M4 12h8"/><path d="M4 18h11"/><path d="M19 6v11"/><path d="m15.5 13.5 3.5 3.5 3.5-3.5"/></>:
       name==='modify'?<><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></>:
       name==='connect'?<><circle cx="9" cy="7" r="3"/><path d="M3.5 20v-1.5a5.5 5.5 0 0 1 11 0V20"/><path d="M18 8v6"/><path d="M15 11h6"/></>:
@@ -17,11 +17,11 @@ function ToolbarIcon({name}) {
   </svg>
 }
 const copy={
-  en:['Same','Below','Modify','Connect','Left','Right','Up','Down','Move','Delete'],
-  km:['ស្មើ','ក្រោម','កែ','ភ្ជាប់','ឆ្វេង','ស្តាំ','លើ','ចុះ','ផ្លាស់ទី','លុប'],
-  zh:['同级','下方','修改','连接','左','右','上','下','移动','删除'],
-  ja:['同列','下','編集','接続','左','右','上へ','下へ','移動','削除'],
-  ko:['같은 층','아래','수정','연결','왼쪽','오른쪽','위','아래로','이동','삭제'],
+  en:['Add Left','Add Right','Add Below','Modify','Connect','Left','Right','Up','Down','Move','Delete'],
+  km:['បន្ថែមឆ្វេង','បន្ថែមស្តាំ','បន្ថែមក្រោម','កែ','ភ្ជាប់','ឆ្វេង','ស្តាំ','លើ','ចុះ','ផ្លាស់ទី','លុប'],
+  zh:['左侧添加','右侧添加','下方添加','修改','连接','左','右','上','下','移动','删除'],
+  ja:['左に追加','右に追加','下に追加','編集','接続','左','右','上へ','下へ','移動','削除'],
+  ko:['왼쪽 추가','오른쪽 추가','아래 추가','수정','연결','왼쪽','오른쪽','위','아래로','이동','삭제'],
 }
 // All coordinates are CSS pixels relative to the viewport, not graph coordinates.
 export function toolbarPosition(bounds,anchor,width,height){
@@ -31,10 +31,10 @@ export function toolbarPosition(bounds,anchor,width,height){
   const below=anchor.bottom+gap,above=anchor.top-gap-height
   return {left:clamp(centered,margin,bounds.width-width-margin),top:clamp(below+height<=bounds.height-margin?below:above>=margin?above:below,margin,bounds.height-height-margin)}
 }
-export default function RelationshipNodeToolbar({viewport,node,language,onSame,onBelow,onModify,onConnect,onLeft,onRight,onUp,onDown,onMove,onDelete}){
+export default function RelationshipNodeToolbar({viewport,node,language,onAddLeft,onAddRight,onBelow,onModify,onConnect,onLeft,onRight,onUp,onDown,onMove,onDelete}){
   const toolbar=useRef(null),drag=useRef(null),dragged=useRef(false),[position,setPosition]=useState(null)
-  const actions=[onSame,onBelow,onModify,onConnect,onLeft,onRight,onUp,onDown,onMove,onDelete]
-  const keys=['same','below','modify','connect','left','right','up','down','move','delete']
+  const actions=[onAddLeft,onAddRight,onBelow,onModify,onConnect,onLeft,onRight,onUp,onDown,onMove,onDelete]
+  const keys=['addLeft','addRight','below','modify','connect','left','right','up','down','move','delete']
   const labels=copy[language==='kh'?'km':language]||copy.en
   const count=actions.filter(Boolean).length
   const columns=count>7?2:count

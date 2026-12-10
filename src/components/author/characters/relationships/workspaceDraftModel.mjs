@@ -43,7 +43,11 @@ export function restoreServerDraft(row){if(!row||row.stale)throw draftError('CR_
 function editable(d){if(d.pendingPublish||d.published)throw draftError('CR_PUBLISH_PENDING','Resolve the pending save before editing.')}
 function change(d,content){editable(d);const next=normalizeContent(content);if(contentKey(next)===contentKey(d.content))return d;return {...d,content:next,past:[...d.past,d.content].slice(-MAX_HISTORY),future:[]}}
 export const editMetadata=(d,patch)=>change(d,{...d.content,...Object.fromEntries(Object.entries(patch).filter(([k])=>['name','cover_id'].includes(k)))})
-export const appendOperation=(d,operation)=>change(d,{...d.content,operations:[...d.content.operations,normalizeOperation(operation)]})
+export function appendOperations(d,operations){
+  if(!Array.isArray(operations)||!operations.length)throw draftError('CR_INVALID_PAYLOAD')
+  return change(d,{...d.content,operations:[...d.content.operations,...operations.map(normalizeOperation)]})
+}
+export const appendOperation=(d,operation)=>appendOperations(d,[operation])
 export function undoDraft(d){editable(d);if(!d.past.length)return d;return {...d,content:d.past.at(-1),past:d.past.slice(0,-1),future:[d.content,...d.future].slice(0,MAX_HISTORY)}}
 export function redoDraft(d){editable(d);if(!d.future.length)return d;return {...d,content:d.future[0],past:[...d.past,d.content].slice(-MAX_HISTORY),future:d.future.slice(1)}}
 export function syncPayload(d){return {structure_id:d.structure_id,base_revision:d.base_revision,expected_version:d.version,...normalizeContent(d.content)}}

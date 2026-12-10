@@ -1,10 +1,10 @@
 import { ChevronLeft, ChevronRight, List, Network, Plus, Search, LayoutGrid, X } from 'lucide-react'
 
 const btn='flex min-h-10 items-center justify-center rounded-lg disabled:opacity-40'
-export function WorkspaceSheet({ title, onClose, children }) {
+export function WorkspaceSheet({ title, onClose, children, onSave, saveLabel, saveDisabled=false }) {
   return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[215] flex items-end justify-center bg-black/30 sm:items-center" onClick={onClose}>
     <section className="w-full max-w-[480px] max-h-[80dvh] overflow-y-auto rounded-t-2xl bg-white p-4 text-[#171923] shadow-[0_-5px_25px_rgba(0,0,0,.14)] sm:rounded-2xl" style={{paddingBottom:'calc(16px + env(safe-area-inset-bottom, 0px))'}} onClick={e=>e.stopPropagation()}>
-      <header className="mb-4 flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2><button type="button" onClick={onClose} aria-label="Close" className={btn}><X size={21}/></button></header>{children}
+      {onSave?<header className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2"><button type="button" onClick={onClose} aria-label="Close" className="justify-self-start p-2"><X size={20}/></button><h2 className="text-center text-sm font-bold">{title}</h2><button type="button" onClick={onSave} disabled={saveDisabled} className="justify-self-end rounded-full bg-[#171923] px-4 py-2 text-xs font-semibold text-white disabled:opacity-40">{saveLabel}</button></header>:<header className="mb-4 flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2><button type="button" onClick={onClose} aria-label="Close" className={btn}><X size={21}/></button></header>}{children}
     </section>
   </div>
 }
