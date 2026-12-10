@@ -7,7 +7,6 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { useSellerCapabilities } from '../../providers/SellerRuntime.jsx'
-import { REFERRAL_RUNTIME_READY } from '../../providers/ReferralRuntime.jsx'
 import { createReferralRuntimeRequest, referralData } from '../../services/referralRuntimeRequest.js'
 import { sellerStorePath } from '../../utils/sellerNavigation.js'
 import { createReferralApi, decimal } from '../referralApi.js'
@@ -26,9 +25,6 @@ const words = {
 }
 registerTranslationNamespace('readerEarnings', Object.fromEntries(Object.entries(words).map(([lang, labels]) => [lang, Object.fromEntries(keys.map((key, index) => [key, labels[index]]))])))
 
-const REFERRAL_WRITES_READY = REFERRAL_RUNTIME_READY && import.meta.env.VITE_SHADOW_REFERRAL_WRITE_READY === 'true'
-const REFERRAL_QR_READY = import.meta.env.VITE_SHADOW_REFERRAL_QR_READY === 'true'
-const REFERRAL_WITHDRAW_READY = REFERRAL_WRITES_READY && REFERRAL_QR_READY && import.meta.env.VITE_SHADOW_REFERRAL_WITHDRAWAL_READY === 'true'
 const amountPattern = /^-?(?:0|[1-9]\d{0,29})(?:\.\d{1,8})?$/
 const ratePattern = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,12})?$/
 const isAmount = value => typeof value === 'string' && amountPattern.test(value)
@@ -100,12 +96,13 @@ function EarningsInner({ token, identity, scope }) {
   const nav = useNavigate(), { t } = useDisplayTranslation()
   const tr = key => t('readerEarnings.' + key)
   const ctx = useSellerStore(), capabilities = useSellerCapabilities()
+  const {readReady: REFERRAL_READ_READY, writesReady: REFERRAL_WRITES_READY, withdrawalReady: REFERRAL_WITHDRAW_READY} = capabilities.referral
   const [revision, setRevision] = useState(0)
   const current = useCallback(() => isSameReaderSession(token, getAuthToken()), [token])
   const request = useMemo(() => createReferralRuntimeRequest({
-    ready: true, writesReady: false, qrReady: false, withdrawalReady: REFERRAL_WITHDRAW_READY,
+    ready: REFERRAL_READ_READY, writesReady: false, qrReady: false, withdrawalReady: REFERRAL_WITHDRAW_READY,
     baseUrl: API_BASE_URL, getToken: getAuthToken, isCurrent: current, fetcher: (url, init) => window.fetch(url, init),
-  }), [current])
+  }), [current, REFERRAL_READ_READY, REFERRAL_WITHDRAW_READY])
   const referralApi = useMemo(() => request ? createReferralApi(request) : null, [request])
   const sellerApi = ctx?.enabled === true && ctx.accountId === identity.userId ? ctx.api : null
   const storeKnown = ctx?.accountId === identity.userId && ctx.status === 'ready'
@@ -124,7 +121,7 @@ function EarningsInner({ token, identity, scope }) {
   }, [referralApi, current])
   // Referral totals may include seller credits. Use them as Referral-only
   // only when the authenticated seller overview confirms no store exists.
-  const referral = useReferralQuery(scope, referralApi && (!storeKnown || noStore || !sellerApi || finance.status === 'error') ? loadReferral : null, revision)
+  const referral = useReferralQuery(scope, REFERRAL_READ_READY && referralApi && (!storeKnown || noStore || !sellerApi || finance.status === 'error') ? loadReferral : null, revision)
   const loadTerms = useCallback(async signal => referralData(await request({ path: '/api/referral/payment/terms', signal })), [request])
   const terms = useReferralQuery(scope, request && REFERRAL_WITHDRAW_READY ? loadTerms : null, revision)
   const loadReaderWallet = useCallback(async signal => {
@@ -147,7 +144,7 @@ function EarningsInner({ token, identity, scope }) {
   const hasBreakdown = isAmount(referralEarned) && isAmount(storeEarned)
   const rate = terms.status === 'success' ? terms.data?.usdPerDiamond : null
   const pending = finance.status === 'loading' || (!data && referral.status === 'loading') || capabilities.status === 'loading' || ctx?.status === 'loading'
-  const walletReady = capabilities.status === 'resolved' && (!capabilities.ready || capabilities.walletReady === true)
+  const walletReady = capabilities.status === 'resolved' && REFERRAL_READ_READY
   const canConvert = REFERRAL_WRITES_READY && walletReady && isAmount(available)
   const canWithdraw = REFERRAL_WITHDRAW_READY && walletReady && isAmount(available)
   let storePath = null
