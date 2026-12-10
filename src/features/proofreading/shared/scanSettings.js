@@ -1,6 +1,7 @@
 import {prepareKhmerOptions} from '../khmer/khmerRules.js';
 import {prepareEnglishOptions} from '../english/englishOptions.js';
-export const SCAN_SCHEMA=1;
+// Result-policy version 2 invalidates old local result caches, not dictionary releases.
+export const SCAN_SCHEMA=2;
 export const MAX_EP_LENGTH=250000;
 export const MAX_SCAN_ISSUES=1000;
 export const LANGUAGES=Object.freeze(['km','en']);

@@ -1,4 +1,5 @@
 import {LANGUAGES,SCAN_SCHEMA} from './scanSettings.js';
+import {scanPriority,limitSpeculativeIssues} from './scanPriority.js';
 const KINDS=new Set(['spelling','grammar','possible']);
 const isHigh=c=>c>=0xD800&&c<=0xDBFF;
 const isLow=c=>c>=0xDC00&&c<=0xDFFF;
@@ -17,7 +18,6 @@ function normalizeIssue(text,x,language){
   const confidence=x.kind==='spelling'&&x.confidence==='safe'&&suggestions.length===1&&suggestions[0].length>0?'safe':'review';
   return {id:`${language}:${x.start}:${x.end}`,language,start:x.start,end:x.end,original:x.original,kind:x.kind,suggestions,confidence,ruleId:String(x.ruleId??'unknown').slice(0,120),message:typeof x.message==='string'?x.message.slice(0,400):''};
 }
-const rank=x=>x.confidence==='safe'?4:x.kind==='spelling'?3:x.kind==='grammar'?2:1;
 export function combineScanResults(text,settings,entries={}){
   const candidates=[],engines={};let discarded=0,truncated=false,complete=0,enabled=0;
   for(const language of LANGUAGES){
@@ -34,11 +34,14 @@ export function combineScanResults(text,settings,entries={}){
       if(item)candidates.push(item);else discarded++;
     }
   }
-  candidates.sort((a,b)=>rank(b)-rank(a)||a.start-b.start||b.end-a.end||a.language.localeCompare(b.language));
+  candidates.sort((a,b)=>scanPriority(b)-scanPriority(a)||a.start-b.start||b.end-a.end||a.language.localeCompare(b.language));
   const chosen=[];let overlaps=0;
   for(const x of candidates){if(chosen.some(y=>x.start<y.end&&y.start<x.end)){overlaps++;continue;}chosen.push(x);}
-  chosen.sort((a,b)=>a.start-b.start||a.end-b.end);
-  const issues=chosen.slice(0,settings.maxIssues);
-  truncated ||= chosen.length>issues.length||discarded>0;
+  // Limit guesses only, then enforce the technical cap while still in priority
+  // order. Sort by document position only AFTER selecting the retained issues.
+  const retained=limitSpeculativeIssues(chosen,{unknown:settings.unknown!==false});
+  const issues=retained.slice(0,settings.maxIssues);
+  issues.sort((a,b)=>a.start-b.start||a.end-b.end);
+  truncated ||= retained.length>issues.length||discarded>0;
   return {schema:SCAN_SCHEMA,status:enabled===0?'disabled':complete===0?'error':complete<enabled||truncated?'partial':'ok',engines,issues,truncated,discarded,overlaps,counts:{total:issues.length,safe:issues.filter(x=>x.confidence==='safe').length,review:issues.filter(x=>x.confidence!=='safe').length,spelling:issues.filter(x=>x.kind==='spelling').length,grammar:issues.filter(x=>x.kind==='grammar').length,possible:issues.filter(x=>x.kind==='possible').length}};
 }
