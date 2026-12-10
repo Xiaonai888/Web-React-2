@@ -26,7 +26,13 @@ export default function ReferralRewardsCard({slots=0,milestoneGranted=false,rewa
     <div className="sr-split"><h2>{t.rewardTitle}</h2><strong className="sr-nowrap">{count}/10</strong></div>
     <p className="sr-muted">{kh?'រង្វាន់សម្រាប់អ្នកអានមានសិទ្ធិ 10 នាក់ដំបូងប៉ុណ្ណោះ។':'Extra rewards for the first 10 qualified readers.'}</p>
     <progress value={count} max="10" aria-label={t.rewardTitle}/>
-    <div className="sr-reward-slots" role="group" aria-label={t.rewardTitle}>{Array.from({length:10},(_,i)=>i+1).map(n=><button key={n} type="button" className={`sr-reward-slot ${selected===n?'sr-selected':''} ${n<=count?'sr-received':''}`} aria-pressed={selected===n} aria-label={`${t.reader} ${n}${n<=count?`, ${t.rewardReceived}`:''}`} onClick={()=>setSelected(n)}><i className={`fa-solid ${n<=count?'fa-check':n===10?'fa-trophy':'fa-gift'}`} aria-hidden="true"/><span>{n}</span></button>)}</div>
+    <div className="sr-reward-slots" role="group" aria-label={t.rewardTitle}>{Array.from({length:10},(_,i)=>i+1).map(n=><button key={n} type="button" className={`sr-reward-slot ${selected===n?'sr-selected':''} ${n<=count?'sr-received':''}`} aria-pressed={selected===n} aria-label={`${t.reader} ${n}${n<=count?`, ${t.rewardReceived}`:''}`} onClick={()=>setSelected(n)}><img
+  src="/assets/Icons/Gift.svg"
+  alt=""
+  className={`h-6 w-6 object-contain ${
+    n <= count ? 'opacity-55' : ''
+  }`}
+/><span>{n}</span></button>)}</div>
     <div className="sr-reward-detail"><div className="sr-split"><strong>{kh?`រង្វាន់អ្នកអានទី ${selected}`:`Reader ${selected} reward`}</strong><small>{state}</small></div>{policy?<><RewardAmounts coins={policy.coins} vouchers={policy.vouchers} t={t}/>{selected<=count&&<p className="sr-muted">{kh?'តម្លៃតាមគោលការណ៍បច្ចុប្បន្ន។ រង្វាន់ពិតនៅក្នុងប្រវត្តិ។':'Current policy amounts. See Rewards history for the actual grant.'}</p>}</>:<p className="sr-muted">{unknown}</p>}{selected===10&&<p className="sr-muted">{kh?'រួមទាំងរង្វាន់ធំខាងក្រោម។':'Plus the grand prize below.'}</p>}</div>
     <div className="sr-grand-prize"><div className="sr-grand-heading"><i className="fa-solid fa-trophy" aria-hidden="true"/><div><h2>{grand}</h2><p className="sr-muted">{kh?'បំពេញអ្នកអានមានសិទ្ធិ 10 នាក់':'Complete 10 qualified referrals'}</p></div><small>{milestoneGranted?t.rewardReceived:kh?'មិនទាន់ទទួល':'Locked'}</small></div>{policy?<><RewardAmounts coins={policy.bonusCoins} vouchers={policy.bonusVouchers} t={t}/><p className="sr-muted">{kh?'សរុបរង្វាន់តាមគោលការណ៍បច្ចុប្បន្ន៖':'Total at current reward rates:'} {decimal(policy.coins*10+policy.bonusCoins)} {t.coins} + {decimal(policy.vouchers*10+policy.bonusVouchers)} {t.vouchers}</p></>:<p className="sr-muted">{unknown}</p>}</div>
     {policy&&!policy.enabled&&<p className="sr-muted" role="status">{kh?'កម្មវិធីរង្វាន់មិនទាន់សកម្ម។':'The reward program is not currently active.'}</p>}
