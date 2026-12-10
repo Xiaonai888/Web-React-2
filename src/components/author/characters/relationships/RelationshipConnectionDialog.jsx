@@ -7,19 +7,20 @@ import { MemberAvatar } from './RelationshipMemberList'
 import RelationshipLabelPicker from './RelationshipLabelPicker'
 const strings={en:['Connect Existing Member','Move Position','Search members','New anchor','Keep all old connections','Replace incoming connection','Move outgoing branch too','Only compatible levels can be connected.','Other connections are preserved; incompatible moves are rejected.','Confirm','Choose an existing member','No matching members.','Replace only the selected incoming connection?','Selected member is no longer available. Refresh and retry.'],km:['ភ្ជាប់សមាជិកដែលមានស្រាប់','ផ្លាស់ទីតួអង្គ','ស្វែងរកសមាជិក','តួអង្គយោងថ្មី','រក្សាខ្សែចាស់ទាំងអស់','ជំនួសខ្សែចូល','ផ្លាស់ទីសាខាខាងក្រោមផង','អាចភ្ជាប់បានតែជំនាន់ដែលស្របគ្នា។','រក្សាខ្សែផ្សេងៗទាំងអស់។ ប្រព័ន្ធបដិសេធទីតាំងដែលផ្ទុយគ្នា។','បញ្ជាក់','ជ្រើសរើសសមាជិកដែលមានស្រាប់','រកមិនឃើញសមាជិក។','ជំនួសតែខ្សែចូលដែលបានជ្រើសរើស?','សមាជិកមិនអាចប្រើបាន។ សូមផ្ទុកឡើងវិញ។']}
 const input='w-full min-w-0 rounded-xl border border-[#E5E1EA] bg-white px-3 py-2.5 text-sm'
-export default function RelationshipConnectionDialog({structureId,member,kind,revision,token,busy,error,text,onClose,onSubmit}){
+export default function RelationshipConnectionDialog({localGraph,structureId,member,kind,revision,token,busy,error,text,onClose,onSubmit}){
   useDisplayTranslation();const s=strings[getDisplayLanguageId()]||strings.en,move=kind==='move'
   const [query,setQuery]=useState(''),[applied,setApplied]=useState(''),[page,setPage]=useState(1),[data,setData]=useState(null),[loading,setLoading]=useState(false),[searchError,setSearchError]=useState(''),[selected,setSelected]=useState(null)
   const [position,setPosition]=useState('below'),[label,setLabel]=useState(''),[includeBranch,setIncludeBranch]=useState(true),[replaceId,setReplaceId]=useState(''),[incoming,setIncoming]=useState(null),[edgeError,setEdgeError]=useState('')
   const controller=useRef(null)
   useEffect(()=>()=>controller.current?.abort(),[])
   useEffect(()=>{
-    if(!move)return;const c=new AbortController();setIncoming(null);setEdgeError('')
+    if(!move)return;if(localGraph){setIncoming(localGraph.connections.filter(e=>e.target_id===member.character_id));return}const c=new AbortController();setIncoming(null);setEdgeError('')
     fetchConnections(structureId,member.character_id,{token,signal:c.signal}).then(r=>{if(!c.signal.aborted){if(r.revision!==revision)throw new Error(text('refreshConflict'));setIncoming(r.items.filter(e=>e.target_id===member.character_id))}}).catch(e=>{if(!c.signal.aborted)setEdgeError(e.message)})
     return()=>c.abort()
-  },[move,structureId,member.character_id,token,revision])
+  },[move,structureId,member.character_id,token,revision,localGraph])
   async function search(value,p=1){
     controller.current?.abort();const clean=value.trim();setApplied(clean);setPage(p);setData(null);setSearchError('');setLoading(false);if(!clean)return
+    if(localGraph){const rows=localGraph.items.filter(x=>x.available&&x.character_id!==member.character_id&&x.display_name.toLowerCase().includes(clean.toLowerCase()));setData({items:rows.slice((p-1)*10,p*10),has_more:rows.length>p*10});return}
     const c=new AbortController();controller.current=c;setLoading(true)
     try{const r=await fetchOwnerGraph(structureId,{search:clean,page:p,known_ids:[]},{token,signal:c.signal});if(!c.signal.aborted){if(r.structure?.revision!==revision)throw new Error(text('refreshConflict'));setData({...r,items:r.items.filter(x=>x.available&&x.character_id!==member.character_id)})}}
     catch(e){if(!c.signal.aborted)setSearchError(e.message)}finally{if(!c.signal.aborted)setLoading(false)}

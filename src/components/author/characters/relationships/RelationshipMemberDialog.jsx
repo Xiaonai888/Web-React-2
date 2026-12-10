@@ -7,20 +7,21 @@ import RelationshipLabelPicker from './RelationshipLabelPicker'
 import RelationshipMemberSearchPage from './RelationshipMemberSearchPage'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../../../utils/displayLanguage'
 const inputClass='w-full rounded-xl border border-[#E5E1EA] bg-white px-3 py-2.5 text-sm'
-export default function RelationshipMemberDialog({ structureId, anchor, member, token, busy, error, onClose, onSubmit, onRemove, onEditEdge, onRemoveEdge, onConnect, onMove, text, initialPosition='below' }) {
+export default function RelationshipMemberDialog({ localGraph, structureId, anchor, member, token, busy, error, onClose, onSubmit, onRemove, onEditEdge, onRemoveEdge, onConnect, onMove, text, initialPosition='below' }) {
   useDisplayTranslation();const km=getDisplayLanguageId()==='km'
   const [selected,setSelected]=useState(member||null),[name,setName]=useState(member?.display_name||''),[position,setPosition]=useState(initialPosition),[label,setLabel]=useState('')
   const [edges,setEdges]=useState(null),[edgeError,setEdgeError]=useState(''),[editingEdge,setEditingEdge]=useState(null),[edgeLabel,setEdgeLabel]=useState('')
   const edit=Boolean(member)
   useEffect(()=>{
     if(!edit)return
+    if(localGraph){setEdges(localGraph.connections.filter(e=>e.source_id===member.character_id||e.target_id===member.character_id));return}
     const controller=new AbortController();setEdges(null);setEdgeError('')
     fetchConnections(structureId,member.character_id,{token,signal:controller.signal}).then(r=>{if(!controller.signal.aborted)setEdges(r.items)}).catch(e=>{if(!controller.signal.aborted)setEdgeError(e.message)})
     return()=>controller.abort()
-  },[structureId,member?.character_id,token,edit])
+  },[structureId,member?.character_id,token,edit,localGraph])
   const valid=selected&&name.trim()&&(edit||!anchor||label.trim())
   const submit=()=>{if(valid&&!busy)onSubmit({character_id:selected.character_id,display_name:name.trim(),...(edit||!anchor?{}:{anchor_id:anchor.character_id,position,label:label.trim()})})}
-  if(!edit&&!selected)return <RelationshipMemberSearchPage structureId={structureId} token={token} text={text} onBack={onClose} onSelect={row=>{setSelected(row);setName(row.name)}}/>
+  if(!edit&&!selected)return <RelationshipMemberSearchPage structureId={localGraph?null:structureId} token={token} text={text} onBack={onClose} onSelect={row=>{setSelected(row);setName(row.name)}}/>
   return <div role="dialog" aria-modal="true" aria-label={text(edit?'edit':'addMember')} className="fixed inset-0 z-[210] flex items-center justify-center bg-black/40 p-4"><div className="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl bg-white p-4 text-[#171923] shadow-lg">
     <header className="flex items-center justify-between"><h2 className="font-semibold">{text(edit?'edit':'addMember')}</h2><button type="button" onClick={onClose} disabled={busy} aria-label={text('cancel')} className="p-2"><X size={20}/></button></header>
     {anchor&&<p className="text-sm text-gray-500">{text('connectTo')}: {anchor.display_name}</p>}

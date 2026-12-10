@@ -6,14 +6,26 @@ import { layoutGraph } from '../../../../utils/characterRelationshipGraph'
 import PrivateCharacterImage from '../../../events/PrivateCharacterImage'
 import useRelationshipGraph from './useRelationshipGraph'
 import useRelationshipViewport from './useRelationshipViewport'
+import { useWorkspaceAvatars } from './useWorkspaceEditor'
 import { WorkspaceSheet } from './RelationshipWorkspaceControls'
 
 const en={search:'Search members',reset:'Reset view',more:'Load more',expand:'Expand connections',same:'Add Same Level',below:'Add Below',edit:'Edit member',open:'Open character',close:'Close',empty:'No members to display.',loading:'Loading…',retry:'Retry',hint:'Swipe or scroll to pan. Use + and − to zoom.',dense:'Many connections. Select a member to view its lines.',select:'Select a member',zoomIn:'Zoom in',zoomOut:'Zoom out',window:'Loaded members',result:'Search / branch results',next:'Next results',connect:'Connect Existing Member',move:'Move Position'}
 const km={search:'ស្វែងរកសមាជិក',reset:'ផ្ទុកក្រាបឡើងវិញ',more:'ផ្ទុកបន្ថែម',expand:'ពង្រីកទំនាក់ទំនង',same:'បន្ថែមស្មើគ្នា',below:'បន្ថែមខាងក្រោម',edit:'កែសមាជិក',open:'បើកព័ត៌មានតួអង្គ',close:'បិទ',empty:'មិនមានសមាជិកសម្រាប់បង្ហាញ។',loading:'កំពុងផ្ទុក…',retry:'សាកម្តងទៀត',hint:'អូស ឬ Scroll ដើម្បីផ្លាស់ទី។ ប្រើ + និង − ដើម្បីពង្រីក។',dense:'ខ្សែទំនាក់ទំនងច្រើន។ ជ្រើសសមាជិកដើម្បីមើលខ្សែ។',select:'ជ្រើសសមាជិក',zoomIn:'ពង្រីក',zoomOut:'បង្រួម',window:'សមាជិកដែលបានផ្ទុក',result:'លទ្ធផលស្វែងរក / ទំនាក់ទំនង',next:'លទ្ធផលបន្ទាប់',connect:'ភ្ជាប់សមាជិកដែលមានស្រាប់',move:'ផ្លាស់ទី'}
 const control='flex min-h-9 items-center justify-center gap-1 rounded-lg border border-[#E5E1EA] bg-white px-2 text-xs disabled:opacity-40'
-export default function CharacterRelationshipGraph({ id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRefresh, workspace=false, panel='', onPanelClose }) {
+export default function CharacterRelationshipGraph(props){return props.localGraph?<LocalGraph {...props}/>:<RemoteGraph {...props}/>}
+function RemoteGraph(props){const graphState=useRelationshipGraph(props);return <GraphView {...props} graphState={graphState}/>}
+function LocalGraph(props){
+  const {localGraph,loadAvatars}=props,[query,setQuery]=useState(''),[anchor,setAnchor]=useState(null),[limit,setLimit]=useState(30),[offset,setOffset]=useState(0)
+  const matches=useMemo(()=>{if(anchor){const ids=new Set([anchor]);for(const e of localGraph.connections){if(e.source_id===anchor)ids.add(e.target_id);if(e.target_id===anchor)ids.add(e.source_id)}return localGraph.items.filter(n=>ids.has(n.character_id))}return localGraph.items.filter(n=>!query||n.display_name.toLowerCase().includes(query.toLowerCase()))},[localGraph,query,anchor])
+  useEffect(()=>{if(offset>=matches.length&&offset>0)setOffset(0)},[matches.length,offset])
+  const visible=useMemo(()=>matches.slice(offset,offset+limit),[matches,limit,offset]),items=useWorkspaceAvatars(visible,loadAvatars)
+  const graph=useMemo(()=>{const ids=new Set(items.map(n=>n.character_id));return {...localGraph,items,connections:localGraph.connections.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id)),has_more:matches.length>offset+limit}},[localGraph,items,matches.length,limit,offset])
+  const graphState={graph,busy:false,error:'',windowInfo:{anchor_id:anchor,search:query},reset:()=>{setQuery('');setAnchor(null);setLimit(30);setOffset(0)},search:q=>{setQuery(q);setAnchor(null);setLimit(10);setOffset(0)},expand:id=>{setAnchor(id);setQuery('');setLimit(20);setOffset(0)},next:()=>{if(limit>=120){setOffset(n=>n+limit);setLimit(20)}else setLimit(n=>Math.min(120,n+20))}}
+  return <GraphView {...props} graphState={graphState}/>
+}
+function GraphView({ graphState, id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRefresh, workspace=false, panel='', onPanelClose }) {
   useDisplayTranslation();const lang=getDisplayLanguageId(),t=['km','kh'].includes(String(lang).toLowerCase())?km:en
-  const {graph,busy,error,windowInfo,reset,search,expand,next}=useRelationshipGraph({id,mode,token,revision,highlightId})
+  const {graph,busy,error,windowInfo,reset,search,expand,next}=graphState
   const [query,setQuery]=useState(''),[selected,setSelected]=useState(null),[menu,setMenu]=useState(false)
   const layout=useMemo(()=>layoutGraph(graph.items,graph.connections),[graph.items,graph.connections])
   const {viewport,view,center,fit,zoomBy,handlers}=useRelationshipViewport(layout,highlightId)
