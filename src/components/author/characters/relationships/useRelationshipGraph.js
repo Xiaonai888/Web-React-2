@@ -38,5 +38,5 @@ export default function useRelationshipGraph({ id, mode, token, revision, highli
   // Reader maps may become private while open. Recheck on return to the tab;
   // no durable cache. Existing signed URLs still have their normal short TTL.
   useEffect(()=>{if(mode!=='reader')return;const refresh=()=>{if(document.visibilityState==='visible')void load({anchor_id:focus,replace:true});else {request.current?.abort();current.current=emptyGraph();setGraph(current.current)}};document.addEventListener('visibilitychange',refresh);return()=>document.removeEventListener('visibilitychange',refresh)},[mode,load,focus])
-  return {graph,busy,error,windowInfo,reset:()=>load({replace:true}), search:value=>load({search:value,replace:true}), expand:id=>load({anchor_id:id}), next:()=>load({...info.current,page:info.current.page+1})}
+  return {graph,busy,error,windowInfo,reset:()=>load({replace:true}), focusOrigin:()=>focus?load({anchor_id:focus,replace:true}):Promise.resolve(), search:value=>load({search:value,replace:true}), expand:id=>load({anchor_id:id}), next:()=>load({...info.current,page:info.current.page+1})}
 }

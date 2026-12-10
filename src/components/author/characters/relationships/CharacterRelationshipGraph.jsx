@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, ChevronRight, Maximize2, Minus, Pencil, Plus, Search, UserRound, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowRight, ChevronRight, Maximize2, Minus, Pencil, Plus, Search, UserRound, X, LocateFixed } from 'lucide-react'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../../../utils/displayLanguage'
 import { crTrimTo } from '../../../../utils/characterRelationshipRules'
 import { layoutGraph } from '../../../../utils/characterRelationshipGraph'
@@ -9,6 +9,7 @@ import useRelationshipViewport from './useRelationshipViewport'
 import { useWorkspaceAvatars } from './useWorkspaceEditor'
 import { WorkspaceSheet } from './RelationshipWorkspaceControls'
 import WorkspaceMiniMap from './WorkspaceMiniMap.jsx'
+import RelationshipNodeToolbar from './RelationshipNodeToolbar.jsx'
 
 const en={search:'Search members',reset:'Reset view',more:'Load more',expand:'Expand connections',same:'Add Same Level',below:'Add Below',edit:'Edit member',open:'Open character',close:'Close',empty:'No members to display.',loading:'Loading…',retry:'Retry',hint:'Swipe or scroll to pan. Use + and − to zoom.',dense:'Many connections. Select a member to view its lines.',select:'Select a member',zoomIn:'Zoom in',zoomOut:'Zoom out',window:'Loaded members',result:'Search / branch results',next:'Next results',connect:'Connect Existing Member',move:'Move Position'}
 const km={search:'ស្វែងរកសមាជិក',reset:'ផ្ទុកក្រាបឡើងវិញ',more:'ផ្ទុកបន្ថែម',expand:'ពង្រីកទំនាក់ទំនង',same:'បន្ថែមស្មើគ្នា',below:'បន្ថែមខាងក្រោម',edit:'កែសមាជិក',open:'បើកព័ត៌មានតួអង្គ',close:'បិទ',empty:'មិនមានសមាជិកសម្រាប់បង្ហាញ។',loading:'កំពុងផ្ទុក…',retry:'សាកម្តងទៀត',hint:'អូស ឬ Scroll ដើម្បីផ្លាស់ទី។ ប្រើ + និង − ដើម្បីពង្រីក។',dense:'ខ្សែទំនាក់ទំនងច្រើន។ ជ្រើសសមាជិកដើម្បីមើលខ្សែ។',select:'ជ្រើសសមាជិក',zoomIn:'ពង្រីក',zoomOut:'បង្រួម',window:'សមាជិកដែលបានផ្ទុក',result:'លទ្ធផលស្វែងរក / ទំនាក់ទំនង',next:'លទ្ធផលបន្ទាប់',connect:'ភ្ជាប់សមាជិកដែលមានស្រាប់',move:'ផ្លាស់ទី'}
@@ -24,21 +25,49 @@ function LocalGraph(props){
   const graphState={graph,busy:false,error:'',windowInfo:{anchor_id:anchor,search:query},reset:()=>{setQuery('');setAnchor(null);setLimit(30);setOffset(0)},search:q=>{setQuery(q);setAnchor(null);setLimit(10);setOffset(0)},expand:id=>{setAnchor(id);setQuery('');setLimit(20);setOffset(0)},next:()=>{if(limit>=120){setOffset(n=>n+limit);setLimit(20)}else setLimit(n=>Math.min(120,n+20))}}
   return <GraphView {...props} graphState={graphState}/>
 }
-function GraphView({ graphState, id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRefresh, workspace=false, panel='', onPanelClose }) {
+function GraphView({ graphState, id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRemove, onRefresh, workspace=false, panel='', onPanelClose }) {
   useDisplayTranslation();const lang=getDisplayLanguageId(),t=['km','kh'].includes(String(lang).toLowerCase())?km:en
-  const {graph,busy,error,windowInfo,reset,search,expand,next}=graphState
+  const {graph,busy,error,windowInfo,reset,search,expand,next,focusOrigin}=graphState
   const [query,setQuery]=useState(''),[selected,setSelected]=useState(null),[menu,setMenu]=useState(false)
   const layout=useMemo(()=>layoutGraph(graph.items,graph.connections),[graph.items,graph.connections])
   const {viewport,view,center,fit,zoomBy,handlers}=useRelationshipViewport(layout,highlightId)
   const node=graph.items.find(n=>n.character_id===selected)
   const dense=layout.paths.length>250
-  const active=selected||highlightId
+  const authorToolbar=mode==='owner'&&workspace
+  const readerFocus=mode==='reader'?highlightId:undefined
+  const originPosition=readerFocus?layout.positions.find(p=>p.node.character_id===readerFocus):null
+  const active=selected||readerFocus
+  const originCopy=({km:['តួអង្គដែលកំពុងមើល','ត្រឡប់ទៅតួអង្គ'],zh:['当前角色','返回角色'],ja:['閲覧中の人物','人物に戻る'],ko:['보고 있는 인물','인물로 돌아가기'],en:['Viewed character','Return to character']})[lang]||(['kh'].includes(lang)?['តួអង្គដែលកំពុងមើល','ត្រឡប់ទៅតួអង្គ']:['Viewed character','Return to character'])
+  const previousView=useRef(view)
   const paths=dense?layout.paths.filter(e=>e.source_id===active||e.target_id===active):layout.paths
   const blocked=disabled||busy
   useEffect(()=>{if(!node)setMenu(false)},[node])
-  useEffect(()=>{if(layout.positions.length)center()},[id,highlightId,layout.positions.length===0])
+  // Center only on initial load / newly available origin, never on image hydration or a pan.
+  const initialFocus=useRef(null)
+  useLayoutEffect(()=>{
+    if(!layout.positions.length){initialFocus.current=null;return}
+    const key=`${id}:${readerFocus||''}:${originPosition?'origin':'graph'}`
+    if(initialFocus.current!==key){initialFocus.current=key;center(originPosition?1.25:1)}
+  },[id,readerFocus,Boolean(originPosition),layout.positions.length===0,center])
+  useEffect(()=>{
+    const previous=previousView.current;previousView.current=view
+    if(authorToolbar&&(previous.x!==view.x||previous.y!==view.y||previous.scale!==view.scale))setMenu(false)
+  },[authorToolbar,view])
+  useEffect(()=>{if(authorToolbar&&panel)setMenu(false)},[authorToolbar,panel])
+  useEffect(()=>{
+    if(!authorToolbar||!menu)return
+    const close=e=>{if(e.key==='Escape')setMenu(false)}
+    const outside=e=>{if(!e.target.closest?.('[data-cr-node],[data-cr-toolbar]'))setMenu(false)}
+    document.addEventListener('keydown',close);document.addEventListener('pointerdown',outside)
+    return()=>{document.removeEventListener('keydown',close);document.removeEventListener('pointerdown',outside)}
+  },[authorToolbar,menu])
+  function returnToOrigin(){
+    setSelected(null);setMenu(false);setQuery('')
+    if(originPosition)center(1.25)
+    else void focusOrigin?.()
+  }
   function resetView(){setQuery('');setSelected(null);setMenu(false);center();void reset()}
-  const tools=<div className="flex flex-wrap items-center gap-2"><button type="button" className={control} onClick={()=>zoomBy(1/1.2)} aria-label={t.zoomOut}><Minus size={17}/></button><span className="px-1 text-xs tabular-nums">{Math.round(view.scale*100)}%</span><button type="button" className={control} onClick={()=>zoomBy(1.2)} aria-label={t.zoomIn}><Plus size={17}/></button><button type="button" className={control} onClick={fit}><Maximize2 size={15}/>{lang==='km'?'សមអេក្រង់':'Fit screen'}</button><button type="button" className={control} onClick={()=>center()}>{lang==='km'?'កណ្តាល':'Center'}</button><button type="button" className={control} onClick={resetView} disabled={blocked}>{t.reset}</button></div>
+  const tools=<div className="flex flex-wrap items-center gap-2"><button type="button" className={control} onClick={()=>zoomBy(1/1.2)} aria-label={t.zoomOut}><Minus size={17}/></button><span className="px-1 text-xs tabular-nums">{Math.round(view.scale*100)}%</span><button type="button" className={control} onClick={()=>zoomBy(1.2)} aria-label={t.zoomIn}><Plus size={17}/></button><button type="button" className={control} onClick={fit}><Maximize2 size={15}/>{lang==='km'?'សមអេក្រង់':'Fit screen'}</button><button type="button" className={control} onClick={()=>center()}>{lang==='km'?'កណ្តាល':'Center'}</button><button type="button" className={control} onClick={resetView} disabled={blocked}>{t.reset}</button>{readerFocus&&<button type="button" className={control} aria-label={originCopy[1]} title={originCopy[1]} onClick={returnToOrigin} disabled={blocked}><LocateFixed size={17}/>{originCopy[1]}</button>}{authorToolbar&&selected&&node&&<button type="button" className={control} disabled={blocked} onClick={()=>{setMenu(false);onPanelClose?.();void expand(selected)}}>{lang==='km'?'ផ្ដោតទំនាក់ទំនង':'Focus Connections'}</button>}</div>
   const searchForm=<form className="flex gap-2" onSubmit={e=>{e.preventDefault();if(query.trim()&&!blocked){setMenu(false);onPanelClose?.();void search(query.trim())}}}><input aria-label={t.search} placeholder={t.search} value={query} onChange={e=>setQuery(crTrimTo(e.target.value,100))} className="min-w-0 flex-1 rounded-lg border border-[#E5E1EA] px-2 py-2 text-sm"/><button type="submit" disabled={blocked||!query.trim()} aria-label={t.search} className={control}><Search size={17}/></button></form>
   function select(n){if(blocked)return;setSelected(n.character_id);setMenu(true)}
   function action(fn){setMenu(false);fn?.(node)}
@@ -55,21 +84,23 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
           <svg width={layout.width} height={layout.height} className="pointer-events-none absolute left-0 top-0" aria-hidden="true">
             {paths.map(e=><g key={e.id}><path d={e.d} fill="none" stroke={e.source_id===active||e.target_id===active?'#DDA600':'#B6B0C0'} strokeWidth="1.5" strokeLinejoin="round"/><text x={e.x} y={e.y} textAnchor="middle" fontSize="11" fill="#61566E" stroke="#FFFFFF" strokeWidth="3" paintOrder="stroke">{Array.from(e.label).length>22?Array.from(e.label).slice(0,22).join('')+'…':e.label}</text></g>)}
           </svg>
-          {layout.positions.map(({node:n,x,y})=><button key={n.character_id} type="button" aria-label={n.display_name} aria-pressed={active===n.character_id} onClick={()=>select(n)} disabled={blocked} style={{left:x-73,top:y-32,width:146}} className="absolute flex flex-col items-center gap-1 text-center disabled:opacity-70"><span className={`flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 bg-[#F2EFF6] ${active===n.character_id?'border-[#F6B800]':'border-white'}`}>{n.profile_media?<PrivateCharacterImage media={n.profile_media} loading="lazy" alt="" className="h-full w-full object-cover"/>:<UserRound size={27} className="text-gray-400"/>}</span><span className="line-clamp-2 max-w-full break-words rounded bg-white px-1 text-xs font-medium" title={n.display_name}>{n.display_name}</span></button>)}
+          {layout.positions.map(({node:n,x,y})=><button data-cr-node={n.character_id} key={n.character_id} type="button" aria-label={n.display_name} aria-pressed={active===n.character_id} onClick={()=>select(n)} disabled={blocked} style={{left:x-73,top:y-32,width:146}} className="absolute flex flex-col items-center gap-1 text-center disabled:opacity-70"><span className={`flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 bg-[#F2EFF6] ${readerFocus===n.character_id?'border-[#F6B800] ring-[3px] ring-[#F6B800] ring-offset-2':active===n.character_id?'border-[#F6B800]':'border-white'}`}>{n.profile_media?<PrivateCharacterImage media={n.profile_media} loading="lazy" alt="" className="h-full w-full object-cover"/>:<UserRound size={27} className="text-gray-400"/>}</span><span className={`flex max-w-full items-center justify-center gap-1 rounded bg-white px-1 text-xs ${readerFocus===n.character_id?'font-bold':'font-medium'}`} title={n.display_name}><span className="line-clamp-2 break-words">{n.display_name}</span>{authorToolbar&&<Pencil size={12} className="shrink-0 text-[#7945E7]" aria-hidden="true"/>}</span>{readerFocus===n.character_id&&<><span className="rounded-full bg-[#FFF3C4] px-1.5 py-0.5 text-[9px] font-semibold text-[#805E00]">{originCopy[0]}</span><span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-16 w-16 -translate-x-1/2 rounded-full ring-4 ring-[#F6B800]/70 motion-safe:animate-pulse" style={{animationIterationCount:2}}/></>}</button>)}
               </div>
 
-        {workspace && (
+        {authorToolbar&&menu&&node&&!blocked&&<RelationshipNodeToolbar viewport={viewport} node={node} language={lang} onSame={onAdd&&node.available?()=>action(n=>onAdd(n,'same')):null} onBelow={onAdd&&node.available?()=>action(n=>onAdd(n,'below')):null} onModify={onEdit?()=>action(onEdit):null} onConnect={onConnect&&node.available?()=>action(onConnect):null} onMove={onMove&&node.available?()=>action(onMove):null} onDelete={onRemove?()=>action(onRemove):null}/>}
+        {(workspace || readerFocus) && (
           <WorkspaceMiniMap
             layout={layout}
             view={view}
             viewport={viewport}
+            highlightId={readerFocus}
           />
         )}
 
     </div>}
     {dense&&<p className="text-xs text-gray-500">{t.dense}</p>}
     {graph.has_more&&<button type="button" className={`${control} w-full`} disabled={blocked} onClick={()=>void next()}>{windowInfo.anchor_id||windowInfo.search?t.next:t.more}<ChevronRight size={16}/></button>}
-    {menu&&node&&<div role="dialog" aria-modal="true" aria-label={node.display_name} className="fixed inset-0 z-[205] flex items-center justify-center bg-black/40 p-4"><div className="w-full max-w-xs space-y-2 rounded-2xl bg-white p-4 shadow-lg"><header className="flex items-center gap-2"><h3 className="min-w-0 flex-1 break-words font-semibold">{node.display_name}</h3><button type="button" onClick={()=>setMenu(false)} aria-label={t.close}><X size={20}/></button></header>
+    {!authorToolbar&&menu&&node&&<div role="dialog" aria-modal="true" aria-label={node.display_name} className="fixed inset-0 z-[205] flex items-center justify-center bg-black/40 p-4"><div className="w-full max-w-xs space-y-2 rounded-2xl bg-white p-4 shadow-lg"><header className="flex items-center gap-2"><h3 className="min-w-0 flex-1 break-words font-semibold">{node.display_name}</h3><button type="button" onClick={()=>setMenu(false)} aria-label={t.close}><X size={20}/></button></header>
       {mode==='owner'&&<>{node.available&&onAdd&&<><button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(n=>onAdd(n,'same'))}><ArrowRight size={16}/>{t.same}</button><button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(n=>onAdd(n,'below'))}><ArrowDown size={16}/>{t.below}</button></>}{onEdit&&<button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(onEdit)}><Pencil size={16}/>{t.edit}</button>}{node.available&&onConnect&&<button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(onConnect)}>{t.connect}</button>}{node.available&&onMove&&<button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(onMove)}>{t.move}</button>}</>}
       {mode==='reader'&&onOpen&&<button type="button" className={`${control} w-full`} disabled={blocked} onClick={()=>action(onOpen)}>{t.open}</button>}
       <button type="button" disabled={blocked} className={`${control} w-full`} onClick={()=>action(n=>void expand(n.character_id))}>{t.expand}<ChevronRight size={16}/></button>
