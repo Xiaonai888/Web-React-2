@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
 import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
@@ -20,14 +20,14 @@ import useWorkspaceCover from '../../components/author/characters/relationships/
 import WorkspaceCoverField from '../../components/author/characters/relationships/WorkspaceCoverField'
 import WorkspaceDraftStatus, {WorkspaceUndoRedo,WorkspaceDraftRestore} from '../../components/author/characters/relationships/WorkspaceDraftStatus'
 export default function CharacterStructureEditorPage(){
-  useAuthorPageFooterVisibility(false);const session=useCharacterSessionKey();const {id}=useParams();return session?<Editor key={`${session}:${id||'new'}`} routeId={id}/>:<main className="p-4"><CharacterAccountNotice/></main>
+  useAuthorPageFooterVisibility(false);const session=useCharacterSessionKey();const {id}=useParams();const [params]=useSearchParams();const selectedDraft=(!id||id==='new')?params.get('draft'):null;return session?<Editor key={`${session}:${id||'new'}:${selectedDraft||''}`} routeId={id} selectedDraft={selectedDraft}/>:<main className="p-4"><CharacterAccountNotice/></main>
 }
-function Editor({routeId}){
+function Editor({routeId,selectedDraft}){
   const navigate=useNavigate();useDisplayTranslation();const lang=getDisplayLanguageId(),baseText=crText(lang),dict=['km','kh'].includes(String(lang).toLowerCase())?km:en
   const copy=dict===km?{structure:'រចនាសម្ព័ន្ធ',addShort:'បន្ថែម',searchShort:'ស្វែងរក',tools:'ឧបករណ៍',details:'ព័ត៌មានរចនាសម្ព័ន្ធ',done:'រួចរាល់',saveTitle:'រក្សាទុករចនាសម្ព័ន្ធ',choose:'ជ្រើសតួអង្គដើម្បីភ្ជាប់',keep:'រក្សាព្រាងក្នុងឧបករណ៍',discard:'បោះបង់ព្រាង',purchaseFirst:'សូម Save ការកែប្រែជាមុន មុនទិញ Slot។',pendingCover:'សូមរង់ចាំ Upload ឬដករូបចេញ។'}:{structure:'Structure',addShort:'Add',searchShort:'Search',tools:'Tools',details:'Structure information',done:'Done',saveTitle:'Save structure',choose:'Choose a member to connect to',keep:'Keep local draft',discard:'Discard draft',purchaseFirst:'Save your changes before purchasing a slot.',pendingCover:'Finish the cover upload or remove the image.'}
   const text=k=>dict[k]||copy[k]||baseText(k),token=useRef(getAuthToken()).current,id=routeId==='new'||!routeId?null:routeId
   const [nameInput,setNameInput]=useState(''),[mode,setMode]=useState('structure'),[panel,setPanel]=useState(''),[page,setPage]=useState(1),[dialog,setDialog]=useState(null),[purchase,setPurchase]=useState(false),[leaveOpen,setLeaveOpen]=useState(false),[saveVisibility,setSaveVisibility]=useState('private'),[leaveAfterSave,setLeaveAfterSave]=useState(false)
-  const workspace=useWorkspaceEditor({id,token,onPublished:(result,leave)=>{setPanel('');setDialog(null);if(leave)navigate(CR_PATH,{replace:true});else if(id!==result.id)navigate(crEditorPath(result.id),{replace:true});else workspace.reload()}})
+  const workspace=useWorkspaceEditor({id,token,selectedDraft,onDiscardSelected:()=>navigate(CR_PATH,{replace:true}),onPublished:(result,leave)=>{setPanel('');setDialog(null);if(leave)navigate(CR_PATH,{replace:true});else if(id!==result.id)navigate(crEditorPath(result.id),{replace:true});else workspace.reload()}})
   const {draft,graph,base,loading,busy,error,locked}=workspace,content=draft?.content
   const cover=useWorkspaceCover({api:workspace.coverApi,coverId:content?.cover_id??null,onChange:value=>{if(!workspace.metadata({cover_id:value}))throw new Error('Cover could not be attached to draft.')},disabled:!draft||busy||locked})
   const editable=!!graph&&!loading&&!busy&&!locked&&!workspace.restore
