@@ -10,6 +10,8 @@ import { useWorkspaceAvatars } from './useWorkspaceEditor'
 import { WorkspaceSheet } from './RelationshipWorkspaceControls'
 import WorkspaceMiniMap from './WorkspaceMiniMap.jsx'
 import RelationshipNodeToolbar from './RelationshipNodeToolbar.jsx'
+import { getPositionOptions } from '../../../../utils/characterPositionRules.mjs'
+import { navigatorWorld } from './relationshipViewport.mjs'
 
 const en={search:'Search members',reset:'Reset view',more:'Load more',expand:'Expand connections',same:'Add Same Level',below:'Add Below',edit:'Edit member',open:'Open character',close:'Close',empty:'No members to display.',loading:'Loading…',retry:'Retry',hint:'Swipe or scroll to pan. Use + and − to zoom.',dense:'Many connections. Select a member to view its lines.',select:'Select a member',zoomIn:'Zoom in',zoomOut:'Zoom out',window:'Loaded members',result:'Search / branch results',next:'Next results',connect:'Connect Existing Member',move:'Move Position'}
 const km={search:'ស្វែងរកសមាជិក',reset:'ផ្ទុកក្រាបឡើងវិញ',more:'ផ្ទុកបន្ថែម',expand:'ពង្រីកទំនាក់ទំនង',same:'បន្ថែមស្មើគ្នា',below:'បន្ថែមខាងក្រោម',edit:'កែសមាជិក',open:'បើកព័ត៌មានតួអង្គ',close:'បិទ',empty:'មិនមានសមាជិកសម្រាប់បង្ហាញ។',loading:'កំពុងផ្ទុក…',retry:'សាកម្តងទៀត',hint:'អូស ឬ Scroll ដើម្បីផ្លាស់ទី។ ប្រើ + និង − ដើម្បីពង្រីក។',dense:'ខ្សែទំនាក់ទំនងច្រើន។ ជ្រើសសមាជិកដើម្បីមើលខ្សែ។',select:'ជ្រើសសមាជិក',zoomIn:'ពង្រីក',zoomOut:'បង្រួម',window:'សមាជិកដែលបានផ្ទុក',result:'លទ្ធផលស្វែងរក / ទំនាក់ទំនង',next:'លទ្ធផលបន្ទាប់',connect:'ភ្ជាប់សមាជិកដែលមានស្រាប់',move:'ផ្លាស់ទី'}
@@ -17,15 +19,22 @@ const control='flex min-h-9 items-center justify-center gap-1 rounded-lg border 
 export default function CharacterRelationshipGraph(props){return props.localGraph?<LocalGraph {...props}/>:<RemoteGraph {...props}/>}
 function RemoteGraph(props){const graphState=useRelationshipGraph(props);return <GraphView {...props} graphState={graphState}/>}
 function LocalGraph(props){
-  const {localGraph,loadAvatars}=props,[query,setQuery]=useState(''),[anchor,setAnchor]=useState(null),[limit,setLimit]=useState(30),[offset,setOffset]=useState(0)
+  const {localGraph,loadAvatars,focusRequest}=props,[query,setQuery]=useState(''),[anchor,setAnchor]=useState(null),[limit,setLimit]=useState(30),[offset,setOffset]=useState(0)
+  const [appliedFocus,setAppliedFocus]=useState(null)
+  useLayoutEffect(()=>{
+    if(!focusRequest||focusRequest===appliedFocus)return
+    const index=localGraph.items.findIndex(n=>n.character_id===focusRequest.characterId)
+    if(index<0)return
+    setQuery('');setAnchor(null);setLimit(30);setOffset(Math.floor(index/30)*30);setAppliedFocus(focusRequest)
+  },[focusRequest,appliedFocus,localGraph.items])
   const matches=useMemo(()=>{if(anchor){const ids=new Set([anchor]);for(const e of localGraph.connections){if(e.source_id===anchor)ids.add(e.target_id);if(e.target_id===anchor)ids.add(e.source_id)}return localGraph.items.filter(n=>ids.has(n.character_id))}return localGraph.items.filter(n=>!query||n.display_name.toLowerCase().includes(query.toLowerCase()))},[localGraph,query,anchor])
   useEffect(()=>{if(offset>=matches.length&&offset>0)setOffset(0)},[matches.length,offset])
   const visible=useMemo(()=>matches.slice(offset,offset+limit),[matches,limit,offset]),items=useWorkspaceAvatars(visible,loadAvatars)
   const graph=useMemo(()=>{const ids=new Set(items.map(n=>n.character_id));return {...localGraph,items,connections:localGraph.connections.filter(e=>ids.has(e.source_id)&&ids.has(e.target_id)),has_more:matches.length>offset+limit}},[localGraph,items,matches.length,limit,offset])
   const graphState={graph,busy:false,error:'',windowInfo:{anchor_id:anchor,search:query},reset:()=>{setQuery('');setAnchor(null);setLimit(30);setOffset(0)},search:q=>{setQuery(q);setAnchor(null);setLimit(10);setOffset(0)},expand:id=>{setAnchor(id);setQuery('');setLimit(20);setOffset(0)},next:()=>{if(limit>=120){setOffset(n=>n+limit);setLimit(20)}else setLimit(n=>Math.min(120,n+20))}}
-  return <GraphView {...props} graphState={graphState}/>
+  return <GraphView {...props} focusRequest={appliedFocus===focusRequest?focusRequest:null} graphState={graphState}/>
 }
-function GraphView({ graphState, id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onRemove, onRefresh, workspace=false, panel='', onPanelClose }) {
+function GraphView({ graphState, id, mode='reader', token, revision, disabled=false, highlightId, onAdd, onEdit, onOpen, onConnect, onMove, onPosition, onRemove, onRefresh, localGraph, focusRequest, addAllowed=true, workspace=false, panel='', onPanelClose }) {
   useDisplayTranslation();const lang=getDisplayLanguageId(),t=['km','kh'].includes(String(lang).toLowerCase())?km:en
   const {graph,busy,error,windowInfo,reset,search,expand,next,focusOrigin}=graphState
   const [query,setQuery]=useState(''),[selected,setSelected]=useState(null),[menu,setMenu]=useState(false)
@@ -34,6 +43,7 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
   const node=graph.items.find(n=>n.character_id===selected)
   const dense=layout.paths.length>250
   const authorToolbar=mode==='owner'&&workspace
+  const options=useMemo(()=>{if(!authorToolbar||!selected||!localGraph||!node)return null;try{return getPositionOptions(localGraph,selected)}catch{return null}},[authorToolbar,selected,localGraph,node])
   const readerFocus=mode==='reader'?highlightId:undefined
   const originPosition=readerFocus?layout.positions.find(p=>p.node.character_id===readerFocus):null
   const active=selected||readerFocus
@@ -61,6 +71,21 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
     document.addEventListener('keydown',close);document.addEventListener('pointerdown',outside)
     return()=>{document.removeEventListener('keydown',close);document.removeEventListener('pointerdown',outside)}
   },[authorToolbar,menu])
+  const lastPositionFocus=useRef(null)
+  useLayoutEffect(()=>{
+    if(!authorToolbar||!focusRequest||lastPositionFocus.current===focusRequest)return
+    const target=layout.positions.find(p=>p.node.character_id===focusRequest.characterId)
+    const world=navigatorWorld(layout.width,layout.height)
+    if(!target||!world||!viewport.current)return
+    lastPositionFocus.current=focusRequest;setSelected(focusRequest.characterId);setMenu(false)
+    navigateTo((target.x-world.left)/world.size,(target.y-world.top)/world.size)
+  },[authorToolbar,focusRequest,layout,navigateTo,viewport])
+  function directional(target){
+    if(!target||!node)return
+    if(target.requiresConfirmation){action(n=>onMove?.(n,{scope:'character',targetLevel:target.level}));return}
+    action(n=>onPosition?.({action:'relocate',character_id:n.character_id,scope:'character',target_level:target.level,allow_edge_changes:false}))
+  }
+  function swap(neighbor){if(neighbor)action(n=>onPosition?.({action:'swap_order',character_id:n.character_id,anchor_id:neighbor}))}
   function returnToOrigin(){
     setSelected(null);setMenu(false);setQuery('')
     if(originPosition)center(1.25)
@@ -87,7 +112,7 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
           {layout.positions.map(({node:n,x,y})=><button data-cr-node={n.character_id} key={n.character_id} type="button" aria-label={n.display_name} aria-pressed={active===n.character_id} onClick={()=>select(n)} disabled={blocked} style={{left:x-73,top:y-32,width:146}} className="absolute flex flex-col items-center gap-1 text-center disabled:opacity-70"><span className={`flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 bg-[#F2EFF6] ${readerFocus===n.character_id?'border-[#F6B800] ring-[3px] ring-[#F6B800] ring-offset-2':active===n.character_id?'border-[#F6B800]':'border-white'}`}>{n.profile_media?<PrivateCharacterImage media={n.profile_media} loading="lazy" alt="" className="h-full w-full object-cover"/>:<UserRound size={27} className="text-gray-400"/>}</span><span className={`flex max-w-full items-center justify-center gap-1 rounded bg-white px-1 text-xs ${readerFocus===n.character_id?'font-bold':'font-medium'}`} title={n.display_name}><span className="line-clamp-2 break-words">{n.display_name}</span>{authorToolbar&&<Pencil size={12} className="shrink-0 text-[#7945E7]" aria-hidden="true"/>}</span>{readerFocus===n.character_id&&<><span className="rounded-full bg-[#FFF3C4] px-1.5 py-0.5 text-[9px] font-semibold text-[#805E00]">{originCopy[0]}</span><span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-16 w-16 -translate-x-1/2 rounded-full ring-4 ring-[#F6B800]/70 motion-safe:animate-pulse" style={{animationIterationCount:2}}/></>}</button>)}
               </div>
 
-        {authorToolbar&&menu&&node&&!blocked&&<RelationshipNodeToolbar viewport={viewport} node={node} language={lang} onSame={onAdd&&node.available?()=>action(n=>onAdd(n,'same')):null} onBelow={onAdd&&node.available?()=>action(n=>onAdd(n,'below')):null} onModify={onEdit?()=>action(onEdit):null} onConnect={onConnect&&node.available?()=>action(onConnect):null} onMove={onMove&&node.available?()=>action(onMove):null} onDelete={onRemove?()=>action(onRemove):null}/>}
+        {authorToolbar&&menu&&node&&!blocked&&<RelationshipNodeToolbar viewport={viewport} node={node} language={lang} onSame={onAdd&&addAllowed&&options?.canSame?()=>action(n=>onAdd(n,'same')):null} onBelow={onAdd&&addAllowed&&options?.canBelow?()=>action(n=>onAdd(n,'below')):null} onModify={onEdit?()=>action(onEdit):null} onConnect={onConnect&&options?.canConnect?()=>action(onConnect):null} onLeft={onPosition&&options?.left?()=>swap(options.left):null} onRight={onPosition&&options?.right?()=>swap(options.right):null} onUp={onPosition&&options?.up&&(!options.up.requiresConfirmation||onMove)?()=>directional(options.up):null} onDown={onPosition&&options?.down&&(!options.down.requiresConfirmation||onMove)?()=>directional(options.down):null} onMove={onMove&&options?.scopes.length?()=>action(onMove):null} onDelete={onRemove?()=>action(onRemove):null}/>}
         {(workspace || readerFocus) && (
           <WorkspaceMiniMap
             layout={layout}
