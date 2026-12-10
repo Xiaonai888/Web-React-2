@@ -5,6 +5,8 @@ import {Diamond,StateMessage,Pager,dateText,en,km} from './ReferralUi.jsx'
 import {ReferralDialog,ReferralHelpDialog,ReferralToast,useReferralToast} from '../components/referral/ReferralFeedback.jsx'
 import ReferralInviteCard from '../components/referral/ReferralInviteCard.jsx'
 import ReferralRewardsCard from '../components/referral/ReferralRewardsCard.jsx'
+import {readPendingRegistration,clearRegistrationInvite,REFERRAL_REGISTRATION_EVENT} from '../utils/referralRegistration.js'
+import {getActiveReaderUser} from '../utils/readerActiveAccount.js'
 import './referralProgram.css'
 import './referralExperience.css'
 
@@ -13,16 +15,23 @@ export default function ReferralProgramPage(props) {
   if(!props.userScope || typeof props.request!=='function') return <p role="status">{props.locale==='km'?km.disabled:en.disabled}</p>
   return <ReferralPageInner key={String(props.userScope)} {...props}/>
 }
-function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,locale='en',labels,rewardPolicy,initialReferralCode='',writesReady=false}) {
+function ReferralPageInner({userScope,userId,request,onBack,onTransfer,onWithdraw,locale='en',labels,rewardPolicy,initialReferralCode='',writesReady=false}) {
   const t={...(locale==='km'?km:en),...labels},kh=locale==='km'
   const api=useMemo(()=>createReferralApi(request),[request])
   const [tab,setTab]=useState('overview'),[page,setPage]=useState(1),[revision,setRevision]=useState(0)
-  const [help,setHelp]=useState(false),[code,setCode]=useState(String(initialReferralCode).toUpperCase().slice(0,32)),[consent,setConsent]=useState(false)
+  const [pending,setPending]=useState(()=>readPendingRegistration(userId))
+  const [help,setHelp]=useState(false),[code,setCode]=useState(String(initialReferralCode||pending?.inviteCode||'').toUpperCase().slice(0,32)),[consent,setConsent]=useState(false)
   const [confirmCode,setConfirmCode]=useState(null),[busy,setBusy]=useState(false)
   const {notice,notify}=useReferralToast()
   const mutation=useRef(null)
   useEffect(()=>()=>{mutation.current?.abort();mutation.current=null},[])
   const refresh=()=>setRevision(v=>v+1)
+  useEffect(()=>{
+    const onRegistration=e=>{if(e.detail?.readerId!==userId)return;setPending(readPendingRegistration(userId));if(e.detail.linked)refresh()}
+    window.addEventListener(REFERRAL_REGISTRATION_EVENT,onRegistration)
+    return ()=>window.removeEventListener(REFERRAL_REGISTRATION_EVENT,onRegistration)
+  },[userId])
+  const verificationRequired=getActiveReaderUser()?.is_email_verified===false
   const loadOverview=useCallback(async signal=>{
     const data=await api.overview(signal)
     if(!data||typeof data!=='object'||Array.isArray(data)||typeof data.ever_bound!=='boolean') throw new Error('REFERRAL_INVALID_DATABASE_RESPONSE')
@@ -30,7 +39,7 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
     // Never generate locally, rotate an existing code, or hide wallet data
     // when the code endpoint is temporarily unavailable.
     if(data.referral_code==null||data.referral_code==='') {
-      if(!writesReady||signal.aborted)return {...data,codeUnavailable:true}
+      if(!writesReady||verificationRequired||signal.aborted)return {...data,codeUnavailable:true}
       try {
         const result=await api.ensureCode(signal)
         if(typeof result?.code!=='string'||!validCode(result.code))throw new Error('REFERRAL_INVALID_DATABASE_RESPONSE')
@@ -38,7 +47,7 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
       } catch {return {...data,codeUnavailable:true}}
     }
     return {...data,codeUnavailable:!validCode(data.referral_code)}
-  },[api,writesReady])
+  },[api,writesReady,verificationRequired])
   const overview=useReferralQuery(userScope,loadOverview,revision)
   const loadTab=useCallback(signal=>api[tab](page,signal),[api,tab,page])
   const list=useReferralQuery(userScope,tab==='overview'||overview.status!=='success'?null:loadTab,revision)
@@ -48,10 +57,10 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
     const c=new AbortController();mutation.current=c;setBusy(true);setConfirmCode(null)
     try{
       await api.bind(confirmedCode,c.signal)
-      if(!c.signal.aborted){setCode('');setConsent(false);notify(kh?'បានភ្ជាប់ Referral ដោយជោគជ័យ។':'Referral joined successfully.');refresh()}
+      if(!c.signal.aborted){clearRegistrationInvite(userId);setPending(readPendingRegistration(userId));setCode('');setConsent(false);notify(kh?'បានភ្ជាប់ Referral ដោយជោគជ័យ។':'Referral joined successfully.');refresh()}
     }catch(err){
       if(!c.signal.aborted){
-        const messages={REFERRAL_CODE_INVALID:t.invalidCode,REFERRAL_SELF_BIND:kh?'មិនអាចណែនាំខ្លួនឯងបានទេ។':'You cannot use your own referral code.',REFERRAL_ALREADY_BOUND:kh?'គណនីនេះបានភ្ជាប់រួចហើយ។':'This account is already linked.'}
+        const messages={REFERRAL_CODE_INVALID:t.invalidCode,REFERRAL_SELF_BIND:kh?'មិនអាចណែនាំខ្លួនឯងបានទេ។':'You cannot use your own referral code.',REFERRAL_ACCOUNT_NOT_ELIGIBLE:kh?'សូមផ្ទៀងផ្ទាត់ Email ជាមុន។':'Verify your email first.',REFERRAL_ALREADY_BOUND:kh?'គណនីនេះបានភ្ជាប់រួចហើយ។':'This account is already linked.'}
         notify(messages[err?.code]||t.failed,'error');refresh()
       }
     }finally{if(mutation.current===c){mutation.current=null;if(!c.signal.aborted)setBusy(false)}}
@@ -75,6 +84,8 @@ function ReferralPageInner({userScope,request,onBack,onTransfer,onWithdraw,local
       <section className="sr-card sr-counts" aria-label={t.total}>{[['total','total_referrals'],['active','active_referrals'],['expired','expired_referrals']].map(([label,key])=><div key={key}><strong>{decimal(o[key])}</strong><span>{t[label]}</span></div>)}</section>
       <nav className="sr-tabs" aria-label={t.title}>{tabs.map(k=><button type="button" key={k} aria-current={tab===k?'page':undefined} onClick={()=>changeTab(k)}>{t[k]}</button>)}</nav>
       {tab==='overview'?<>
+        {verificationRequired&&<p className="sr-muted" role="status">{kh?'សូមផ្ទៀងផ្ទាត់ Email ដើម្បីបើកដំណើរការកូដណែនាំ។':'Verify your email to activate your referral code.'}</p>}
+        {pending?.inviteCode&&o.ever_bound===false&&<p className="sr-muted" role="status">{pending.inviteStatus==='rejected'?(kh?'កូដដែលបានបញ្ចូលពេលចុះឈ្មោះមិនអាចភ្ជាប់បាន។ សូមកែវាខាងក្រោម។':'Your signup referral could not be linked. Update the code below.'):(kh?'កូដពេលចុះឈ្មោះត្រូវបានរក្សាទុក។ ភ្ជាប់ក្រោយការផ្ទៀងផ្ទាត់ Email។':'Your signup referral is saved. It links after email verification; you may also retry below.')}</p>}
         <ReferralInviteCard code={o.referral_code} codeUnavailable={o.codeUnavailable} writesReady={writesReady} locale={locale} t={t} onRetry={refresh} notify={notify}/>
         <ReferralRewardsCard slots={slots} milestoneGranted={o.milestone_granted===true} rewardPolicy={o.reward_policy??rewardPolicy} locale={locale} t={t}/>
         {o.ever_bound===false&&<section className="sr-card"><h2>{t.join}</h2><form onSubmit={e=>{e.preventDefault();if(writesReady&&validCode(code)&&consent&&!busy)setConfirmCode(code)}}><input aria-label={t.join} value={code} maxLength={32} autoComplete="off" onChange={e=>{setCode(e.target.value.toUpperCase());setConsent(false)}}/><label className="sr-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/><span>{t.consent}</span></label><button type="submit" className="sr-button sr-primary" disabled={!writesReady||busy||!consent||!validCode(code)}>{t.connect}</button></form></section>}
