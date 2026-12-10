@@ -1,6 +1,6 @@
 // Local-only options; Admin data is literal, never executable regex or code.
 export const MAX_TEXT_LENGTH=250000;
-export const ENGLISH_VERSION='harper-2.4.0-shadow-v2';
+export const ENGLISH_VERSION='harper-2.4.0-shadow-v3';
 const word=/^[\p{Script=Latin}\p{M}]+(?:['’-][\p{Script=Latin}\p{M}]+)*$/u;
 const phrase=/^[\p{Script=Latin}\p{M}0-9 .,'’!?;:\-]+$/u;
 const valid=(v,max,pattern)=>typeof v==='string'&&v.length>0&&v.length<=max&&v===v.trim()&&pattern.test(v);
@@ -39,7 +39,46 @@ export function literalIssues(text,options){
   const allowed=new Set(options.allowedWords.map(w=>w.toLowerCase()));const groups=new Map();
   for(const [kind,rules] of [['spelling',options.spelling?options.corrections:[]],['grammar',options.grammar?options.grammarRules:[]]])for(const r of rules){
     if(kind==='spelling'&&allowed.has(r.wrong.toLowerCase()))continue;
-    const first=r.wrong[0];if(!groups.has(first))groups.set(first,[]);groups.get(first).push({kind,...r});
+    const variants = [{...r}];
+
+if (
+  kind === 'spelling' &&
+  /^[a-z]+$/.test(r.wrong) &&
+  /^[a-z]+$/.test(r.correct)
+) {
+  const titleCase = value =>
+    value[0].toUpperCase() + value.slice(1);
+
+  variants.push(
+    {
+      ...r,
+      wrong: titleCase(r.wrong),
+      correct: titleCase(r.correct),
+      safe: false
+    },
+    {
+      ...r,
+      wrong: r.wrong.toUpperCase(),
+      correct: r.correct.toUpperCase(),
+      safe: false
+    }
+  );
+}
+
+const seen = new Set();
+
+for (const item of variants) {
+  if (seen.has(item.wrong)) continue;
+  seen.add(item.wrong);
+
+  const first = item.wrong[0];
+
+  if (!groups.has(first)) {
+    groups.set(first, []);
+  }
+
+  groups.get(first).push({kind,...item});
+}
   }
   const out=[];const boundary=/[\p{L}\p{M}\p{N}'’]/u;
   for(const run of englishRuns(text)){for(let i=0;i<run.text.length;i++){
