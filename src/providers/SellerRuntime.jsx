@@ -10,7 +10,7 @@ import {useDisplayTranslation} from '../utils/displayLanguage'
 import {loadSellerWebFlags,SELLER_WEB_OFF,restrictSellerProfileRequest} from '../utils/sellerReleaseConfig.js'
 import {sellerWalletTarget} from '../utils/sellerWalletNavigation.js'
 
-// Backend owns Seller release flags. No Seller ENV is compiled into Web.
+// Backend owns Seller and Referral release flags. One shared capability request.
 const Runtime=createContext(null)
 const CapabilityContext=createContext({...SELLER_WEB_OFF,status:'unavailable'})
 export function useSellerCapabilities(){return useContext(CapabilityContext)}
@@ -53,7 +53,7 @@ export function SellerRuntimeProvider({children}){
       controller=new AbortController()
       const current=controller
       timer=window.setTimeout(()=>current.abort(),8000)
-      const next=await loadSellerWebFlags({baseUrl:API_BASE_URL,fetcher:(url,init)=>window.fetch(url,init),signal:current.signal,referralEnv:import.meta.env})
+      const next=await loadSellerWebFlags({baseUrl:API_BASE_URL,fetcher:(url,init)=>window.fetch(url,init),signal:current.signal})
       window.clearTimeout(timer);timer=null
       if(controller===current)controller=null
       if(active)setFlags({...next,status:'resolved'})
