@@ -9,10 +9,12 @@ export const isId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 export function id(v,optional=false){if(optional&&v==null)return null;if(!isId(v))throw draftError('CR_INVALID_PAYLOAD');return v.toLowerCase()}
 export function integer(v,min=0,max=Number.MAX_SAFE_INTEGER){if(!Number.isSafeInteger(v)||v<min||v>max)throw draftError('CR_INVALID_PAYLOAD');return v}
 function text(v,max,empty=false){if(typeof v!=='string'||v.includes('\0'))throw draftError('CR_INVALID_PAYLOAD');v=v.trim();if(Array.from(v).length>max||(!empty&&!v))throw draftError('CR_INVALID_PAYLOAD');return v}
-const fields={add:['character_id','anchor_id','display_name','position','label'],edit:['character_id','display_name'],remove:['character_id'],connect:['character_id','anchor_id','position','label'],edit_connection:['character_id','anchor_id','label'],disconnect:['character_id','anchor_id'],move:['character_id','anchor_id','position','label','replace_source_id','include_branch']}
+const fields={swap_order:['character_id','anchor_id'],relocate:['character_id','scope','target_level','allow_edge_changes'],add:['character_id','anchor_id','display_name','position','label'],edit:['character_id','display_name'],remove:['character_id'],connect:['character_id','anchor_id','position','label'],edit_connection:['character_id','anchor_id','label'],disconnect:['character_id','anchor_id'],move:['character_id','anchor_id','position','label','replace_source_id','include_branch']}
 export function normalizeOperation(o){
   if(!o||!Object.hasOwn(fields,o.action)||Object.keys(o).some(k=>k!=='action'&&!fields[o.action].includes(k)))throw draftError('CR_INVALID_PAYLOAD')
   const action=o.action, character_id=id(o.character_id),r={action,character_id}
+  if(action==='swap_order'){r.anchor_id=id(o.anchor_id);if(r.anchor_id===character_id)throw draftError('CR_INVALID_CONNECTION')}
+  if(action==='relocate'){if(!['character','branch','level'].includes(o.scope)|| (o.allow_edge_changes!==undefined&&typeof o.allow_edge_changes!=='boolean'))throw draftError('CR_INVALID_PAYLOAD');r.scope=o.scope;r.target_level=integer(o.target_level,0,9999);r.allow_edge_changes=o.allow_edge_changes??false}
   if(['add','edit'].includes(action))r.display_name=text(o.display_name,200)
   if(['add','connect','edit_connection','disconnect','move'].includes(action)){
     const anchor=id(o.anchor_id,action==='add');if(anchor===character_id)throw draftError('CR_INVALID_CONNECTION');if(anchor)r.anchor_id=anchor
