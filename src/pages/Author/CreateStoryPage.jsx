@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import Cropper from 'react-easy-crop'
 import ImageDropZone from '../../components/common/ImageDropZone'
+import AuthorCreationGuide from '../../components/author/creation-guide/AuthorCreationGuide.jsx'
+import { getMangaGuideSteps } from '../../components/author/creation-guide/mangaGuideSteps.mjs'
 import {
   AdultHintPopup,
   GenreSheet,
@@ -1772,6 +1774,22 @@ backgroundImage: isEditMode
       backgroundSize: '100% 270px, 100% 270px',
     }}
   >
+    <AuthorCreationGuide
+      enabled={
+        isManga &&
+        !isEditMode &&
+        !pageLoading &&
+        !loading &&
+        !mediaOpen &&
+        !titleOpen &&
+        !summaryOpen &&
+        !cropOpen &&
+        !toast
+      }
+      type="manga"
+      stage="story"
+      steps={getMangaGuideSteps('story', getDisplayLanguageId())}
+    />
     <style>{`
   .manga-red-theme button:not(:disabled)[class*="bg-[var(--shadow-text-primary)]"],
   .manga-red-theme button:not(:disabled)[class*="bg-[#e5484d]"],
@@ -2510,6 +2528,7 @@ backgroundImage: isEditMode
               <section className="mt-6 overflow-hidden rounded-[12px] bg-[var(--shadow-bg-surface)] shadow-sm">
                 <button
                   type="button"
+                  data-creation-guide="story-cover"
                   onClick={() => setMediaOpen(true)}
                   className="flex min-h-[148px] w-full items-center gap-4 px-5 py-5 text-left active:bg-[var(--shadow-bg-page)]"
                 >
@@ -2540,50 +2559,52 @@ backgroundImage: isEditMode
 
                 <div className="mx-5 h-px bg-[var(--shadow-border)]" />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftTitle(title)
-                    setTitleOpen(true)
-                  }}
-                  className="flex min-h-[72px] w-full items-center gap-4 px-5 py-4 text-left active:bg-[var(--shadow-bg-page)]"
-                >
-                  <div className="w-[112px] shrink-0 text-[14px] font-bold text-[var(--shadow-text-primary)]">
-                    {t('createStory.storyTitle')} <span className="text-[#e5484d]">*</span>
-                  </div>
+                <div data-creation-guide="story-title">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftTitle(title)
+                      setTitleOpen(true)
+                    }}
+                    className="flex min-h-[72px] w-full items-center gap-4 px-5 py-4 text-left active:bg-[var(--shadow-bg-page)]"
+                  >
+                    <div className="w-[112px] shrink-0 text-[14px] font-bold text-[var(--shadow-text-primary)]">
+                      {t('createStory.storyTitle')} <span className="text-[#e5484d]">*</span>
+                    </div>
 
-                  <div className={`min-w-0 flex-1 truncate text-right text-[13px] ${
-                    title ? 'text-[var(--shadow-text-secondary)]' : 'text-[var(--shadow-text-disabled)]'
-                  }`}>
-                    {title || t('createStory.addStoryTitle')}
-                  </div>
+                    <div className={`min-w-0 flex-1 truncate text-right text-[13px] ${
+                      title ? 'text-[var(--shadow-text-secondary)]' : 'text-[var(--shadow-text-disabled)]'
+                    }`}>
+                      {title || t('createStory.addStoryTitle')}
+                    </div>
 
-                  <i className="fa-solid fa-chevron-right shrink-0 text-[12px] text-[var(--shadow-text-disabled)]" />
-                </button>
+                    <i className="fa-solid fa-chevron-right shrink-0 text-[12px] text-[var(--shadow-text-disabled)]" />
+                  </button>
 
-                <div className="mx-5 h-px bg-[var(--shadow-border)]" />
+                  <div className="mx-5 h-px bg-[var(--shadow-border)]" />
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDraftDescription(description)
-                    setSummaryOpen(true)
-                  }}
-                  className="flex min-h-[78px] w-full items-center gap-4 px-5 py-4 text-left active:bg-[var(--shadow-bg-page)]"
-                >
-                  <div className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[14px] font-bold text-[var(--shadow-text-primary)]">
-                    <span>{t('createStory.description')}</span>
-                    <span className="text-[#e5484d]">*</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftDescription(description)
+                      setSummaryOpen(true)
+                    }}
+                    className="flex min-h-[78px] w-full items-center gap-4 px-5 py-4 text-left active:bg-[var(--shadow-bg-page)]"
+                  >
+                    <div className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[14px] font-bold text-[var(--shadow-text-primary)]">
+                      <span>{t('createStory.description')}</span>
+                      <span className="text-[#e5484d]">*</span>
+                    </div>
 
-                  <div className={`min-w-0 flex-1 truncate text-right text-[13px] ${
-                    description ? 'text-[var(--shadow-text-secondary)]' : 'text-[var(--shadow-text-disabled)]'
-                  }`}>
-                    {description || t('createStory.descriptionPlaceholder')}
-                  </div>
+                    <div className={`min-w-0 flex-1 truncate text-right text-[13px] ${
+                      description ? 'text-[var(--shadow-text-secondary)]' : 'text-[var(--shadow-text-disabled)]'
+                    }`}>
+                      {description || t('createStory.descriptionPlaceholder')}
+                    </div>
 
-                  <i className="fa-solid fa-chevron-right shrink-0 text-[12px] text-[var(--shadow-text-disabled)]" />
-                </button>
+                    <i className="fa-solid fa-chevron-right shrink-0 text-[12px] text-[var(--shadow-text-disabled)]" />
+                  </button>
+                </div>
               </section>
             )}
 
