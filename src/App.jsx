@@ -37,10 +37,7 @@ import ReactionPage from './pages/ReactionPage'
 import LoginPage from './pages/Auth/LoginPage'
 import RegisterPage from './pages/Auth/RegisterPage'
 import Me from './pages/Me/Me'
-import {
-  ReferralRoute,
-  REFERRAL_RUNTIME_READY
-} from './providers/ReferralRuntime.jsx'
+import { ReferralRoute } from './providers/ReferralRuntime.jsx'
 import CreateAuthorPage from './pages/Author/CreateAuthorPage'
 import AuthorDashboardPage from './pages/Author/AuthorDashboardPage'
 import AuthorProfilePage from './pages/Author/AuthorProfilePage'
@@ -2143,22 +2140,20 @@ const shouldShowOpeningAds =
   element={<ReferralRoute page="overview" />}
 />
 
-{REFERRAL_RUNTIME_READY && (
-  <>
-    <Route
-      path="/me/referral/transfer"
-      element={<ReferralRoute page="transfer" />}
-    />
-    <Route
-      path="/me/referral/withdraw"
-      element={<ReferralRoute page="withdraw" />}
-    />
-    <Route
-      path="/me/referral/payment"
-      element={<ReferralRoute page="payment" />}
-    />
-  </>
-)}
+<Route
+  path="/me/referral/transfer"
+  element={<ReferralRoute page="transfer" />}
+/>
+
+<Route
+  path="/me/referral/withdraw"
+  element={<ReferralRoute page="withdraw" />}
+/>
+
+<Route
+  path="/me/referral/payment"
+  element={<ReferralRoute page="payment" />}
+/>
 
   <>
     <Route path="/seller/create" element={<SellerRoute page="create" />} />
