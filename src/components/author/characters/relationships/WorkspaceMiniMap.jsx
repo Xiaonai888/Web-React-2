@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { viewportRegion } from './relationshipViewport.mjs'
+import { getDisplayLanguageId, useDisplayTranslation } from '../../../../utils/displayLanguage'
+import { navigatorWorld, navigatorPosition } from './relationshipViewport.mjs'
 
-// Read-only navigator. No pointer interception, network request or persisted media.
-export default function WorkspaceMiniMap({ layout, view, viewport, highlightId }) {
-  const [size,setSize]=useState({width:0,height:0}), [visible,setVisible]=useState(false)
-  const previous=useRef(null)
+// Fixed 96 × 96 world and fixed 26 × 26 cursor (CSS pixels). The cursor indicates
+// the camera center, NOT the changing area visible at the current zoom.
+const SIDE=96, CURSOR=26, TRAVEL=SIDE-CURSOR, HALF=CURSOR/2
+const copy={en:'Navigate graph',km:'ផ្លាស់ទីក្រាប',kh:'ផ្លាស់ទីក្រាប',zh:'导航关系图',ja:'関係図の移動',ko:'관계도 이동'}
+export default function WorkspaceMiniMap({ layout, view, viewport, highlightId, onNavigate }) {
+  useDisplayTranslation()
+  const label=copy[getDisplayLanguageId()]||copy.en
+  const [size,setSize]=useState({width:0,height:0}),[visible,setVisible]=useState(false),[dragging,setDragging]=useState(false),[focused,setFocused]=useState(false)
+  const previous=useRef(null),timer=useRef(null),pointer=useRef(null),mapRef=useRef(null)
+  function reveal(){setVisible(true);clearTimeout(timer.current);timer.current=setTimeout(()=>setVisible(false),2000)}
+  useEffect(()=>()=>clearTimeout(timer.current),[])
   useEffect(()=>{
     const el=viewport.current
     if(!el)return
@@ -19,21 +27,42 @@ export default function WorkspaceMiniMap({ layout, view, viewport, highlightId }
     const old=previous.current
     previous.current={scale:view.scale,x:view.x,y:view.y}
     if(!old||(old.scale===view.scale&&old.x===view.x&&old.y===view.y))return
-    setVisible(true)
-    const timeout=setTimeout(()=>setVisible(false),2000)
-    return()=>clearTimeout(timeout)
+    reveal()
   },[view.scale,view.x,view.y])
-  const region=viewportRegion(view,size.width,size.height,layout.width,layout.height)
-  if(!region||!layout.positions.length)return null
-  const radius=Math.max(5,Math.max(layout.width,layout.height)/100)
-  const offscreen=region.width===0||region.height===0
-  return <aside aria-hidden="true" className={`pointer-events-none absolute bottom-3 right-3 z-20 w-[116px] rounded-lg border border-gray-300 bg-white/95 p-1.5 shadow-sm transition-opacity duration-300 motion-reduce:transition-none ${visible?'opacity-100':'opacity-0'}`}>
-    <svg viewBox={`0 0 ${layout.width} ${layout.height}`} className="block h-[78px] w-full" preserveAspectRatio="xMidYMid meet">
-      {layout.paths.slice(0,300).map(e=><path key={e.id} d={e.d} fill="none" stroke="#B8B8BE" strokeWidth="1" vectorEffect="non-scaling-stroke"/>)}
-      {layout.positions.map(({node,x,y})=><circle key={node.character_id} cx={x} cy={y} r={node.character_id===highlightId?radius*1.45:radius} fill={node.character_id===highlightId?"#F6B800":"#909099"}/>)}
-      {!offscreen&&<rect x={region.x} y={region.y} width={region.width} height={region.height} fill="#F6B800" fillOpacity=".14" stroke="#C69300" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/>}
-      {offscreen&&<circle cx={region.x} cy={region.y} r={radius*1.4} fill="#C69300" stroke="white" strokeWidth="1" vectorEffect="non-scaling-stroke"/>}
-    </svg>
+  const world=navigatorWorld(layout.width,layout.height)
+  const point=navigatorPosition(view,size.width,size.height,world)
+  if(!point||!layout.positions.length)return null
+  const showing=visible||dragging||focused
+  const x=point.x*TRAVEL,y=point.y*TRAVEL
+  const mapScale=TRAVEL/world.size
+  function go(e){
+    const r=mapRef.current?.getBoundingClientRect();if(!r||!r.width||!r.height)return
+    onNavigate?.(Math.max(0,Math.min(1,((e.clientX-r.left)/r.width*SIDE-HALF)/TRAVEL)),Math.max(0,Math.min(1,((e.clientY-r.top)/r.height*SIDE-HALF)/TRAVEL)))
+    reveal()
+  }
+  function down(e){
+    e.stopPropagation();if(!onNavigate||pointer.current!==null||e.button!==0)return
+    pointer.current=e.pointerId;setDragging(true)
+    try{e.currentTarget.setPointerCapture(e.pointerId)}catch{}
+    go(e)
+  }
+  function move(e){e.stopPropagation();if(pointer.current===e.pointerId)go(e)}
+  function end(e){e.stopPropagation();if(pointer.current!==e.pointerId)return;pointer.current=null;setDragging(false);reveal()}
+  function key(e){
+    const d={ArrowLeft:[-.08,0],ArrowRight:[.08,0],ArrowUp:[0,-.08],ArrowDown:[0,.08],Home:[.5-point.x,.5-point.y]}[e.key]
+    if(!d||!onNavigate)return
+    e.preventDefault();e.stopPropagation();onNavigate(point.x+d[0],point.y+d[1]);reveal()
+  }
+  return <aside className={`absolute bottom-3 right-3 z-20 w-[110px] rounded-lg border border-gray-300 bg-white/95 p-1.5 shadow-sm transition-opacity duration-300 motion-reduce:transition-none ${showing?'opacity-100':'pointer-events-none opacity-0'}`} onClick={e=>e.stopPropagation()}>
+    <div ref={mapRef} role="group" aria-label={label} tabIndex={onNavigate?0:undefined} onFocus={()=>{setFocused(true);reveal()}} onBlur={()=>{setFocused(false);reveal()}} onKeyDown={key} onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} className="relative h-[96px] w-[96px] cursor-crosshair overflow-hidden rounded-[3px] border border-gray-200 bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-yellow-500" style={{touchAction:'none'}}>
+      <svg viewBox={`0 0 ${SIDE} ${SIDE}`} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden="true">
+        <g transform={`translate(${HALF-world.left*mapScale} ${HALF-world.top*mapScale}) scale(${mapScale})`}>
+          {layout.paths.slice(0,300).map(e=><path key={e.id} d={e.d} fill="none" stroke="#B8B8BE" strokeWidth=".7" vectorEffect="non-scaling-stroke"/>)}
+          {layout.positions.map(({node,x,y})=><circle key={node.character_id} cx={x} cy={y} r={(node.character_id===highlightId?2.2:1.25)/mapScale} fill={node.character_id===highlightId?'#F6B800':'#909099'}/>)}
+        </g>
+        <rect x={x} y={y} width={CURSOR} height={CURSOR} fill="#F6B800" fillOpacity=".14" stroke="#C69300" strokeWidth="1.3"/>
+      </svg>
+    </div>
     <div className="text-center text-[10px] tabular-nums text-gray-600">{Math.round(view.scale*100)}%</div>
   </aside>
 }

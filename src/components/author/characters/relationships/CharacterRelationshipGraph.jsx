@@ -30,7 +30,7 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
   const {graph,busy,error,windowInfo,reset,search,expand,next,focusOrigin}=graphState
   const [query,setQuery]=useState(''),[selected,setSelected]=useState(null),[menu,setMenu]=useState(false)
   const layout=useMemo(()=>layoutGraph(graph.items,graph.connections),[graph.items,graph.connections])
-  const {viewport,view,center,fit,zoomBy,handlers}=useRelationshipViewport(layout,highlightId)
+  const {viewport,view,center,fit,zoomBy,navigateTo,handlers}=useRelationshipViewport(layout,highlightId)
   const node=graph.items.find(n=>n.character_id===selected)
   const dense=layout.paths.length>250
   const authorToolbar=mode==='owner'&&workspace
@@ -94,6 +94,7 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
             view={view}
             viewport={viewport}
             highlightId={readerFocus}
+            onNavigate={navigateTo}
           />
         )}
 

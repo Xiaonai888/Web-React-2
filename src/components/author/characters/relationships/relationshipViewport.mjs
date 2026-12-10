@@ -20,3 +20,24 @@ export function viewportRegion(view, width, height, canvasWidth, canvasHeight) {
   const right=clip((width-view.x)/view.scale,canvasWidth), bottom=clip((height-view.y)/view.scale,canvasHeight)
   return {x,y,width:Math.max(0,right-x),height:Math.max(0,bottom-y)}
 }
+
+// A stable square navigation world: independent of zoom and viewport aspect ratio.
+// The graph remains in the center; equal margins provide room to pan outside it.
+export function navigatorWorld(canvasWidth, canvasHeight) {
+  if (![canvasWidth,canvasHeight].every(n=>Number.isFinite(n)&&n>0)) return null
+  const size=Math.max(canvasWidth,canvasHeight)*2+600
+  return {left:(canvasWidth-size)/2,top:(canvasHeight-size)/2,size}
+}
+const unit=n=>Math.max(0,Math.min(1,n))
+export function navigatorPosition(view,width,height,world) {
+  if(!world||![view?.x,view?.y,view?.scale,width,height,world.left,world.top,world.size].every(Number.isFinite)||view.scale<=0||width<=0||height<=0||world.size<=0)return null
+  return {x:unit(((width/2-view.x)/view.scale-world.left)/world.size),y:unit(((height/2-view.y)/view.scale-world.top)/world.size)}
+}
+export function navigatorView(view,width,height,world,x,y) {
+  if(!world||![view?.scale,width,height,world.left,world.top,world.size,x,y].every(Number.isFinite)||view.scale<=0||width<=0||height<=0||world.size<=0)return null
+  return {scale:view.scale,x:width/2-(world.left+unit(x)*world.size)*view.scale,y:height/2-(world.top+unit(y)*world.size)*view.scale}
+}
+export function clampNavigatorView(view,width,height,world) {
+  const p=navigatorPosition(view,width,height,world)
+  return p?navigatorView(view,width,height,world,p.x,p.y):view
+}

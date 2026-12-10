@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { distance, midpoint, zoomAt, fitViewport } from './relationshipViewport.mjs'
+import { distance, midpoint, zoomAt, fitViewport, navigatorWorld, navigatorView, clampNavigatorView } from './relationshipViewport.mjs'
 
 export default function useRelationshipViewport(layout, highlightId) {
   const viewport=useRef(null), current=useRef({scale:1,x:0,y:0}), pointers=useRef(new Map())
   const moved=useRef(false), suppressUntil=useRef(0), frame=useRef(0)
+  const worldRef=useRef(null)
+  worldRef.current=navigatorWorld(layout.width,layout.height)
   const [view,setView]=useState(current.current)
   const apply=useCallback(next=>{
-    current.current=next
+    const v=viewport.current
+    current.current=v?clampNavigatorView(next,v.clientWidth,v.clientHeight,worldRef.current):next
     if(!frame.current)frame.current=requestAnimationFrame(()=>{frame.current=0;setView(current.current)})
   },[])
   useEffect(()=>()=>{if(frame.current)cancelAnimationFrame(frame.current);frame.current=0},[])
@@ -40,11 +43,16 @@ export default function useRelationshipViewport(layout, highlightId) {
   },[apply,layout,highlightId])
   const fit=()=>{const v=viewport.current;if(v)apply(fitViewport(v.clientWidth,v.clientHeight,layout.width,layout.height))}
   const zoomBy=factor=>{const v=viewport.current;if(v)apply(zoomAt(current.current,current.current.scale*factor,{x:v.clientWidth/2,y:v.clientHeight/2}))}
+  const navigateTo=useCallback((x,y)=>{
+    const v=viewport.current;if(!v)return
+    const next=navigatorView(current.current,v.clientWidth,v.clientHeight,worldRef.current,x,y)
+    if(next)apply(next)
+  },[apply])
   // Non-passive wheel only inside the graph, not the surrounding page.
   useEffect(()=>{
     const v=viewport.current;if(!v)return
     const wheel=e=>{e.preventDefault();const c=current.current;if(e.ctrlKey||e.metaKey)apply(zoomAt(c,c.scale*Math.exp(-e.deltaY*.004),point(e)));else apply({...c,x:c.x-e.deltaX,y:c.y-e.deltaY})}
     v.addEventListener('wheel',wheel,{passive:false});return()=>v.removeEventListener('wheel',wheel)
   },[apply,layout.positions.length>0])
-  return {viewport,view,center,fit,zoomBy,handlers:{onPointerDown:start,onPointerMove:move,onPointerUp:end,onPointerCancel:end,onLostPointerCapture:end,onClickCapture:clickCapture}}
+  return {viewport,view,center,fit,zoomBy,navigateTo,handlers:{onPointerDown:start,onPointerMove:move,onPointerUp:end,onPointerCancel:end,onLostPointerCapture:end,onClickCapture:clickCapture}}
 }
