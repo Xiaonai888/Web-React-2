@@ -5,6 +5,7 @@ import {
 } from './readerActiveAccount'
 import { rememberReaderAccount } from './readerRememberedAccounts'
 import { clearReaderAccountSwitchIntent } from './readerAccountSwitchIntent'
+import { completeRegistrationReferral } from './referralRegistration.js'
 
 const TOKEN_KEY = 'shadow_reader_token'
 const USER_KEY = 'shadow_reader_user'
@@ -57,6 +58,8 @@ export function activateReaderAccount({ token, user, remember = true }) {
   if (remember) rememberReaderAccount(user)
   clearReaderAccountSwitchIntent()
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(ACCOUNT_CHANGED_EVENT))
+  // Existing accounts without a pending registration cause no API requests.
+  void completeRegistrationReferral(user, token)
   return identity.userId
 }
 
