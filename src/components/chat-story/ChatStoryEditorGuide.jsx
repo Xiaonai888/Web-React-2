@@ -5,35 +5,35 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 registerTranslationNamespace('chatStoryEditorGuide', {
   en: {
     quickGuide: 'Quick Guide',
-    skip: 'Skip',
+    skip: 'Skip All',
     back: 'Back',
     startCreating: 'Start Creating',
     next: 'Next',
   },
   km: {
     quickGuide: 'ការណែនាំរហ័ស',
-    skip: 'រំលង',
+    skip: 'រំលងទាំងអស់',
     back: 'ត្រឡប់ក្រោយ',
     startCreating: 'ចាប់ផ្តើមបង្កើត',
     next: 'បន្ទាប់',
   },
   zh: {
     quickGuide: '快速指南',
-    skip: '跳过',
+    skip: '全部跳过',
     back: '返回',
     startCreating: '开始创作',
     next: '下一步',
   },
   ja: {
     quickGuide: 'クイックガイド',
-    skip: 'スキップ',
+    skip: 'すべてスキップ',
     back: '戻る',
     startCreating: '作成を開始',
     next: '次へ',
   },
   ko: {
     quickGuide: '빠른 가이드',
-    skip: '건너뛰기',
+    skip: '모두 건너뛰기',
     back: '뒤로',
     startCreating: '만들기 시작',
     next: '다음',
@@ -251,7 +251,7 @@ export default function ChatStoryEditorGuide({
           ))}
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-3">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={closeGuide}
