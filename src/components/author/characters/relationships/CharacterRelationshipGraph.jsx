@@ -1,5 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowRight, ChevronRight, Maximize2, Minus, Pencil, Plus, Search, UserRound, X, LocateFixed } from 'lucide-react'
+import {
+  ArrowDown,
+  ArrowRight,
+  ChevronRight,
+  Maximize2,
+  Minus,
+  Pencil,
+  Plus,
+  Search,
+  UserRound,
+  X,
+  LocateFixed,
+  RotateCcw,
+  Network
+} from 'lucide-react'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../../../utils/displayLanguage'
 import { crTrimTo } from '../../../../utils/characterRelationshipRules'
 import { layoutGraph } from '../../../../utils/characterRelationshipGraph'
@@ -121,7 +135,192 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
     {!workspace&&<>{searchForm}{tools}<p className="px-1 text-xs text-gray-500">{lang==='km'?'ប្រើម្រាមដៃពីរពង្រីក និងម្រាមដៃមួយអូសក្រាប។':'Pinch to zoom; drag to pan.'}</p></>}
     {workspace&&panel==='search'&&<WorkspaceSheet title={t.search} onClose={onPanelClose}>{searchForm}{searchMatches&&<div className="mt-3 space-y-2">{searchMatches.slice((searchPage-1)*10,searchPage*10).map(n=><button key={n.character_id} type="button" onClick={()=>chooseSearch(n)} className="flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm"><span className="min-w-0 break-words">{n.display_name}</span><span className="shrink-0 text-xs text-gray-500">{['km','kh'].includes(lang)?'ជំនាន់':'Level'} {n.level+1}</span></button>)}{searchMatches.length>10&&<div className="flex justify-between text-xs"><button type="button" disabled={searchPage===1} onClick={()=>setSearchPage(n=>n-1)} className="disabled:opacity-40">‹</button><span>{searchPage}/{Math.ceil(searchMatches.length/10)}</span><button type="button" disabled={searchPage*10>=searchMatches.length} onClick={()=>setSearchPage(n=>n+1)} className="disabled:opacity-40">›</button></div>}</div>}</WorkspaceSheet>}
     {toast&&createPortal(<div role="status" className="pointer-events-none fixed inset-x-4 bottom-[calc(84px+env(safe-area-inset-bottom,0px))] z-[11000] flex justify-center"><span className="rounded-xl bg-[#303033] px-4 py-2.5 text-sm text-white shadow-lg">{toast}</span></div>,document.body)}
-    {workspace&&panel==='tools'&&<WorkspaceSheet title={lang==='km'?'ឧបករណ៍':'Tools'} onClose={onPanelClose}>{tools}{authorToolbar&&<label className="mt-4 flex items-center justify-between gap-3 border-t pt-3 text-sm font-medium"><span>{['km','kh'].includes(lang)?'បន្ថែមរហ័ស':'Quick Add'}</span><input type="checkbox" checked={quickAdd} onChange={toggleQuickAdd} className="h-5 w-5 accent-[#D6A500]"/></label>}<p className="mt-3 text-xs text-gray-500">{graph.items.length} / 120 · {lang==='km'?'ប្រើម្រាមដៃពីរពង្រីក':'Pinch to zoom'}</p></WorkspaceSheet>}
+    
+{workspace && panel === 'tools' && (
+  <WorkspaceSheet
+    title={['km', 'kh'].includes(lang) ? 'ឧបករណ៍' : 'Tools'}
+    onClose={onPanelClose}
+  >
+    {authorToolbar ? (
+      <div className="space-y-4 pb-1">
+
+        {/* Zoom controls */}
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-gray-500">
+            {['km', 'kh'].includes(lang)
+              ? 'ពង្រីក / បង្រួម'
+              : 'Zoom'}
+          </p>
+
+          <div className="flex items-center gap-3">
+
+            <div className="flex h-12 min-w-0 flex-1 items-center justify-between rounded-xl bg-gray-100">
+
+              <button
+                type="button"
+                aria-label={t.zoomOut}
+                onClick={() => zoomBy(1 / 1.2)}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-black transition active:bg-gray-200"
+              >
+                <Minus size={20} strokeWidth={1.8} />
+              </button>
+
+              <span className="min-w-0 text-center text-sm font-semibold tabular-nums text-black">
+                {Math.round(view.scale * 100)}%
+              </span>
+
+              <button
+                type="button"
+                aria-label={t.zoomIn}
+                onClick={() => zoomBy(1.2)}
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-black transition active:bg-gray-200"
+              >
+                <Plus size={20} strokeWidth={1.8} />
+              </button>
+
+            </div>
+
+            {/* Fit screen */}
+            <button
+              type="button"
+              onClick={fit}
+              className="flex min-h-12 min-w-[76px] flex-col items-center justify-center gap-1 rounded-xl px-2 text-black transition active:bg-gray-100"
+            >
+              <Maximize2 size={20} strokeWidth={1.8} />
+
+              <span className="text-[11px] font-medium">
+                {['km', 'kh'].includes(lang)
+                  ? 'សមអេក្រង់'
+                  : 'Fit screen'}
+              </span>
+            </button>
+
+          </div>
+        </div>
+
+        {/* View controls */}
+        <div className="grid grid-cols-3 gap-2 border-t border-gray-100 pt-4">
+
+          {/* Center */}
+          <button
+            type="button"
+            onClick={() => center()}
+            className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-2 rounded-xl bg-gray-100 px-1 py-3 text-black transition active:bg-gray-200"
+          >
+            <LocateFixed size={23} strokeWidth={1.7} />
+
+            <span className="text-center text-[11px] font-medium leading-tight">
+              {['km', 'kh'].includes(lang)
+                ? 'កណ្តាល'
+                : 'Center'}
+            </span>
+          </button>
+
+          {/* Reset view */}
+          <button
+            type="button"
+            onClick={resetView}
+            disabled={blocked}
+            className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-2 rounded-xl bg-gray-100 px-1 py-3 text-black transition active:bg-gray-200 disabled:opacity-40"
+          >
+            <RotateCcw size={23} strokeWidth={1.7} />
+
+            <span className="text-center text-[11px] font-medium leading-tight">
+              {t.reset}
+            </span>
+          </button>
+
+          {/* Focus connections */}
+          <button
+            type="button"
+            disabled={blocked || !selected || !node}
+            onClick={() => {
+              if (!selected || !node || blocked) return
+              setMenu(false)
+              onPanelClose?.()
+              void expand(selected)
+            }}
+            className="flex min-h-[76px] min-w-0 flex-col items-center justify-center gap-2 rounded-xl bg-gray-100 px-1 py-3 text-black transition active:bg-gray-200 disabled:opacity-40"
+          >
+            <Network size={23} strokeWidth={1.7} />
+
+            <span className="text-center text-[11px] font-medium leading-tight">
+              {['km', 'kh'].includes(lang)
+                ? 'ផ្ដោតទំនាក់ទំនង'
+                : 'Focus Connections'}
+            </span>
+          </button>
+
+        </div>
+
+        {/* Quick Add switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={quickAdd}
+          aria-label={
+            ['km', 'kh'].includes(lang)
+              ? 'បន្ថែមរហ័ស'
+              : 'Quick Add'
+          }
+          onClick={toggleQuickAdd}
+          className="flex w-full items-center justify-between gap-4 border-t border-gray-100 pt-4 text-left"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-black">
+              {['km', 'kh'].includes(lang)
+                ? 'បន្ថែមរហ័ស'
+                : 'Quick Add'}
+            </p>
+
+            <p className="mt-1 text-xs text-gray-500">
+              {['km', 'kh'].includes(lang)
+                ? 'បង្ហាញប៊ូតុងបន្ថែមតួអង្គ'
+                : 'Show quick add buttons'}
+            </p>
+          </div>
+
+          <span
+            aria-hidden="true"
+            className={`relative h-8 w-14 shrink-0 rounded-full transition-colors duration-200 ${
+              quickAdd
+                ? 'bg-[#111111]'
+                : 'bg-[#D0D5DD]'
+            }`}
+          >
+            <span
+              className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+                quickAdd
+                  ? 'translate-x-7'
+                  : 'translate-x-1'
+              } left-0`}
+            />
+          </span>
+        </button>
+
+        {/* Workspace hint */}
+        <p className="text-xs text-gray-400">
+          {['km', 'kh'].includes(lang)
+            ? 'ប្រើម្រាមដៃពីរដើម្បីពង្រីក'
+            : 'Pinch to zoom'}
+        </p>
+
+      </div>
+    ) : (
+      <>
+        {tools}
+
+        <p className="mt-3 text-xs text-gray-500">
+          {graph.items.length} / 120 ·{' '}
+          {['km', 'kh'].includes(lang)
+            ? 'ប្រើម្រាមដៃពីរពង្រីក'
+            : 'Pinch to zoom'}
+        </p>
+      </>
+    )}
+  </WorkspaceSheet>
+)}
+
     {error&&<div role="alert" className="space-y-1 p-2 text-sm text-red-600"><p>{error}</p><button type="button" className="underline" onClick={onRefresh||reset}>{t.retry}</button></div>}
     {busy&&<p role="status" className="px-1 text-xs text-gray-500">{t.loading}</p>}
     {!error&&!busy&&!graph.items.length&&<p className="p-8 text-center text-sm text-gray-500">{t.empty}</p>}
