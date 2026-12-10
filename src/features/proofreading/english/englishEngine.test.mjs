@@ -29,3 +29,59 @@ test('disabling grammar suppresses AnA even when possible issues are enabled',as
   assert.deepEqual(r.issues.map(x=>x.original),['rather','recieve']);
 });
 test('native Harper integration (opt-in)',{skip:process.env.SHADOW_TEST_HARPER!=='1'},async()=>{const engine=await loadBundledEnglishEngine();try{const text='ខ្មែរ 🙂 I recieve a letter. This is a example.';const r=await engine.scan(text);assert.ok(r.issues.some(x=>x.original.toLowerCase()==='recieve'&&x.suggestions.includes('receive')));assert.ok(r.issues.every(x=>text.slice(x.start,x.end)===x.original));assert.ok(r.issues.some(x=>x.kind==='grammar'&&x.message==='Incorrect indefinite article.'&&x.suggestions.includes('an')),JSON.stringify(r.issues));}finally{await engine.dispose();}});
+
+test('admin spelling rules recognize common capitalization variants', async () => {
+  const {engine} = fixture([]);
+
+  const text = 'recieve Recieve RECIEVE';
+
+  const result = await engine.scan(text, {
+    corrections: [
+      {
+        wrong: 'recieve',
+        correct: 'receive',
+        safe: true
+      }
+    ]
+  });
+
+  assert.deepEqual(
+    result.issues.map(issue => [
+      issue.original,
+      issue.suggestions[0]
+    ]),
+    [
+      ['recieve', 'receive'],
+      ['Recieve', 'Receive'],
+      ['RECIEVE', 'RECEIVE']
+    ]
+  );
+
+  assert.deepEqual(
+    result.issues.map(issue => issue.confidence),
+    ['safe', 'review', 'review']
+  );
+
+  await engine.dispose();
+});
+
+test('admin capitalization rules preserve word boundaries and URLs', async () => {
+  const {engine} = fixture([]);
+
+  const result = await engine.scan(
+    'RecieveX https://example.com/Recieve',
+    {
+      corrections: [
+        {
+          wrong: 'recieve',
+          correct: 'receive',
+          safe: true
+        }
+      ]
+    }
+  );
+
+  assert.equal(result.issues.length, 0);
+
+  await engine.dispose();
+});
