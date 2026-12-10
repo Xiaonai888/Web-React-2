@@ -8,6 +8,7 @@ import useRelationshipGraph from './useRelationshipGraph'
 import useRelationshipViewport from './useRelationshipViewport'
 import { useWorkspaceAvatars } from './useWorkspaceEditor'
 import { WorkspaceSheet } from './RelationshipWorkspaceControls'
+import WorkspaceMiniMap from './WorkspaceMiniMap.jsx'
 
 const en={search:'Search members',reset:'Reset view',more:'Load more',expand:'Expand connections',same:'Add Same Level',below:'Add Below',edit:'Edit member',open:'Open character',close:'Close',empty:'No members to display.',loading:'Loading…',retry:'Retry',hint:'Swipe or scroll to pan. Use + and − to zoom.',dense:'Many connections. Select a member to view its lines.',select:'Select a member',zoomIn:'Zoom in',zoomOut:'Zoom out',window:'Loaded members',result:'Search / branch results',next:'Next results',connect:'Connect Existing Member',move:'Move Position'}
 const km={search:'ស្វែងរកសមាជិក',reset:'ផ្ទុកក្រាបឡើងវិញ',more:'ផ្ទុកបន្ថែម',expand:'ពង្រីកទំនាក់ទំនង',same:'បន្ថែមស្មើគ្នា',below:'បន្ថែមខាងក្រោម',edit:'កែសមាជិក',open:'បើកព័ត៌មានតួអង្គ',close:'បិទ',empty:'មិនមានសមាជិកសម្រាប់បង្ហាញ។',loading:'កំពុងផ្ទុក…',retry:'សាកម្តងទៀត',hint:'អូស ឬ Scroll ដើម្បីផ្លាស់ទី។ ប្រើ + និង − ដើម្បីពង្រីក។',dense:'ខ្សែទំនាក់ទំនងច្រើន។ ជ្រើសសមាជិកដើម្បីមើលខ្សែ។',select:'ជ្រើសសមាជិក',zoomIn:'ពង្រីក',zoomOut:'បង្រួម',window:'សមាជិកដែលបានផ្ទុក',result:'លទ្ធផលស្វែងរក / ទំនាក់ទំនង',next:'លទ្ធផលបន្ទាប់',connect:'ភ្ជាប់សមាជិកដែលមានស្រាប់',move:'ផ្លាស់ទី'}
@@ -49,13 +50,22 @@ function GraphView({ graphState, id, mode='reader', token, revision, disabled=fa
     {error&&<div role="alert" className="space-y-1 p-2 text-sm text-red-600"><p>{error}</p><button type="button" className="underline" onClick={onRefresh||reset}>{t.retry}</button></div>}
     {busy&&<p role="status" className="px-1 text-xs text-gray-500">{t.loading}</p>}
     {!error&&!busy&&!graph.items.length&&<p className="p-8 text-center text-sm text-gray-500">{t.empty}</p>}
-    {graph.items.length>0&&<div ref={viewport} {...handlers} className={workspace?"relative min-h-[240px] flex-1 overflow-hidden bg-white":"relative h-[min(58dvh,520px)] min-h-[250px] overflow-hidden rounded-lg border border-gray-100 bg-white"} style={{touchAction:'none',userSelect:'none'}}>
+    {graph.items.length>0&&<div ref={viewport} {...handlers} className={workspace?"relative min-h-0 flex-1 overflow-hidden bg-white":"relative h-[min(58dvh,520px)] min-h-[250px] overflow-hidden rounded-lg border border-gray-100 bg-white"} style={{touchAction:'none',userSelect:'none'}}>
         <div style={{width:layout.width,height:layout.height,transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`,transformOrigin:'top left'}} className="absolute left-0 top-0">
           <svg width={layout.width} height={layout.height} className="pointer-events-none absolute left-0 top-0" aria-hidden="true">
             {paths.map(e=><g key={e.id}><path d={e.d} fill="none" stroke={e.source_id===active||e.target_id===active?'#DDA600':'#B6B0C0'} strokeWidth="1.5" strokeLinejoin="round"/><text x={e.x} y={e.y} textAnchor="middle" fontSize="11" fill="#61566E" stroke="#FFFFFF" strokeWidth="3" paintOrder="stroke">{Array.from(e.label).length>22?Array.from(e.label).slice(0,22).join('')+'…':e.label}</text></g>)}
           </svg>
           {layout.positions.map(({node:n,x,y})=><button key={n.character_id} type="button" aria-label={n.display_name} aria-pressed={active===n.character_id} onClick={()=>select(n)} disabled={blocked} style={{left:x-73,top:y-32,width:146}} className="absolute flex flex-col items-center gap-1 text-center disabled:opacity-70"><span className={`flex h-16 w-16 items-center justify-center overflow-hidden rounded-full border-2 bg-[#F2EFF6] ${active===n.character_id?'border-[#F6B800]':'border-white'}`}>{n.profile_media?<PrivateCharacterImage media={n.profile_media} loading="lazy" alt="" className="h-full w-full object-cover"/>:<UserRound size={27} className="text-gray-400"/>}</span><span className="line-clamp-2 max-w-full break-words rounded bg-white px-1 text-xs font-medium" title={n.display_name}>{n.display_name}</span></button>)}
-        </div>
+              </div>
+
+        {workspace && (
+          <WorkspaceMiniMap
+            layout={layout}
+            view={view}
+            viewport={viewport}
+          />
+        )}
+
     </div>}
     {dense&&<p className="text-xs text-gray-500">{t.dense}</p>}
     {graph.has_more&&<button type="button" className={`${control} w-full`} disabled={blocked} onClick={()=>void next()}>{windowInfo.anchor_id||windowInfo.search?t.next:t.more}<ChevronRight size={16}/></button>}
