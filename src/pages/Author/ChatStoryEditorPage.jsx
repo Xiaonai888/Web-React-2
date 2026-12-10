@@ -1109,7 +1109,7 @@ function AsideMessage({
 
 function NotificationAvatarChoice({ active, onClick }) {
   return (
-    <button type="button" onClick={onClick} aria-label="Add notification"
+    <button type="button" onClick={onClick} aria-label="Add notification" data-guide="notification"
       className={`w-[56px] shrink-0 rounded-[10px] py-1 text-center transition active:scale-[0.97] ${active ? 'bg-[var(--shadow-bg-hover)]' : ''}`}>
       <span className={`mx-auto flex h-[40px] w-[40px] items-center justify-center rounded-full ${active ? 'text-[#7c3aed] ring-[3px] ring-inset ring-[#7c3aed]' : 'text-[var(--shadow-text-secondary)] ring-1 ring-inset ring-[var(--shadow-border)]'} bg-[var(--shadow-bg-soft)]`}>
         <i className="fa-regular fa-bell text-[16px]" />
@@ -5815,8 +5815,20 @@ setPublishSettingsOpen(true)
           title: getDisplayText('chatStoryEditor.writeMessage'),
           description: getDisplayText('chatStoryEditor.writeMessageHelp'),
         },
-        {
-          id: 'more',
+ {
+  id: 'notification',
+  selector: '[data-guide="notification"]',
+  title: getDisplayText('chatStoryEditor.notificationGuideTitle'),
+  description: getDisplayText('chatStoryEditor.notificationGuideHelp'),
+},
+{
+  id: 'sticker-emoji',
+  selector: '[data-guide="sticker-emoji"]',
+  title: getDisplayText('chatStoryEditor.stickerGuideTitle'),
+  description: getDisplayText('chatStoryEditor.stickerGuideHelp'),
+},
+{
+  id: 'more',
           selector: '[data-guide="more-menu"]',
           title: getDisplayText('chatStoryEditor.moreTools'),
           description: getDisplayText('chatStoryEditor.moreToolsHelp'),
@@ -6484,6 +6496,7 @@ setPublishSettingsOpen(true)
   onClick={() => stickerOpen ? (setStickerOpen(false), composerRef.current?.focus()) : openStickerPicker()}
   className="flex h-11 w-10 items-center justify-center text-[var(--shadow-text-secondary)] active:scale-95"
   aria-label="Stickers and Emoji"
+  data-guide="sticker-emoji"
 >
   <i className="fa-regular fa-face-smile text-[20px]" />
 </button>
