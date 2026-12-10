@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import Cropper from 'react-easy-crop'
 import ImageDropZone from '../../components/common/ImageDropZone'
 import AuthorCreationGuide from '../../components/author/creation-guide/AuthorCreationGuide.jsx'
-import { getMangaGuideSteps } from '../../components/author/creation-guide/mangaGuideSteps.mjs'
+import { getCreationStorySteps } from '../../components/author/creation-guide/novelGuideSteps.mjs'
 import {
   AdultHintPopup,
   GenreSheet,
@@ -1776,7 +1776,7 @@ backgroundImage: isEditMode
   >
     <AuthorCreationGuide
       enabled={
-        isManga &&
+        (isManga || storyType === 'novel') &&
         !isEditMode &&
         !pageLoading &&
         !loading &&
@@ -1786,9 +1786,9 @@ backgroundImage: isEditMode
         !cropOpen &&
         !toast
       }
-      type="manga"
+      type={isManga ? "manga" : "novel"}
       stage="story"
-      steps={getMangaGuideSteps('story', getDisplayLanguageId())}
+      steps={getCreationStorySteps(storyType, getDisplayLanguageId())}
     />
     <style>{`
   .manga-red-theme button:not(:disabled)[class*="bg-[var(--shadow-text-primary)]"],
@@ -2609,7 +2609,7 @@ backgroundImage: isEditMode
             )}
 
             {!isEditMode ? (
-              <p className="mt-3 px-1 text-[11.5px] font-normal leading-5 text-[var(--shadow-text-tertiary)]">
+              <p data-creation-guide="story-settings-note" className="mt-3 px-1 text-[11.5px] font-normal leading-5 text-[var(--shadow-text-tertiary)]">
                 {t(
                   isManga
                     ? 'createStory.basicInfoNoteManga'

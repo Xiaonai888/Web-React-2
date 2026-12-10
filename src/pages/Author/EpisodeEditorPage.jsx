@@ -1,5 +1,6 @@
 import AuthorCreationGuide from '../../components/author/creation-guide/AuthorCreationGuide.jsx'
 import { getMangaGuideSteps } from '../../components/author/creation-guide/mangaGuideSteps.mjs'
+import { getNovelGuideSteps } from '../../components/author/creation-guide/novelGuideSteps.mjs'
 import { isGuidePending } from '../../components/author/creation-guide/creationGuideProgress.mjs'
 import { useStoryPublishAgreementGate } from '../../components/author/StoryPublishAgreementModal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -1904,10 +1905,11 @@ function Step({ number, title, active }) {
   )
 }
 
-function ToolButton({ Icon, label, onClick, active = false, disabled = false }) {
+function ToolButton({ Icon, label, onClick, active = false, disabled = false, guideAnchor }) {
   return (
     <button
       type="button"
+      data-creation-guide={guideAnchor}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       disabled={disabled}
@@ -3506,12 +3508,12 @@ const canSave =
 
   return (
     <>
-      {creationGuideType === 'manga' ? (
+      {['manga', 'novel'].includes(creationGuideType) ? (
         <AuthorCreationGuide
           enabled={!languagePickerOpen && !activeHint && !releasePickerOpen && !schedulePickerOpen && !previewOpen}
-          type="manga"
+          type={creationGuideType}
           stage="publish"
-          steps={getMangaGuideSteps('publish', getDisplayLanguageId(), { showStorySettings: Boolean(showStorySettings) })}
+          steps={(creationGuideType === 'manga' ? getMangaGuideSteps : getNovelGuideSteps)('publish', getDisplayLanguageId(), { showStorySettings: Boolean(showStorySettings) })}
         />
       ) : null}
       <EpisodeLocalPreview
@@ -4202,9 +4204,10 @@ function EpisodeEditorSession() {
   const displayLanguageId = getDisplayLanguageId()
 
   const isManga = storyType === 'manga'
+  const isNovel = storyType === 'novel'
   const [, refreshCreationGuide] = useState(0)
   useEffect(() => {
-    if (!isManga || isEditMode) return undefined
+    if ((!isManga && !isNovel) || isEditMode) return undefined
     const update = () => refreshCreationGuide(value => value + 1)
     window.addEventListener('shadow-author-creation-guide-change', update)
     window.addEventListener('storage', update)
@@ -4212,7 +4215,7 @@ function EpisodeEditorSession() {
       window.removeEventListener('shadow-author-creation-guide-change', update)
       window.removeEventListener('storage', update)
     }
-  }, [isManga, isEditMode])
+  }, [isManga, isNovel, isEditMode])
   const hasServerEpisode = Boolean(currentEpisodeId || editEpisodeId)
   const plainContent = useMemo(() => episodeHtmlToPlainText(content), [content])
   const characterCount = plainContent.length
@@ -6451,6 +6454,13 @@ const handleEditorCompositionEnd = (event) => {
     }
   }
 
+  const showNovelCreationGuide = isNovel && !isEditMode && !pageLoading && !loading && Boolean(storyRecord) &&
+    !localRecoveryOpen && !showExitModal && !episodeDetailsOpen && !cropOpen &&
+    !publishSettingsOpen && !successOpen && !toast && !inlineImageUploading &&
+    !authorWordsOpen && !youtubeSheetOpen && !cleanModalOpen && !findReplaceOpen &&
+    !smartFindReplaceOpen && !dictionaryReviewOpen && !dictionaryOwnSettingsOpen &&
+    isGuidePending('novel', 'editor')
+
   return (
   <div
     className={`min-h-screen bg-[var(--shadow-bg-surface)] pb-0 sm:bg-[var(--shadow-bg-soft)] ${
@@ -6469,6 +6479,14 @@ const handleEditorCompositionEnd = (event) => {
         steps={isGuidePending('manga', 'editor')
           ? getMangaGuideSteps('editor', displayLanguageId, { minPages: MANGA_MIN_PUBLISH_PAGES, maxPages: MANGA_MAX_PAGES })
           : mangaPages.length > 0 ? getMangaGuideSteps('pages', displayLanguageId) : []}
+      />
+    ) : null}
+    {showNovelCreationGuide ? (
+      <AuthorCreationGuide
+        enabled
+        type="novel"
+        stage="editor"
+        steps={getNovelGuideSteps('editor', displayLanguageId)}
       />
     ) : null}
     {isManga && mangaUploadPending ? (
@@ -6553,7 +6571,7 @@ const handleEditorCompositionEnd = (event) => {
 />
 {agreementModal}
       <PublishSettingsSheet
-        creationGuideType={isManga && !isEditMode ? 'manga' : null}
+        creationGuideType={!isEditMode && (isManga || isNovel) ? storyType : null}
         open={publishSettingsOpen}
         episodeTitle={episodeTitle}
         previewDraft={isManga
@@ -6730,7 +6748,7 @@ releaseOption={releaseOption}
             <i className="fa-solid fa-chevron-left text-[16px]" />
           </button>
 
-          <div className="min-w-0 flex-1">
+          <div data-creation-guide="novel-count-save" className="min-w-0 flex-1">
             <div className="truncate text-[12px] font-bold text-[var(--shadow-text-secondary)]">
               {isManga
                 ? getDisplayText('episodeEditor.pageCount', { count: completedMangaPages.length.toLocaleString(getDisplayLanguageId()) })
@@ -6960,6 +6978,7 @@ releaseOption={releaseOption}
                 <div className="hidden items-center gap-2 border-b border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] py-2 md:sticky md:top-[57px] md:z-40 md:-mx-4 md:flex md:px-4">
   <ToolButton
     Icon={Bold}
+    guideAnchor="novel-basic-tools"
     label={getDisplayText('episodeEditor.bold')}
     active={boldActive}
     onClick={() => runEditorCommand('bold')}
@@ -6987,6 +7006,7 @@ releaseOption={releaseOption}
    {storyType === 'novel' ? (
   <ToolButton
     Icon={UserRound}
+    guideAnchor="novel-author-words"
     label="Author Words"
     active={Boolean(authorWords.trim())}
     onClick={openAuthorWords}
@@ -6995,6 +7015,7 @@ releaseOption={releaseOption}
 
 <ToolButton
   Icon={ImageIcon}
+  guideAnchor="novel-image"
   label="Insert image"
   disabled={inlineImageUploading}
     onClick={() => {
@@ -7005,23 +7026,27 @@ releaseOption={releaseOption}
 
   <ToolButton
   Icon={WandSparkles}
+  guideAnchor="novel-ai"
   label="AI Space"
   onClick={() => setCleanModalOpen(true)}
 />
 
 <ToolButton
   Icon={Link}
+  guideAnchor="novel-youtube"
   label="YouTube video"
   onClick={openYouTubeSheet}
 />
 
 <ToolButton
   Icon={Search}
+    guideAnchor="novel-find"
     label="Find and Replace"
     onClick={() => setFindReplaceOpen(true)}
   />
 </div>
                 <div
+                  data-creation-guide="novel-writing"
                   ref={bindProofreadingEditor}
                   contentEditable
                   spellCheck={storyLanguage === 'English' && !proofreading.state.settings.languages.en}
@@ -7090,11 +7115,12 @@ releaseOption={releaseOption}
                   onChange={(event) => handleInlineImagePick(event.target.files?.[0] || null)}
                 />
 
-                {editorFocused ? (
+                {editorFocused || showNovelCreationGuide ? (
                   <div className="fixed inset-x-0 bottom-0 z-[90] bg-[var(--shadow-bg-surface)] pb-[env(safe-area-inset-bottom)] md:hidden">
                     <div className="mx-auto flex max-w-5xl items-center gap-2 overflow-x-auto bg-[var(--shadow-bg-surface)] px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                       <ToolButton
   Icon={Bold}
+  guideAnchor="novel-basic-tools"
   label={getDisplayText('episodeEditor.bold')}
   active={boldActive}
   onClick={() => runEditorCommand('bold')}
@@ -7122,6 +7148,7 @@ releaseOption={releaseOption}
 {storyType === 'novel' ? (
   <ToolButton
     Icon={UserRound}
+    guideAnchor="novel-author-words"
     label="Author Words"
     active={Boolean(authorWords.trim())}
     onClick={openAuthorWords}
@@ -7130,6 +7157,7 @@ releaseOption={releaseOption}
 
 <ToolButton
   Icon={ImageIcon}
+  guideAnchor="novel-image"
   label="Insert image"
   disabled={inlineImageUploading}
   onClick={() => {
@@ -7140,18 +7168,21 @@ releaseOption={releaseOption}
 
 <ToolButton
   Icon={WandSparkles}
+  guideAnchor="novel-ai"
   label="AI Space"
   onClick={() => setCleanModalOpen(true)}
 />
 
 <ToolButton
   Icon={Link}
+  guideAnchor="novel-youtube"
   label="YouTube video"
   onClick={openYouTubeSheet}
 />
 
 <ToolButton
   Icon={Search}
+  guideAnchor="novel-find"
   label="Find and Replace"
   onClick={() => setFindReplaceOpen(true)}
 />
