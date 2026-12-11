@@ -9,6 +9,8 @@ import { getReaderSessionIdentity, isActiveReaderSession } from '../../utils/rea
 import { startCharacterQueue, listCharacterJobs, subscribeCharacterJobs, retryCharacterJob, recoverCharacterJob } from '../../utils/authorCharacterSaveQueue'
 import { CHARACTER_POLICY } from '../../utils/authorCharacterRules'
 import { fetchAuthorCharacters, deleteAuthorCharacter, purchaseAuthorCharacterSlots } from '../../services/authorCharacter.service'
+import { rememberedCharacterList, readRegistrationCache, loadRegistrationCache, invalidateRegistrationCache, rememberRegistrationView } from '../../services/characterRegistrationCache.mjs'
+import useRegistrationScroll from '../../services/useRegistrationScroll.js'
 import AuthorCharacterForm from '../../components/author/characters/AuthorCharacterForm'
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import OwnerCharacterImage from '../../components/author/characters/OwnerCharacterImage'
@@ -134,13 +136,14 @@ function AuthenticatedAuthorCharacterRegistration() {
   const language = String(getDisplayLanguageId() || 'en').toLowerCase().split(/[-_]/)[0]
   const [addDescription, buyDescription] = actionCopy[language === 'kh' ? 'km' : language] || actionCopy.en
   const token = useRef(getAuthToken()).current
-  const [items,setItems] = useState([]), [quota,setQuota] = useState(null)
+  const [initialList] = useState(()=>rememberedCharacterList(token))
+  const [items,setItems] = useState(initialList.items), [quota,setQuota] = useState(initialList.quota)
   const [query,setQuery] = useState('')
   const searchInput = useRef(null)
   const clearSearchLabel = ({en:'Clear search',km:'សម្អាតការស្វែងរក',kh:'សម្អាតការស្វែងរក',zh:'清除搜索',ja:'検索をクリア',ko:'검색 지우기'})[language] || 'Clear search'
   const [searchRequest,setSearchRequest] = useState({term:'',page:1})
   const [searchResult,setSearchResult] = useState({items:[],more:false,loading:true,error:'',term:''})
-  const [page,setPage] = useState(1), [more,setMore] = useState(false), [loading,setLoading] = useState(true), [error,setError] = useState(''), [revision,setRevision] = useState(0)
+  const [page,setPage] = useState(initialList.page), [more,setMore] = useState(initialList.more), [loading,setLoading] = useState(!initialList.quota), [error,setError] = useState(''), [revision,setRevision] = useState(0)
   const [editor,setEditor] = useState(null), [detail,setDetail] = useState(null), [purchase,setPurchase] = useState(null), [busy,setBusy] = useState(false)
   const [pending,setPending] = useState(()=>readPending(token)), [purchaseError,setPurchaseError] = useState('')
   const mutation = useRef(null), mutationLock = useRef(false)
@@ -160,7 +163,7 @@ function AuthenticatedAuthorCharacterRegistration() {
     const unsubscribe=subscribeCharacterJobs(event=>{
       if(closed || event.owner!==owner || !isActiveReaderSession(token))return
       void reload()
-      if(event.type==='saved'){setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
+      if(event.type==='saved'){invalidateRegistrationCache(token,['characters','structures','draft-details','image']);setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
     })
     void reload();startCharacterQueue(token)
     return()=>{closed=true;unsubscribe()}
@@ -176,7 +179,7 @@ function AuthenticatedAuthorCharacterRegistration() {
     }catch{if(isActiveReaderSession(token))setJobError(text('failed'))}
     finally{if(isActiveReaderSession(token))setJobAction(false)}
   }
-  const refresh = () => {setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
+  const refresh = () => {invalidateRegistrationCache(token,['characters']);setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
   const searchWasOpen = useRef(searchOpen)
   const searchParamsFor = open => {
     const params = new URLSearchParams(location.search)
@@ -224,10 +227,25 @@ function AuthenticatedAuthorCharacterRegistration() {
     return()=>controller.abort()
   },[searchOpen,searchRequest,revision,token])
   useEffect(()=>{
-    const controller = new AbortController();setLoading(true);setError('');if(page===1){setItems([]);setMore(false);setQuota(null)}
-    fetchAuthorCharacters({search:'',page,signal:controller.signal,token}).then(data=>{if(controller.signal.aborted)return;setQuota(data.quota);setItems(old=>page===1?data.items:[...new Map([...old,...data.items].map(item=>[item.id,item])).values()]);setMore(data.has_more===true)}).catch(err=>{if(!controller.signal.aborted)setError(err.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    const controller=new AbortController(), signal=controller.signal
+    setLoading(!readRegistrationCache(token,'characters',page));setError('')
+    async function load(){
+      let rows=[], latest=null, actual=1
+      for(let p=1;p<=page;p++){
+        latest=await loadRegistrationCache(token,'characters',p,sharedSignal=>fetchAuthorCharacters({search:'',page:p,signal:sharedSignal,token}),{signal})
+        if(signal.aborted)return
+        rows=[...new Map([...rows,...latest.items].map(item=>[item.id,item])).values()];actual=p
+        if(!latest.has_more)break
+      }
+      if(signal.aborted||!latest)return
+      setItems(rows);setQuota(latest.quota);setMore(latest.has_more===true)
+      rememberRegistrationView(token,'characters',{page:actual})
+      if(actual!==page)setPage(actual)
+    }
+    void load().catch(err=>{if(!signal.aborted)setError(err.name==='AbortError'?text('failed'):(err.message||text('failed')))}).finally(()=>{if(!signal.aborted)setLoading(false)})
     return()=>controller.abort()
   },[page,revision,token])
+  useRegistrationScroll(token,'characters',!searchOpen&&!detail&&!editor,!!quota)
   useEffect(()=>()=>mutation.current?.abort(),[token])
   useEffect(()=>{setEditor(null);setDetail(null);setPurchase(null);setPurchaseError('');setPending(readPending(token));setBusy(false)},[token])
   const runMutation = async fn => {if(mutationLock.current)return;mutationLock.current=true;setBusy(true);setError('');const controller=new AbortController();mutation.current=controller;try{await fn(controller.signal);if(!controller.signal.aborted)refresh()}catch(err){if(!controller.signal.aborted)setError(err.message||text('failed'))}finally{mutationLock.current=false;if(!controller.signal.aborted)setBusy(false)}}

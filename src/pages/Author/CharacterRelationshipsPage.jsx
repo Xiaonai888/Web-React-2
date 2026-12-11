@@ -8,6 +8,8 @@ import { getAuthToken } from '../../config/api'
 import { isActiveReaderSession } from '../../utils/readerActiveAccount'
 import { CR_ROOT, CR_PATH, CR_POLICY, crEditorPath, crLabelsPath, crText } from '../../utils/characterRelationshipRules'
 import { fetchStructures, deleteStructure } from '../../services/characterRelationships.service'
+import { readRegistrationCache, loadRegistrationCache, invalidateRegistrationCache, subscribeRegistrationCache, readRegistrationView, rememberRegistrationView } from '../../services/characterRegistrationCache.mjs'
+import useRegistrationScroll from '../../services/useRegistrationScroll.js'
 import { DraftLibraryCard, DraftLibraryPage, draftCopy, useWorkspaceDraftLibrary, StructureCoverArt, useStructureCovers } from '../../components/author/characters/relationships/WorkspaceLibrary.jsx'
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import RelationshipSlotPurchase, { readPendingRelationshipPurchase } from '../../components/author/characters/relationships/RelationshipSlotPurchase'
@@ -26,21 +28,31 @@ function Relationships() {
   const navigate=useNavigate();const [params]=useSearchParams();useDisplayTranslation();const language=getDisplayLanguageId(),text=crText(language),dt=draftCopy(language)
   const draftsView=params.get('view')==='drafts'
   const token=useRef(getAuthToken()).current
-  const [page,setPage]=useState(1),[reload,setReload]=useState(0),[data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[purchase,setPurchase]=useState(false),[menu,setMenu]=useState(false),[searchOpen,setSearchOpen]=useState(false)
+  const [initialPage]=useState(()=>Math.max(1,Number(readRegistrationView(token,'structures')?.page)||1))
+  const [initialData]=useState(()=>readRegistrationCache(token,'structures',initialPage)?.value||null)
+  const [page,setPage]=useState(initialPage),[reload,setReload]=useState(0),[data,setData]=useState(initialData),[loading,setLoading]=useState(!initialData),[error,setError]=useState(''),[busy,setBusy]=useState(false),[purchase,setPurchase]=useState(false),[menu,setMenu]=useState(false),[searchOpen,setSearchOpen]=useState(false)
   const locked=useRef(false),alive=useRef(false)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
+  useEffect(()=>subscribeRegistrationCache(token,['structures'],()=>setReload(n=>n+1)),[token])
   useEffect(()=>{setMenu(false);setSearchOpen(false)},[draftsView])
   useEffect(()=>{
     if(draftsView)return
-    const controller=new AbortController();setLoading(true);setError('');setData(null)
-    fetchStructures({page,token,signal:controller.signal}).then(result=>{if(!controller.signal.aborted)setData(result)}).catch(e=>{if(!controller.signal.aborted)setError(e.message||text('failed'))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+    const controller=new AbortController(), signal=controller.signal
+    const cached=readRegistrationCache(token,'structures',page)
+    setData(cached?.value||null);setLoading(!cached);setError('')
+    loadRegistrationCache(token,'structures',page,sharedSignal=>fetchStructures({page,token,signal:sharedSignal}),{signal}).then(result=>{
+      if(signal.aborted)return
+      if(!result.items.length&&page>1){setPage(p=>p-1);return}
+      setData(result);rememberRegistrationView(token,'structures',{page})
+    }).catch(e=>{if(!signal.aborted)setError(e.name==='AbortError'?text('failed'):(e.message||text('failed')))}).finally(()=>{if(!signal.aborted)setLoading(false)})
     return()=>controller.abort()
   },[page,reload,token,draftsView])
   const covers=useStructureCovers(draftsView?[]:data?.items||[],token,reload)
   const library=useWorkspaceDraftLibrary({token,reload})
   const quota=data?.quota, full=quota&&quota.used>=quota.limit, hardLimit=full&&quota.limit>=CR_POLICY.maxStructures
   const pending=Boolean(readPendingRelationshipPurchase('structure',null,token))
-  const refresh=()=>setReload(x=>x+1)
+  useRegistrationScroll(token,'structures',!draftsView,!!data)
+  const refresh=()=>{invalidateRegistrationCache(token,['structures','drafts','covers','draft-details']);setReload(x=>x+1)}
   function add(){if(!quota||busy||loading||!isActiveReaderSession(token))return;if(pending||(full&&!hardLimit))setPurchase(true);else if(!full)navigate(crEditorPath(null))}
   function openDraft(row){if(!isActiveReaderSession(token)||row.blocked)return;const query=new URLSearchParams({from:'drafts',draft:row.id});navigate(`${crEditorPath(null)}?${query.toString()}`)}
   async function remove(item){
