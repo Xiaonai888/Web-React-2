@@ -13,7 +13,7 @@ export function readPendingRelationshipPurchase(kind, id=null, token=getAuthToke
   try {const key=pendingKey(token,kind,id);const value=key&&localStorage.getItem(key);return crId(value)?value:null} catch {return null}
 }
 // Never auto-debit. Persist the request ID before sending; uncertain responses reuse it.
-export default function RelationshipSlotPurchase({kind,structureId=null,text,onClose,onPurchased,onFreeSlotAvailable=onClose}) {
+export default function RelationshipSlotPurchase({kind,structureId=null,text,onClose,onPurchased,onFreeSlotAvailable=onClose,onLimit=onClose}) {
   const token=useRef(getAuthToken()).current
   const [pending,setPending]=useState(()=>readPendingRelationshipPurchase(kind,structureId,token))
   const [info,setInfo]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0)
@@ -43,10 +43,10 @@ export default function RelationshipSlotPurchase({kind,structureId=null,text,onC
       if(alive.current){setPending(null);onPurchased()}
     } catch(e) {
       // SQL checks an existing receipt FIRST. This specific rejection confirms
-      // the request has no receipt and an existing free slot can be used instead.
-      if(e.code==='CR_FREE_SLOT_AVAILABLE' && id && isActiveReaderSession(token)){
+      // the request has no receipt: either a free slot exists or the hard cap was reached.
+      if(['CR_FREE_SLOT_AVAILABLE','CR_SLOT_LIMIT'].includes(e.code) && id && isActiveReaderSession(token)){
         try {const key=pendingKey(token,kind,structureId);if(localStorage.getItem(key)===id)localStorage.removeItem(key)} catch {}
-        if(alive.current){setPending(null);onFreeSlotAvailable()}
+        if(alive.current){setPending(null);if(e.code==='CR_SLOT_LIMIT')onLimit();else onFreeSlotAvailable()}
       } else if(alive.current&&isActiveReaderSession(token))setError(e.message||text('failed'))
     } finally {running.current=false;if(alive.current)setBusy(false)}
   }
