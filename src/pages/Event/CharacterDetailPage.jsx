@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom'
 import { ChevronLeft, ChevronDown, ChevronUp } from 'lucide-react'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { getAuthToken } from '../../config/api'
@@ -65,6 +65,33 @@ function ExpandableText({title,value,lines,more,less}){
     {overflow&&<button ref={toggle} type="button" aria-expanded={expanded} aria-controls={contentId} onClick={()=>expanded?collapse():setExpanded(true)} className="mt-2 inline-flex min-h-8 items-center gap-1 text-sm font-medium text-[#7945E7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">{expanded?less:more}{expanded?<ChevronUp size={16}/>:<ChevronDown size={16}/>}</button>}
   </section>
 }
+function CharacterBackButton({ label }) {
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  const back = () => {
+    if (
+      location.state?.fromCharacterEvent === true &&
+      window.history.state?.idx > 0
+    ) {
+      navigate(-1)
+    } else {
+      navigate(CHARACTER_EVENT_PATH, { replace: true })
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={backClass}
+      onClick={back}
+      aria-label={label}
+    >
+      <ChevronLeft size={26} strokeWidth={2.2}/>
+    </button>
+  )
+}
+
 export default function CharacterDetailPage() {
   const { id } = useParams()
   const sessionKey = useCharacterSessionKey()
@@ -79,7 +106,10 @@ export default function CharacterDetailPage() {
   }, [])
   return sessionKey ? <AuthenticatedCharacterDetail key={JSON.stringify([sessionKey,id])} id={id} /> : (
     <main className="mx-auto min-h-screen max-w-[760px] space-y-4 px-4 pb-8">
-      <header className="-ml-3 flex min-h-14 items-center gap-2"><Link className={backClass} to={CHARACTER_EVENT_PATH} aria-label={t('characterDiscovery.back')}><ChevronLeft size={26} strokeWidth={2.2}/></Link><h1 className="font-bold">{title}</h1></header>
+      <header className="-ml-3 flex min-h-14 items-center gap-2">
+  <CharacterBackButton label={t('characterDiscovery.back')}/>
+  <h1 className="font-bold">{title}</h1>
+</header>
       <CharacterAccountNotice />
     </main>
   )
@@ -106,13 +136,7 @@ function AuthenticatedCharacterDetail({ id }) {
   return <main className="min-h-screen w-full bg-[var(--shadow-bg-surface)] text-[var(--shadow-text-primary)]">
     <div className="mx-auto max-w-[760px] px-4 pb-8">
       <header className="-ml-3 flex min-h-14 items-center gap-2">
-  <Link
-    className={backClass}
-    to={CHARACTER_EVENT_PATH}
-    aria-label={text('back')}
-  >
-    <ChevronLeft size={26} strokeWidth={2.2}/>
-  </Link>
+  <CharacterBackButton label={text('back')}/>
   <h1 className="font-bold">{title}</h1>
 </header>
       {loading?<p className="py-10 text-center text-sm opacity-70">{text('loading')}</p>:[401,403].includes(state.error?.status)?<CharacterAccountNotice forbidden={state.error.status===403}/>:!c?<div role="alert" className="py-10 text-center text-sm">{text(state.error?.status===404?'notFound':'failed')}{state.error?.status!==404&&<button type="button" className="ml-2 underline" onClick={()=>setRevision(x=>x+1)}>{text('retry')}</button>}</div>:<div className="space-y-5">
