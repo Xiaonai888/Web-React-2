@@ -1,4 +1,5 @@
 import {id,integer,draftError} from './workspaceDraftModel.mjs'
+import { invalidateRegistrationCache } from '../../../../services/characterRegistrationCache.mjs'
 // Mounted in the existing authenticated owner router.
 // No bearer token, signed media grant or storage key is written into IndexedDB.
 // Back off only for read-only graph pages. Never automatically repeat a mutation.
@@ -21,7 +22,10 @@ export function createWorkspaceDraftApi({baseUrl,token,isActive,fetchImpl=global
   function active(){if(!token||!isActive(token))throw draftError('CR_LOGIN_REQUIRED','Account changed. Please sign in again.')}
   async function request(path,{method='GET',body,signal}={}){
     active();const response=await fetchImpl(root+path,{method,signal,cache:'no-store',redirect:'error',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});active();const data=await response.json().catch(()=>null);active()
-    if(!response.ok||data?.ok!==true)throw Object.assign(draftError(data?.code||'CR_SERVICE_UNAVAILABLE',data?.message||'Workspace request not confirmed.'),{status:response.status,...(response.status===429?{retryDelayMs:retryDelay(response)}:{})});return data
+    if(!response.ok||data?.ok!==true)throw Object.assign(draftError(data?.code||'CR_SERVICE_UNAVAILABLE',data?.message||'Workspace request not confirmed.'),{status:response.status,...(response.status===429?{retryDelayMs:retryDelay(response)}:{})});
+    if(method==='PUT'||method==='DELETE')invalidateRegistrationCache(token,['drafts','draft-details'])
+    if(method==='POST'&&path.endsWith('/publish'))invalidateRegistrationCache(token,['structures','drafts','covers','draft-details'])
+    return data
   }
   async function base(x,page=1,signal){
     const path=`/structures/${id(x)}/base?page=${integer(page,1,500)}`

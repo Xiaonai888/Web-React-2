@@ -8,17 +8,29 @@ import { listNewDrafts, mergeNewDrafts, loadStructureCovers, validateSelectedDra
 import { needsSync } from './workspaceDraftModel.mjs'
 import { replayWorkspaceGraph } from './workspaceGraphReplay.mjs'
 import { createWorkspaceCoverApi } from './workspaceCoverTransport.mjs'
+import { readRegistrationCache, loadRegistrationCache, invalidateRegistrationCache, subscribeRegistrationCache, COVER_TTL, readRegistrationView, rememberRegistrationView } from '../../../../services/characterRegistrationCache.mjs'
+import useRegistrationScroll from '../../../../services/useRegistrationScroll.js'
 
 export function useStructureCovers(items, token, reload){
-  const key=items.map(x=>x.id).join(',')
-  const [state,setState]=useState(null)
+  const ids=items.map(x=>x.id).join(',')
+  const key=JSON.stringify(items.map(x=>[x.id,x.revision]))
+  const [state,setState]=useState(()=>{const c=readRegistrationCache(token,'covers',key,COVER_TTL);return c?.fresh?{key,token,reload,urls:c.value}:null})
   useEffect(()=>{
-    if(!key)return
-    const controller=new AbortController();let running=false
-    async function refresh(){if(running)return;running=true;try{const urls=await loadStructureCovers({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession,structureIds:key.split(','),signal:controller.signal});if(!controller.signal.aborted)setState({key,token,reload,urls})}catch{if(!controller.signal.aborted)setState({key,token,reload,urls:{}})}finally{running=false}}
-    void refresh();const timer=setInterval(refresh,240000)
-    return()=>{controller.abort();clearInterval(timer)}
-  },[key,token,reload])
+    if(!ids)return
+    const controller=new AbortController();let timer
+    async function refresh(){
+      try{
+        const urls=await loadRegistrationCache(token,'covers',key,signal=>loadStructureCovers({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession,structureIds:ids.split(','),signal}),{ttl:COVER_TTL,signal:controller.signal})
+        if(controller.signal.aborted)return
+        setState({key,token,reload,urls})
+        const age=readRegistrationCache(token,'covers',key,COVER_TTL)?.age||0
+        timer=setTimeout(refresh,Math.max(1000,COVER_TTL-age))
+      }catch{if(!controller.signal.aborted)setState({key,token,reload,urls:{}})}
+    }
+    void refresh();return()=>{controller.abort();clearTimeout(timer)}
+  },[key,ids,token,reload])
+  const cached=readRegistrationCache(token,'covers',key,COVER_TTL)
+  if(cached?.fresh)return cached.value
   return state?.key===key&&state.token===token&&state.reload===reload?state.urls:{}
 }
 export function StructureCoverArt({url,fallback}){
@@ -41,14 +53,17 @@ function memberCount(operations){
   try{return replayWorkspaceGraph({complete:true,revision:null,limit:100,items:[],connections:[]},operations,{availableIds:operations.filter(o=>o.action==='add').map(o=>o.character_id)}).items.length}catch{return null}
 }
 export function useWorkspaceDraftLibrary({token,reload}){
-  const [state,setState]=useState(initial),[retry,setRetry]=useState(0)
+  const [state,setState]=useState(()=>readRegistrationCache(token,'drafts','library')?.value||initial),[retry,setRetry]=useState(0)
+  useEffect(()=>subscribeRegistrationCache(token,['drafts','draft-details'],()=>setRetry(n=>n+1)),[token])
   const api=useMemo(()=>createWorkspaceDraftApi({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession}),[token])
   const coverApi=useMemo(()=>createWorkspaceCoverApi({baseUrl:API_BASE_URL,token,isActive:isActiveReaderSession}),[token])
   useEffect(()=>{
-    const c=new AbortController();const store=createWorkspaceLocalStore();setState(s=>({...s,loading:true,failed:false}))
-    async function load(){
-      const results=await Promise.allSettled([Promise.resolve().then(()=>store.read(workspaceLocalKey(String(getReaderSessionIdentity(token)?.userId||''),null))),listNewDrafts(api,c.signal)])
-      if(c.signal.aborted||!isActiveReaderSession(token))return
+    const c=new AbortController();const store=createWorkspaceLocalStore()
+    const cached=readRegistrationCache(token,'drafts','library')
+    if(cached)setState(cached.value);else setState(s=>({...s,loading:!s.rows.length,failed:false}))
+    async function load(signal){
+      const results=await Promise.allSettled([Promise.resolve().then(()=>store.read(workspaceLocalKey(String(getReaderSessionIdentity(token)?.userId||''),null))),listNewDrafts(api,signal)])
+      if(signal.aborted||!isActiveReaderSession(token))throw new DOMException('Canceled','AbortError')
       const local=results[0].status==='fulfilled'?results[0].value:null,remote=results[1].status==='fulfilled'?results[1].value:[]
       const rows=mergeNewDrafts(local,remote).map(row=>{
         if(!row.local)return row
@@ -57,11 +72,16 @@ export function useWorkspaceDraftLibrary({token,reload}){
         return {...row,version:d.version,synced,memberCount:memberCount(d.content?.operations),coverId:d.content?.cover_id}
       })
       rows.sort((a,b)=>stamp(b.updated_at)-stamp(a.updated_at)||a.id.localeCompare(b.id))
-      setState({rows,failed:results.some(x=>x.status==='rejected'),loading:false})
+      const result={rows,failed:results.some(x=>x.status==='rejected'),loading:false}
+      if(result.failed)throw Object.assign(new Error('Could not load all drafts.'),{partial:result})
+      return result
     }
-    void load();return()=>c.abort()
+    loadRegistrationCache(token,'drafts','library',load,{signal:c.signal}).then(result=>{if(!c.signal.aborted)setState(result)}).catch(error=>{
+      if(c.signal.aborted)return
+      setState(old=>({...((cached||old.rows.length)?old:(error.partial||old)),failed:true,loading:false}))
+    });return()=>c.abort()
   },[api,token,reload,retry])
-  return {...state,api,coverApi,loadVersion:`${reload}:${retry}`,refresh:()=>setRetry(n=>n+1)}
+  return {...state,token,api,coverApi,loadVersion:`${reload}:${retry}`,refresh:()=>{invalidateRegistrationCache(token,['drafts','draft-details']);setRetry(n=>n+1)}}
 }
 export function DraftLibraryCard({library,language,onOpen}){
   const t=draftCopy(language)
@@ -77,29 +97,37 @@ function formatDate(value,language){const n=stamp(value);if(!n)return '';try{ret
 function useDraftDetails(rows,library){
   const [state,setState]=useState({key:'',items:{}})
   const key=JSON.stringify([library.loadVersion,rows.map(r=>[r.id,r.version,r.updated_at,r.local,r.coverId])])
-  const {api,coverApi}=library
+  const {api,coverApi,token}=library
+  const rowKey=row=>JSON.stringify([row.id,row.version,row.updated_at,row.local,row.coverId])
+  const cachedItems=()=>Object.fromEntries(rows.flatMap(row=>{const c=readRegistrationCache(token,'draft-details',rowKey(row),COVER_TTL);return c?.fresh?[[row.id,c.value]]:[]}))
   useEffect(()=>{
-    const c=new AbortController();const snapshot=rows.slice();let cursor=0;setState({key,items:{}})
+    const c=new AbortController();const snapshot=rows.slice();let cursor=0;setState({key,items:cachedItems()})
     async function worker(){while(!c.signal.aborted&&cursor<snapshot.length){
-      const row=snapshot[cursor++];let details={memberCount:row.memberCount??null,coverUrl:'',failed:false}
+      const row=snapshot[cursor++];let details
       try{
-        let coverId=row.coverId
-        if(!row.local){const result=await api.get(row.id,c.signal);const draft=validateSelectedDraft(result.draft,row.id);details.memberCount=memberCount(draft.operations);coverId=draft.cover_id}
-        if(coverId&&!c.signal.aborted){try{const cover=await coverApi.get(coverId,c.signal);details.coverUrl=cover.media?.url||''}catch{/* use fallback art */}}
-      }catch{details.failed=true}
+        details=await loadRegistrationCache(token,'draft-details',rowKey(row),async signal=>{
+          const value={memberCount:row.memberCount??null,coverUrl:'',failed:false};let coverId=row.coverId
+          if(!row.local){const result=await api.get(row.id,signal);const draft=validateSelectedDraft(result.draft,row.id);value.memberCount=memberCount(draft.operations);coverId=draft.cover_id}
+          if(coverId&&!signal.aborted){try{const cover=await coverApi.get(coverId,signal);value.coverUrl=cover.media?.url||''}catch{/* fallback artwork; keep verified member count */}}
+          return value
+        },{ttl:COVER_TTL,signal:c.signal})
+      }catch{details={memberCount:row.memberCount??null,coverUrl:'',failed:true}}
       if(!c.signal.aborted)setState(s=>s.key===key?{key,items:{...s.items,[row.id]:details}}:s)
     }}
     void worker();void worker();return()=>c.abort()
-  },[key,api,coverApi])
-  return state.key===key?state.items:{}
+  },[key,api,coverApi,token])
+  return state.key===key?state.items:cachedItems()
 }
 export function DraftLibraryPage({library,language,token,onOpen,disabled=false,searchOpen=false,onCloseSearch}){
-  const t=draftCopy(language),[query,setQuery]=useState(''),[page,setPage]=useState(1),[deleting,setDeleting]=useState(false),[error,setError]=useState('')
+  const t=draftCopy(language),[query,setQuery]=useState(''),[page,setPage]=useState(()=>Math.max(1,Number(readRegistrationView(token,'drafts')?.page)||1)),[deleting,setDeleting]=useState(false),[error,setError]=useState('')
   const lock=useRef(false),alive=useRef(false)
   useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[])
-  useEffect(()=>{if(!searchOpen){setQuery('');setPage(1)}},[searchOpen])
+  const wasSearching=useRef(searchOpen)
+  useEffect(()=>{if(!searchOpen&&wasSearching.current){setQuery('');setPage(Math.max(1,Number(readRegistrationView(token,'drafts')?.page)||1))}wasSearching.current=searchOpen},[searchOpen,token])
   const filtered=library.rows.filter(row=>(row.name||t[1]).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)),current=Math.min(page,pages),visible=filtered.slice((current-1)*PAGE_SIZE,current*PAGE_SIZE)
+  useEffect(()=>{if(!searchOpen&&!library.loading&&!library.failed)rememberRegistrationView(token,'drafts',{page:current})},[token,current,searchOpen,library.loading,library.failed])
+  useRegistrationScroll(token,'drafts',!searchOpen,!library.loading)
   const details=useDraftDetails(library.loading?[]:visible,library)
   async function remove(row){
     if(lock.current||disabled||library.loading||!isActiveReaderSession(token))return
