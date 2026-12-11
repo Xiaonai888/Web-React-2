@@ -105,7 +105,16 @@ function AuthenticatedCharacterDetail({ id }) {
   const loading=state.id!==id||state.loading
   return <main className="min-h-screen w-full bg-[var(--shadow-bg-surface)] text-[var(--shadow-text-primary)]">
     <div className="mx-auto max-w-[760px] px-4 pb-8">
-      <header className="-ml-3 flex min-h-14 items-center gap-2"><Link className={backClass} to={CHARACTER_EVENT_PATH} aria-label={text('back')}><ChevronLeft size={26} strokeWidth={2.2}/></Link><h1 className="font-bold">{title}</h1><button type="button" disabled={loading} className="ml-auto text-xs underline disabled:opacity-50" onClick={()=>setRevision(x=>x+1)}>{text('retry')}</button></header>
+      <header className="-ml-3 flex min-h-14 items-center gap-2">
+  <Link
+    className={backClass}
+    to={CHARACTER_EVENT_PATH}
+    aria-label={text('back')}
+  >
+    <ChevronLeft size={26} strokeWidth={2.2}/>
+  </Link>
+  <h1 className="font-bold">{title}</h1>
+</header>
       {loading?<p className="py-10 text-center text-sm opacity-70">{text('loading')}</p>:[401,403].includes(state.error?.status)?<CharacterAccountNotice forbidden={state.error.status===403}/>:!c?<div role="alert" className="py-10 text-center text-sm">{text(state.error?.status===404?'notFound':'failed')}{state.error?.status!==404&&<button type="button" className="ml-2 underline" onClick={()=>setRevision(x=>x+1)}>{text('retry')}</button>}</div>:<div className="space-y-5">
         <section className="flex items-start gap-4 border-b border-[var(--shadow-border)] pb-5">
           <button type="button" className="w-28 shrink-0 overflow-hidden rounded-xl bg-[var(--shadow-bg-soft)] sm:w-40" onClick={()=>setPhoto({id,media:c.profile_media})}><PrivateCharacterImage className="aspect-[3/4] w-full object-contain" media={c.profile_media} alt={c.name}/></button>
