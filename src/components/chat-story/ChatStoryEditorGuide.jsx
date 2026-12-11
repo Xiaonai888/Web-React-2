@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import {
+  finishGuideStage,
+  skipAllGuideStages,
+} from '../author/creation-guide/creationGuideProgress.mjs'
 
 registerTranslationNamespace('chatStoryEditorGuide', {
   en: {
@@ -40,7 +44,7 @@ registerTranslationNamespace('chatStoryEditorGuide', {
   },
 })
 
-const DEFAULT_STORAGE_KEY = 'shadow_chat_editor_guide_v1'
+
 
 function clamp(value, minimum, maximum) {
   return Math.min(Math.max(value, minimum), maximum)
@@ -66,7 +70,6 @@ function readTargetRect(selector, padding) {
 export default function ChatStoryEditorGuide({
   open,
   steps = [],
-  storageKey = DEFAULT_STORAGE_KEY,
   onClose,
 }) {
   const [stepIndex, setStepIndex] = useState(0)
@@ -176,19 +179,28 @@ export default function ChatStoryEditorGuide({
 
   if (!open || !currentStep || !steps.length) return null
 
-  const closeGuide = () => {
-    localStorage.setItem(storageKey, 'completed')
-    onClose?.()
+  const closeGuide = (skip = false) => {
+  if (skip) {
+    skipAllGuideStages('chat_story')
+  } else {
+    finishGuideStage('chat_story', 'editor')
   }
 
-  const goNext = () => {
-    if (isLastStep) {
-      closeGuide()
-      return
-    }
+  window.dispatchEvent(
+    new Event('shadow-author-creation-guide-change')
+  )
 
-    setStepIndex((current) => current + 1)
+  onClose?.()
+}
+
+const goNext = () => {
+  if (isLastStep) {
+    closeGuide(false)
+    return
   }
+
+  setStepIndex(current => current + 1)
+}
 
   return (
     <div
@@ -254,7 +266,7 @@ export default function ChatStoryEditorGuide({
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            onClick={closeGuide}
+            onClick={() => closeGuide(true)}
             className="h-10 px-2 text-[12px] font-medium text-[var(--shadow-text-secondary)]"
           >
             {t('chatStoryEditorGuide.skip')}
