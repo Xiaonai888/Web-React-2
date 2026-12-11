@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { UsersRound, RefreshCw } from 'lucide-react'
-import { UsersRound, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import PrivateCharacterImage from './PrivateCharacterImage'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
