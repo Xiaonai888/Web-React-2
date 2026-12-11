@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { guideKey, isGuidePending, finishGuideStage, skipAllGuideStages } from '../../src/components/author/creation-guide/creationGuideProgress.mjs'
+import {
+  createGuideProgressStore,
+} from '../../src/components/author/creation-guide/creationGuideProgress.mjs'
 import { getMangaGuideSteps } from '../../src/components/author/creation-guide/mangaGuideSteps.mjs'
 import { GUIDE_BUTTONS, guideLocale } from '../../src/components/author/creation-guide/creationGuideText.mjs'
 const values = new Map()
