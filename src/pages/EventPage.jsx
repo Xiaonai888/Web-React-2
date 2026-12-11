@@ -2347,7 +2347,7 @@ const activeEvents = [
       `}</style>
 
       <header className="sticky top-0 z-40 border-b border-[var(--shadow-border)] bg-[var(--shadow-nav-bg)] px-4 py-3 text-[var(--shadow-text-primary)]">
-        <div className="mx-auto flex max-w-[760px] items-center gap-3">
+        <div className="relative -left-3 mx-auto flex max-w-[760px] items-center gap-3">
           <button
             type="button"
             onClick={() => navigate(-1)}
