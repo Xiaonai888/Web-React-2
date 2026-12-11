@@ -10,6 +10,7 @@ import { createUploadQueueManager } from '../../utils/uploadQueueManager'
 import { encryptChatGalleryDraft, decryptChatGalleryDraft } from '../../utils/secureChatGalleryDraft'
 import { ChatStoryNotificationSettings, normalizeChatNotification } from '../../components/chat-story/ChatStoryNotification'
 import { createPortal } from 'react-dom'
+import { isGuidePending } from '../../components/author/creation-guide/creationGuideProgress.mjs'
 
 registerTranslationNamespace('chatStoryEditor', {
   "en": {
@@ -2654,7 +2655,7 @@ export default function ChatStoryEditorPage() {
   const [successOpen, setSuccessOpen] = useState(false)
   const [publishedIsFirstEpisode, setPublishedIsFirstEpisode] = useState(false)
   const [publishedEpisodeNumber, setPublishedEpisodeNumber] = useState(null)
-  const [guideOpen, setGuideOpen] = useState(false)
+  const [, refreshGuide] = useState(0)
 
   useEffect(() => {
     const textarea = composerRef.current
@@ -2787,12 +2788,24 @@ const gallerySnapshotKey =
   }, [storyId])
 
   useEffect(() => {
-  if (loading || titlePopupOpen) return
-
-  if (localStorage.getItem('shadow_chat_editor_guide_v1') !== 'completed') {
-    setGuideOpen(true)
+  const update = () => {
+    refreshGuide(value => value + 1)
   }
-}, [loading, titlePopupOpen])
+
+  window.addEventListener(
+    'shadow-author-creation-guide-change',
+    update
+  )
+
+  update()
+
+  return () => {
+    window.removeEventListener(
+      'shadow-author-creation-guide-change',
+      update
+    )
+  }
+}, [])
 
   const characterMap = useMemo(() => {
     return characters.reduce((result, character) => {
@@ -5808,9 +5821,19 @@ setPublishSettingsOpen(true)
   return (
   <div className="min-h-screen bg-[var(--shadow-bg-surface)] pb-[170px]">
     <ChatStoryEditorGuide
-      open={guideOpen}
-      onClose={() => setGuideOpen(false)}
-      steps={[
+  open={
+    !loading &&
+    !storyInfoLoading &&
+    Boolean(storyRecord) &&
+    draftHydrated &&
+    (startNewEpisode || !requestedEpisodeId) &&
+    !titlePopupOpen &&
+    !publishSettingsOpen &&
+    !successOpen &&
+    !saving &&
+    isGuidePending('chat_story', 'editor')
+  }
+  steps={[
         {
           id: 'title',
           selector: '[data-guide="episode-title"]',
