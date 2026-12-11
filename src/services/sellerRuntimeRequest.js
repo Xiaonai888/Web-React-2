@@ -4,7 +4,14 @@ const METHODS = new Set(['GET','POST','PUT','DELETE'])
 const UUID = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 const SLUG = '[a-z0-9][a-z0-9_-]{2,39}'
 const routes = [
-  ['GET', /^\/api\/seller\/me$/],
+['GET', /^\/api\/seller\/me$/],
+
+['GET', /^\/api\/seller\/me\/notifications$/],
+
+['PUT', new RegExp(
+  `^/api/seller/me/notifications/${UUID}/read$`,
+  'i'
+)],
   ['POST', /^\/api\/seller\/me\/store$/],
   ['PUT', new RegExp(`^/api/seller/me/store/${UUID}$`,'i')],
   ['GET', new RegExp(`^/api/seller/me/store/${UUID}/(?:books|categories|search)$`,'i')],
