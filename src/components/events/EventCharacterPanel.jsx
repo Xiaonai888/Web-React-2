@@ -70,7 +70,14 @@ function AuthenticatedCharacterPanel() {
   </div>
 ) : (
   <div className="mt-3 flex snap-x gap-3 overflow-x-auto pb-3">
-      {items.map((c,i)=><Link key={c.id} to={characterDetailPath(c.id)} className="w-[112px] shrink-0 snap-start sm:w-[140px]" aria-label={c.name}>
+      {items.map((c,i)=>
+    <Link
+  key={c.id}
+  to={characterDetailPath(c.id)}
+  state={{ fromCharacterEvent: true }}
+  className="w-[112px] shrink-0 snap-start sm:w-[140px]"
+  aria-label={c.name}
+>
         <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[var(--shadow-bg-soft)]"><PrivateCharacterImage className="h-full w-full object-cover" media={c.profile_media} alt={c.name} loading="lazy" decoding="async"/><span className={`absolute right-0 top-0 rounded-bl-lg px-2 py-1 text-xs font-bold text-white ${['bg-red-500','bg-orange-500','bg-yellow-600','bg-purple-600'][i]||'bg-gray-500'}`}>{i+1}</span></div>
         <p className="mt-1 truncate text-xs font-bold">{c.name}</p>{c.author_name&&<p className="truncate text-[10px] text-[var(--shadow-text-secondary)]">{c.author_name}</p>}
         <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]" title={text('views')}><i className="fa-solid fa-eye mr-1" aria-hidden="true"/>{new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(c.views_7d)}</p>
