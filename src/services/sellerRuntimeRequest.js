@@ -44,7 +44,20 @@ export function createSellerRuntimeRequest({ready=false,baseUrl,token='',getToke
     if(body!==undefined){payload=JSON.stringify(body);if(typeof payload!=='string'||payload.length>16000)throw error('SELLER_INVALID_REQUEST');headers['Content-Type']='application/json'}
     // Guest attribution requires verified backend cookie/CORS/origin guard before
     // readiness. The existing globally installed API auth fetch remains in use.
-    const res=await fetcher(url.href,{method,headers,body:payload,signal,credentials:'include',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'})
+    const res = await fetcher(url.href, {
+  method,
+  headers,
+  body: payload,
+  signal,
+  mode: 'cors',
+  credentials: 'include',
+  redirect: 'error',
+  cache: 'no-store',
+  referrerPolicy:
+    method === 'GET'
+      ? 'no-referrer'
+      : 'strict-origin',
+})
     assertCurrent()
     const result=await res.json().catch(()=>null)
     assertCurrent()
