@@ -11,6 +11,7 @@ import { CHARACTER_POLICY } from '../../utils/authorCharacterRules'
 import { fetchAuthorCharacters, deleteAuthorCharacter, purchaseAuthorCharacterSlots } from '../../services/authorCharacter.service'
 import { rememberedCharacterList, readRegistrationCache, loadRegistrationCache, invalidateRegistrationCache, rememberRegistrationView } from '../../services/characterRegistrationCache.mjs'
 import useRegistrationScroll from '../../services/useRegistrationScroll.js'
+import SlotPurchasePopup from '../../components/author/characters/SlotPurchasePopup'
 import AuthorCharacterForm from '../../components/author/characters/AuthorCharacterForm'
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import OwnerCharacterImage from '../../components/author/characters/OwnerCharacterImage'
@@ -147,6 +148,17 @@ function AuthenticatedAuthorCharacterRegistration() {
   const [editor,setEditor] = useState(null), [detail,setDetail] = useState(null), [purchase,setPurchase] = useState(null), [busy,setBusy] = useState(false)
   const [pending,setPending] = useState(()=>readPending(token)), [purchaseError,setPurchaseError] = useState('')
   const mutation = useRef(null), mutationLock = useRef(false)
+  const [purchaseInfo,setPurchaseInfo]=useState(null),[purchaseInfoLoading,setPurchaseInfoLoading]=useState(false),[purchaseInfoError,setPurchaseInfoError]=useState(''),[purchaseInfoRetry,setPurchaseInfoRetry]=useState(0)
+  const purchaseOpen=Boolean(purchase)
+  useEffect(()=>{
+    if(!purchaseOpen)return
+    const controller=new AbortController()
+    setPurchaseInfo(null);setPurchaseInfoLoading(true);setPurchaseInfoError('')
+    fetchAuthorCharacters({search:'',page:1,signal:controller.signal,token}).then(result=>{
+      if(!controller.signal.aborted&&isActiveReaderSession(token))setPurchaseInfo(result.quota)
+    }).catch(err=>{if(!controller.signal.aborted)setPurchaseInfoError(err.message||text('failed'))}).finally(()=>{if(!controller.signal.aborted)setPurchaseInfoLoading(false)})
+    return()=>controller.abort()
+  },[purchaseOpen,purchaseInfoRetry,token])
   const [saveJobs,setSaveJobs]=useState([]), [jobError,setJobError]=useState(''), [jobAction,setJobAction]=useState(false), [jobsReady,setJobsReady]=useState(false)
   const jobWords = ['km','kh'].includes(language) ? { waiting:'រង់ចាំរក្សាទុក', failed:'មិនទាន់រក្សាទុកបាន', retry:'សាកម្តងទៀត', recover:'កែព្រាង', title:'ការរក្សាទុកមិនទាន់ចប់', backup:'បានរក្សាព្រាងក្នុងឧបករណ៍', unavailable:'មិនអាចអានព្រាងក្នុងឧបករណ៍បាន។' } : { waiting:'Waiting to save', failed:'Save not completed', retry:'Retry', recover:'Edit draft', title:'Pending saves', backup:'Draft saved on this device', unavailable:'Local drafts are unavailable.' }
   const pendingTargets=new Set(saveJobs.filter(j=>j.target).map(j=>j.target))
@@ -254,14 +266,15 @@ function AuthenticatedAuthorCharacterRegistration() {
   const available = quota ? Math.max(0,quota.limit-quota.used):0
   const followers = Math.max(0,Number(quota?.followers)||0), episodes = Math.max(0,Number(quota?.max_published_episodes)||0)
   const price = CHARACTER_POLICY.priceDiamonds
-  const balance = Number.isSafeInteger(quota?.diamond_balance) && quota.diamond_balance >= 0 ? quota.diamond_balance : null
-  const canPurchase = quota?.purchase_enabled === true && quota?.unit_price_diamonds === price && balance !== null
+  const buyQuota=purchaseOpen?purchaseInfo:quota
+  const balance = Number.isSafeInteger(buyQuota?.diamond_balance) && buyQuota.diamond_balance >= 0 ? buyQuota.diamond_balance : null
+  const canPurchase = buyQuota?.purchase_enabled === true && buyQuota?.unit_price_diamonds === price && balance !== null
   const openPurchase = () => {
-    setPurchaseError('')
+    setPurchaseError('');setPurchaseInfo(null);setPurchaseInfoLoading(true);setPurchaseInfoError('')
     setPurchase(pending || { quantity: 1, id: crypto.randomUUID(), price })
   }
   const confirmPurchase = () => {
-    if (mutationLock.current || !purchase || !Number.isSafeInteger(purchase.quantity) || purchase.quantity < 1 || purchase.quantity > 1000 || (!purchase.attempted && (!canPurchase || balance < purchase.quantity * price))) return
+    if (mutationLock.current || !isActiveReaderSession(token) || !purchase || !Number.isSafeInteger(purchase.quantity) || purchase.quantity < 1 || purchase.quantity > 1000 || (!purchase.attempted && (!canPurchase || balance < purchase.quantity * price))) return
     const intent = { ...purchase, attempted: true }
     setPurchase(intent); setPending(intent); writePending(token,intent); setPurchaseError('')
     runMutation(async signal => {
@@ -274,7 +287,7 @@ function AuthenticatedAuthorCharacterRegistration() {
         // Only a first attempt with an explicit rejection is safe to discard.
         if (!purchase.attempted && definitivePurchaseErrors.has(err.code)) {
           writePending(token,null)
-          if (!signal.aborted) { setPending(null); setPurchase({...intent,attempted:false,id:crypto.randomUUID()}) }
+          if (!signal.aborted) { setPending(null); setPurchase({...intent,attempted:false,id:crypto.randomUUID()});setPurchaseInfo(null);setPurchaseInfoLoading(true);setPurchaseInfoRetry(n=>n+1) }
         }
         if (!signal.aborted) setPurchaseError(err.message || text('purchaseUnconfirmed'))
         throw err
@@ -340,7 +353,7 @@ function AuthenticatedAuthorCharacterRegistration() {
     {quota.unlocked && <p className="flex items-center gap-2 text-sm font-semibold text-[#95620D]"><Sparkles size={18} className="shrink-0 text-[#E8AC24]" aria-hidden="true"/>{text('unlocked')}</p>}
     <div className="grid grid-cols-2 items-stretch gap-3">
       <CharacterActionCard variant="add" title={text('add')} description={addDescription} disabled={!jobsReady||available<=pendingCreates||busy} onClick={()=>setEditor({})} action={<><Plus size={15} className="shrink-0" aria-hidden="true"/><span>{text('add')}</span></>}/>
-      <CharacterActionCard variant="buy" title={text('buy')} description={buyDescription} disabled={busy||(!pending&&!canPurchase)} onClick={openPurchase} action={pending ? <span>{text('retryPurchase')}</span> : diamonds(price)}/>
+      <CharacterActionCard variant="buy" title={text('buy')} description={buyDescription} disabled={busy||(!pending&&quota?.purchase_enabled!==true)} onClick={openPurchase} action={pending ? <span>{text('retryPurchase')}</span> : diamonds(price)}/>
     </div>{!available&&<p className="text-xs opacity-70">{text('noSlots')}</p>}{quota.wallet_unavailable&&<p className="text-xs opacity-70">{text('walletUnavailable')}</p>}</>}
     {!searchOpen && jobError && <p role="alert" className="text-sm text-amber-700">{jobError}</p>}
     {!searchOpen && saveJobs.length>0 && <section className="space-y-2" aria-label={jobWords.title}>
@@ -360,27 +373,18 @@ function AuthenticatedAuthorCharacterRegistration() {
     {visibleLoading?<p role="status" className="py-5 text-center text-sm opacity-70">{text('loading')}</p>:!visibleError&&!error&&!visibleItems.length&&(searchOpen||!saveJobs.length)?<div className="flex flex-col items-center gap-3 px-4 pb-8 pt-3 text-center"><CharacterArtwork type="empty"/><p className="text-sm font-semibold text-[#746B86]">{text('empty')}</p></div>:null}
     {visibleMore&&<button type="button" disabled={visibleLoading} className={`${button} w-full`} onClick={loadMore}>{text('loadMore')}</button>}
     </>}
-    {purchase && <div className="fixed inset-0 z-[250] flex items-end justify-center bg-black/40 sm:items-center">
-      <section role="dialog" aria-modal="true" aria-label={text('buy')} className="w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto rounded-t-2xl bg-white p-5 text-[#21183D] sm:rounded-2xl">
-        <h2 className="text-lg font-bold">{text('buy')}</h2>
-        <div className={card}>
-          <p className="text-sm font-semibold">{text('wallet')}</p>
-          <p className="mt-1 text-sm">{text('balance')}: {balance === null ? '—' : diamonds(balance)}</p>
-        </div>
-        <p className="text-sm">{diamonds(price)} {text('price')}</p>
-        <label className="block">{text('quantity')}
-          <input className="mt-1 block w-full rounded-xl border border-[#E6E0EF] bg-transparent p-2" type="number" min="1" max="1000" value={purchase.quantity} disabled={busy||purchase.attempted} onChange={e=>{setPurchaseError('');setPurchase(old=>({...old,quantity:e.target.value===''?'':Math.min(1000,Math.max(1,Math.floor(Number(e.target.value)||1)))}))}}/>
-        </label>
-        <p className="font-semibold">{text('total')}: {diamonds(price * Number(purchase.quantity || 0))}</p>
-        {!purchase.attempted && balance !== null && balance < price * Number(purchase.quantity || 0) && <p className="text-sm text-red-600">{text('insufficient')}</p>}
-        {purchase.attempted && !busy && <p className="text-sm opacity-80">{text('purchaseUnconfirmed')}</p>}
-        {purchaseError && <p role="alert" className="text-sm text-red-600">{purchaseError}</p>}
-        <div className="flex gap-2">
-          <button className={`${button} flex-1`} disabled={busy} onClick={()=>setPurchase(null)}>{text(purchase.attempted?'close':'cancel')}</button>
-          <button className={`${primary} flex-1`} disabled={busy||!Number.isSafeInteger(purchase.quantity)||purchase.quantity<1||purchase.quantity>1000||(!purchase.attempted&&(!canPurchase||balance<price*purchase.quantity))} onClick={confirmPurchase}>{text(busy?'buying':purchase.attempted?'retryPurchase':'confirm')}</button>
-        </div>
-      </section>
-    </div>}
+    {purchase && <SlotPurchasePopup
+      kind="character" quantity={purchase.quantity} unitPrice={price} balance={balance}
+      pending={Boolean(purchase.attempted)} busy={busy} loading={purchaseInfoLoading&&!purchase.attempted}
+      disabled={!purchase.attempted&&!canPurchase}
+      error={purchaseError||purchaseInfoError}
+      notice={!purchase.attempted&&!purchaseInfoLoading&&purchaseInfo&&!canPurchase?text('walletUnavailable'):''}
+      onRetry={purchaseInfoError?()=>setPurchaseInfoRetry(n=>n+1):undefined}
+      onQuantityChange={value=>{setPurchaseError('');setPurchase(old=>({...old,quantity:value===''?'':Math.min(1000,Math.max(1,Math.floor(Number(value)||1)))}))}}
+      onConfirm={confirmPurchase} onClose={()=>setPurchase(null)}
+      confirmLabel={text(purchase.attempted?'retryPurchase':'confirm')} cancelLabel={text(purchase.attempted?'close':'cancel')}
+      loadingLabel={text('buying')} retryLabel={text('retry')}
+    />}
         </div>
 
     {!searchOpen && !detail && !purchase && (
