@@ -10,6 +10,7 @@ import { CR_ROOT, CR_PATH, CR_POLICY, crEditorPath, crLabelsPath, crText } from 
 import { fetchStructures, deleteStructure } from '../../services/characterRelationships.service'
 import { readRegistrationCache, loadRegistrationCache, invalidateRegistrationCache, subscribeRegistrationCache, readRegistrationView, rememberRegistrationView } from '../../services/characterRegistrationCache.mjs'
 import useRegistrationScroll from '../../services/useRegistrationScroll.js'
+import { useRelationshipCapacity, RelationshipCapacityToast } from '../../components/author/characters/relationships/RelationshipCapacity.jsx'
 import { DraftLibraryCard, DraftLibraryPage, draftCopy, useWorkspaceDraftLibrary, StructureCoverArt, useStructureCovers } from '../../components/author/characters/relationships/WorkspaceLibrary.jsx'
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import RelationshipSlotPurchase, { readPendingRelationshipPurchase } from '../../components/author/characters/relationships/RelationshipSlotPurchase'
@@ -49,11 +50,12 @@ function Relationships() {
   },[page,reload,token,draftsView])
   const covers=useStructureCovers(draftsView?[]:data?.items||[],token,reload)
   const library=useWorkspaceDraftLibrary({token,reload})
-  const quota=data?.quota, full=quota&&quota.used>=quota.limit, hardLimit=full&&quota.limit>=CR_POLICY.maxStructures
+  const quota=data?.quota, full=quota&&quota.used>=quota.limit, hardLimit=!!quota&&quota.used>=CR_POLICY.maxStructures
+  const capacity=useRelationshipCapacity({used:quota?.used,max:CR_POLICY.maxStructures,kind:'structure',language})
   const pending=Boolean(readPendingRelationshipPurchase('structure',null,token))
   useRegistrationScroll(token,'structures',!draftsView,!!data)
   const refresh=()=>{invalidateRegistrationCache(token,['structures','drafts','covers','draft-details']);setReload(x=>x+1)}
-  function add(){if(!quota||busy||loading||!isActiveReaderSession(token))return;if(pending||(full&&!hardLimit))setPurchase(true);else if(!full)navigate(crEditorPath(null))}
+  function add(){if(!quota||busy||loading||!isActiveReaderSession(token))return;if(pending){setPurchase(true);return}if(hardLimit){capacity.show();return}if(full)setPurchase(true);else navigate(crEditorPath(null))}
   function openDraft(row){if(!isActiveReaderSession(token)||row.blocked)return;const query=new URLSearchParams({from:'drafts',draft:row.id});navigate(`${crEditorPath(null)}?${query.toString()}`)}
   async function remove(item){
     if(locked.current||!window.confirm(text('deleteConfirm')))return
@@ -73,8 +75,9 @@ function Relationships() {
       <header className="relative -ml-3 flex min-h-14 items-center gap-2"><button type="button" className={headerIcon} onClick={()=>navigate(CR_ROOT)} aria-label={text('back')}><ChevronLeft size={26} strokeWidth={2.2}/></button><h1 className="flex-1 text-xl font-bold">{text('relationships')}</h1><button type="button" className={headerIcon} onClick={()=>setMenu(x=>!x)} aria-label={text('labels')} aria-expanded={menu}><MoreVertical size={22}/></button>{menu&&<div className="absolute right-0 top-12 z-20 rounded-xl border bg-white p-1 shadow-md"><button type="button" className="px-4 py-3 text-sm" onClick={()=>navigate(crLabelsPath)}>{text('labels')}</button></div>}</header>
       {error&&<div role="alert" className="space-y-2 rounded-xl border border-red-200 p-3 text-sm text-red-600"><p className="break-words">{error}</p><button type="button" onClick={refresh} disabled={busy} className="underline">{text('retry')}</button></div>}
       {quota&&<section className="space-y-2 rounded-xl border border-[#E7E1EF] p-3"><div className="flex items-center gap-2"><Network size={20} className="text-[#7945E7]"/><h2 className="flex-1 font-semibold">{text('slots')}</h2><strong className="text-[#7945E7] tabular-nums">{quota.used.toLocaleString()} / {quota.limit.toLocaleString()}</strong></div><div className="h-1.5 overflow-hidden rounded-full bg-[#F2EEF8]" role="progressbar" aria-valuenow={quota.used} aria-valuemin={0} aria-valuemax={quota.limit}><div className="h-full bg-[#7945E7]" style={{width:`${100*quota.used/quota.limit}%`}}/></div><p className="text-xs text-gray-500">{text('available')}: {quota.limit-quota.used} · {text('purchased')}: {quota.purchased_slots}</p></section>}
+      {capacity.warning&&<p role="status" className="text-xs text-amber-700">{capacity.warning}</p>}
       <div className="grid grid-cols-2 items-stretch gap-3">
-        <button type="button" onClick={add} disabled={!quota||loading||busy||(hardLimit&&!pending)} className="flex aspect-[9/16] min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#E5DDF0] bg-white p-3 text-center disabled:opacity-50"><div className="flex min-h-20 w-full flex-1 items-center justify-center rounded-xl bg-[#F6F1FD]"><Network size={42} strokeWidth={1.5} className="text-[#7945E7]"/></div><strong className="break-words text-sm">{text('add')}</strong><p className="text-xs text-gray-500">{text('addHint')}</p><span className={`flex w-full items-center justify-center gap-1 rounded-full px-2 py-2 text-xs font-semibold ${full||pending?'bg-[#FFD65A] text-[#171923]':'bg-[#7945E7] text-white'}`}><Plus size={15}/>{hardLimit&&!pending?text('limit'):pending?text('retryPurchase'):full?<><img src="/assets/Icons/Diamond.svg" alt="" className="h-4 w-4"/>10</>:text('add')}</span></button>
+        <button type="button" onClick={add} disabled={!quota||loading||busy} className="flex aspect-[9/16] min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#E5DDF0] bg-white p-3 text-center disabled:opacity-50"><div className="flex min-h-20 w-full flex-1 items-center justify-center rounded-xl bg-[#F6F1FD]"><Network size={42} strokeWidth={1.5} className="text-[#7945E7]"/></div><strong className="break-words text-sm">{text('add')}</strong><p className="text-xs text-gray-500">{text('addHint')}</p><span className={`flex w-full items-center justify-center gap-1 rounded-full px-2 py-2 text-xs font-semibold ${pending||(full&&!hardLimit)?'bg-[#FFD65A] text-[#171923]':'bg-[#7945E7] text-white'}`}><Plus size={15}/>{pending?text('retryPurchase'):full&&!hardLimit?<><img src="/assets/Icons/Diamond.svg" alt="" className="h-4 w-4"/>10</>:text('add')}</span></button>
         <DraftLibraryCard library={library} language={language} onOpen={()=>navigate(`${CR_PATH}?view=drafts`)}/>
       </div>
       {loading&&<p role="status" className="py-8 text-center text-sm text-gray-500">{text('loading')}</p>}
@@ -83,6 +86,7 @@ function Relationships() {
       </div>{!data.items.length&&page===1&&<p className="text-center text-sm text-gray-500">{text('empty')}</p>}<div className="flex items-center justify-between gap-2"><button type="button" disabled={page===1||busy} className={smallButton} onClick={()=>setPage(p=>p-1)}>{text('previous')}</button><span className="text-xs tabular-nums text-gray-500">{page}</span><button type="button" disabled={!data.has_more||busy} className={smallButton} onClick={()=>setPage(p=>p+1)}>{text('next')}</button></div></>}
     </div>
     <CharacterRegistrationFooter/>
-    {purchase&&<RelationshipSlotPurchase kind="structure" text={text} onClose={()=>setPurchase(false)} onPurchased={()=>{setPurchase(false);refresh()}} onFreeSlotAvailable={()=>{setPurchase(false);refresh()}}/>}
+    <RelationshipCapacityToast message={capacity.message}/>
+    {purchase&&<RelationshipSlotPurchase kind="structure" text={text} onClose={()=>setPurchase(false)} onPurchased={()=>{setPurchase(false);refresh()}} onFreeSlotAvailable={()=>{setPurchase(false);refresh()}} onLimit={()=>{setPurchase(false);capacity.show();refresh()}}/>}
   </main>
 }
