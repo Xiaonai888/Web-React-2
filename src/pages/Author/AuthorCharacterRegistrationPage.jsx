@@ -320,7 +320,7 @@ function AuthenticatedAuthorCharacterRegistration() {
   } : undefined}
 >
     <div className={`mx-auto space-y-4 px-4 pb-8 ${detail ? 'max-w-[800px]' : 'max-w-[480px]'}`}>
-    <header className="flex min-h-14 items-center gap-2">
+    <header className="relative -ml-3 flex min-h-14 items-center gap-2">
       <button type="button" className={headerIcon} aria-label={text('back')} onClick={handleBack}><ChevronLeft size={26} strokeWidth={2.2}/></button>
       {searchOpen && !detail ? (
         <div className={`${card} flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-2 focus-within:border-[#AF8AF4]`}>
@@ -329,7 +329,7 @@ function AuthenticatedAuthorCharacterRegistration() {
           {query && <button type="button" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#72618F] hover:bg-[#F6F3FA]" aria-label={clearSearchLabel} onClick={()=>{setQuery('');searchInput.current?.focus()}}><X size={17}/></button>}
         </div>
       ) : <>
-        <h1 className="min-w-0 flex-1 text-[19px] font-bold leading-tight sm:text-xl">{text('title')}</h1>
+        <h1 className="min-w-0 flex-1 text-xl font-bold">{text('title')}</h1>
         {!detail && <button type="button" className={headerIcon} disabled={busy} aria-label={text('search')} onClick={openSearch}><Search size={23} strokeWidth={2}/></button>}
       </>}
     </header>
