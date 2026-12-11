@@ -1,0 +1,10 @@
+/* Empty 16:9 placeholder. Replace with the final benefit artwork later. */
+.shadow-author-income-protection-banner {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--shadow-bg-surface, #ffffff);
+  border: 1px solid var(--shadow-border, #e5e7eb);
+  box-sizing: border-box;
+}
