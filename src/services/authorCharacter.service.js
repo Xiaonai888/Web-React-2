@@ -1,6 +1,7 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
 import { isActiveReaderSession } from '../utils/readerActiveAccount'
 import { CHARACTER_POLICY, characterPayload } from '../utils/authorCharacterRules'
+import { invalidateRegistrationCache } from './characterRegistrationCache.mjs'
 
 const ROOT = `${API_BASE_URL}/api/author-characters/me`
 async function request(path = '', { method = 'GET', body, signal, token = getAuthToken() } = {}) {
@@ -21,13 +22,19 @@ export async function fetchAuthorCharacters({ search = '', page = 1, signal, tok
 export async function saveAuthorCharacter(value, { id, signal, token, requestId } = {}) {
   const result = await request(id ? idPath(id) : '', { method: id ? 'PUT' : 'POST', body: { ...characterPayload(value), request_id: requestId }, signal, token })
   if (!result.character?.id) throw new Error('Server did not confirm the saved character.')
+  invalidateRegistrationCache(token || getAuthToken(), ['characters','structures','draft-details','image'])
   return result.character
 }
-export async function deleteAuthorCharacter(id, options = {}) { return request(idPath(id), { ...options, method: 'DELETE' }) }
+export async function deleteAuthorCharacter(id, options = {}) {
+  const result=await request(idPath(id), { ...options, method: 'DELETE' })
+  invalidateRegistrationCache(options.token || getAuthToken(), ['characters','structures','draft-details','image'])
+  return result
+}
 // The server owns the price, wallet authorization, ledger and idempotency.
 export async function purchaseAuthorCharacterSlots({ quantity, requestId, expectedPriceDiamonds, signal, token }) {
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000 || !requestId || expectedPriceDiamonds !== CHARACTER_POLICY.priceDiamonds) throw new Error('Invalid slot purchase.')
   const result = await request('/slots/purchase', { method: 'POST', body: { quantity, request_id: requestId, expected_unit_price_diamonds: expectedPriceDiamonds }, signal, token })
   if (result.ok !== true || !result.purchase_id || result.quantity !== quantity || result.unit_price_diamonds !== expectedPriceDiamonds || result.total_diamonds !== quantity * expectedPriceDiamonds) throw Object.assign(new Error('Server did not confirm the purchase. Retry with the same request ID.'), { code: 'CHARACTER_PURCHASE_UNCONFIRMED' })
+  invalidateRegistrationCache(token || getAuthToken(), ['characters'])
   return result
 }

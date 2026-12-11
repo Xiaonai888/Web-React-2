@@ -1,6 +1,7 @@
 import { API_BASE_URL, getAuthToken } from '../config/api'
 import { isActiveReaderSession } from '../utils/readerActiveAccount'
 import { CR_POLICY, crId, crIdPath, crQuotaValid, crStructureValid } from '../utils/characterRelationshipRules'
+import { invalidateRegistrationCache } from './characterRegistrationCache.mjs'
 
 const ROOT = { owner: '/api/author-character-relationships', reader: '/api/reader-character-relationships' }
 const fail = (message, status, code) => Object.assign(new Error(message), { status, code })
@@ -20,7 +21,13 @@ const structure = id => `/structures/${crIdPath(id)}`
 const member = (id, character) => `${structure(id)}/members/${crIdPath(character)}`
 const connection = (id, edge) => `${structure(id)}/connections/${crIdPath(edge)}`
 const qs = value => `?${new URLSearchParams(Object.entries(value).filter(([,v])=>v != null)).toString()}`
-const mutate = (path, method, body, options) => owner(path, {...options,method,body})
+const mutate = async (path, method, body, options) => {
+  const result=await owner(path, {...options,method,body})
+  const token=options?.token || getAuthToken()
+  if(path.startsWith('/structures')) invalidateRegistrationCache(token,['structures','covers','drafts','draft-details'])
+  if(path==='/purchase') invalidateRegistrationCache(token,['structures','characters'])
+  return result
+}
 function items(result, limit) {
   if (!Array.isArray(result.items) || result.items.length > limit) throw invalid()
   return result
