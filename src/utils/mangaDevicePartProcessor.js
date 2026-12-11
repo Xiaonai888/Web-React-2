@@ -4,6 +4,7 @@ import {
   inspectMangaDeviceEligibility,
 } from './mangaDeviceFirstPolicy.js'
 import { planMangaDeviceCuts } from './mangaDeviceCutPlanner.js'
+import { encodeMangaWebp } from './mangaWebpEncoder.js'
 
 function ensureNotCanceled(signal) {
   if (signal?.aborted) {
@@ -81,16 +82,8 @@ function analyzeImage(image, sourceWidth, sourceHeight, outputWidth, outputHeigh
   }
 }
 
-function webpBlob(canvas, quality) {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob || blob.size < 16 || blob.type !== 'image/webp') {
-        reject(createMangaDeviceError('MANGA_DEVICE_WEBP_UNAVAILABLE', 'This device cannot export Manga WebP parts'))
-        return
-      }
-      resolve(blob)
-    }, 'image/webp', quality)
-  })
+function webpBlob(canvas, quality, signal) {
+  return encodeMangaWebp(canvas, quality, signal)
 }
 
 async function encodeSegment({ image, sourceWidth, sourceHeight, outputWidth, outputHeight, segment, signal }) {
@@ -113,7 +106,7 @@ async function encodeSegment({ image, sourceWidth, sourceHeight, outputWidth, ou
 
     for (const quality of MANGA_DEVICE_POLICY.qualities) {
       ensureNotCanceled(signal)
-      const blob = await webpBlob(canvas, quality)
+      const blob = await webpBlob(canvas, quality, signal)
       if (blob.size <= MANGA_DEVICE_POLICY.maximumPartBytes) {
         return { blob, quality }
       }
