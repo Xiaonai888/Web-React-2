@@ -4,7 +4,8 @@ import { API_BASE_URL, getAuthToken } from '../../config/api'
 import { getReaderSessionIdentity, isSameReaderSession } from '../../utils/readerActiveAccount'
 import { subscribeReaderAccountChanges } from '../../utils/readerAccountSessionManager'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
-import { useDisplayTranslation } from '../../utils/displayLanguage'
+import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
+import { referralErrorDetails } from '../../utils/referralErrorDetails.js'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { useSellerCapabilities } from '../../providers/SellerRuntime.jsx'
 import { createReferralRuntimeRequest, referralData } from '../../services/referralRuntimeRequest.js'
@@ -143,10 +144,21 @@ function EarningsInner({ token, identity, scope }) {
   const storeEarned = data?.seller_net_diamonds ?? (noStore ? '0' : null)
   const hasBreakdown = isAmount(referralEarned) && isAmount(storeEarned)
   const rate = terms.status === 'success' ? terms.data?.usdPerDiamond : null
+  const locale = getDisplayLanguageId(), kh = locale === 'km'
+  const issues = [
+    [kh ? 'លក្ខខណ្ឌដកប្រាក់' : 'Withdrawal terms', terms],
+    [kh ? 'ទិន្នន័យ Referral' : 'Referral overview', referral],
+    [kh ? 'ចំណូលហាង' : 'Store income', finance],
+    [kh ? 'កាបូបអ្នកអាន' : 'Reader wallet', wallet],
+    [kh ? 'ព័ត៌មានហាង' : 'Store profile', ctx],
+  ].filter(([, state]) => state?.status === 'error').map(([label, state]) => ({ label, ...referralErrorDetails(state.error, locale) }))
+  const retryableIssue = issues.some(issue => issue.retryable)
+  // Known eligibility failures require account action, not repeated requests.
+  const retryMissing = issues.length === 0 && (!hasBreakdown || !isAmount(available))
   const pending = finance.status === 'loading' || (!data && referral.status === 'loading') || capabilities.status === 'loading' || ctx?.status === 'loading'
   const walletReady = capabilities.status === 'resolved' && REFERRAL_READ_READY
   const canConvert = REFERRAL_WRITES_READY && walletReady && isAmount(available)
-  const canWithdraw = REFERRAL_WITHDRAW_READY && walletReady && isAmount(available)
+  const canWithdraw = REFERRAL_WITHDRAW_READY && walletReady && terms.status === 'success' && isAmount(available)
   let storePath = null
   if (storeKnown && store?.status === 'active') {
     try { storePath = sellerStorePath(store.slug) } catch { /* Invalid store identity: fail closed. */ }
@@ -177,7 +189,14 @@ function EarningsInner({ token, identity, scope }) {
       <SourceCard kind="referral" title={tr('referral')} subtitle={tr('referralSub')} label={tr('referralEarned')} value={referralEarned} rate={rate} pending={pending} action={tr('myReferral')} onAction={go('/me/referral')} tr={tr} primary/>
       <SourceCard kind="store" title={tr('store')} subtitle={tr('storeSub')} label={tr('storeEarned')} value={storeEarned} rate={rate} pending={pending} action={tr('myStore')} onAction={storePath ? go(storePath) : null} tr={tr}/>
       {!pending && !hasBreakdown && <p className="app-muted text-xs" role="status">{tr('breakdownUnavailable')}</p>}
-      {!pending && (!hasBreakdown || !isAmount(available) || wallet.status === 'error' || terms.status === 'error' || ctx?.status === 'error') && <button type="button" onClick={retry} className="app-title w-full rounded-xl border border-[var(--shadow-border)] py-3 text-sm font-semibold">{tr('retry')}</button>}
+      {!pending && issues.length > 0 && <SurfaceCard className="space-y-3 p-4">
+        {issues.map(issue => <div key={issue.label} role="alert" className="space-y-1 text-xs">
+          <p className="app-title font-semibold">{issue.label}</p>
+          <p className="app-muted">{issue.message}</p>
+          <code className="block break-all text-[11px] app-muted">{issue.code}</code>
+        </div>)}
+      </SurfaceCard>}
+      {!pending && (retryableIssue || retryMissing) && <button type="button" onClick={retry} className="app-title w-full rounded-xl border border-[var(--shadow-border)] py-3 text-sm font-semibold">{tr('retry')}</button>}
     </main>
   </PageShell>
 }
