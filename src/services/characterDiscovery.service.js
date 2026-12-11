@@ -15,10 +15,44 @@ async function request(url, { signal, token, method = 'GET', authenticated = fal
   return data
 }
 function idPath(id) { if (!validCharacterDiscoveryId(id)) throw fail('Invalid character ID.',400); return encodeURIComponent(id.toLowerCase()) }
-function isCard(x) { return !!x && validCharacterDiscoveryId(x.id) && typeof x.name === 'string' && validCharacterMedia(x.profile_media, 'profile') }
-export async function fetchTopCharacters({ signal, token = getAuthToken() } = {}) {
-  const data = await request(`${PUBLIC}/top10`, { signal, token, authenticated:true })
-  if (!Array.isArray(data.items) || data.items.length > CHARACTER_DISCOVERY_LIMIT || data.items.some(x => !isCard(x) || !Number.isSafeInteger(x.views_7d) || x.views_7d < 0) || new Set(data.items.map(x=>x.id.toLowerCase())).size !== data.items.length) throw fail('Invalid character list.')
+function validViewCount(value) {
+  return Number.isSafeInteger(value) && value >= 0
+}
+
+function isCard(x) {
+  return (
+    !!x &&
+    validCharacterDiscoveryId(x.id) &&
+    typeof x.name === 'string' &&
+    validCharacterMedia(x.profile_media, 'profile') &&
+    validViewCount(x.total_views) &&
+    typeof x.story_title === 'string' &&
+    Array.from(x.story_title).length <= 200
+  )
+}
+export async function fetchTopCharacters({
+  signal,
+  token = getAuthToken()
+} = {}) {
+  const data = await request(`${PUBLIC}/top10`, {
+    signal,
+    token,
+    authenticated: true
+  })
+
+  if (
+    !Array.isArray(data.items) ||
+    data.items.length > CHARACTER_DISCOVERY_LIMIT ||
+    data.items.some(x =>
+      !isCard(x) || !validViewCount(x.views_7d)
+    ) ||
+    new Set(
+      data.items.map(x => x.id.toLowerCase())
+    ).size !== data.items.length
+  ) {
+    throw fail('Invalid character list.')
+  }
+
   return data.items
 }
 export async function fetchPublicCharacter(id, { signal, token = getAuthToken() } = {}) {
@@ -27,9 +61,33 @@ export async function fetchPublicCharacter(id, { signal, token = getAuthToken() 
   if (!isCard(c) || c.id.toLowerCase() !== id.toLowerCase() || !Array.isArray(c.gallery_media) || c.gallery_media.length > 4 || c.gallery_media.some(x=>!validCharacterMedia(x, 'gallery'))) throw fail('Invalid character detail.')
   return c
 }
-export async function recordCharacterView(id, { signal, token = getAuthToken() } = {}) {
-  if (!token) return { counted:false }
-  return request(`${PUBLIC}/${idPath(id)}/view`, { signal, token, method:'POST', authenticated:true })
+export async function recordCharacterView(
+  id,
+  { signal, token = getAuthToken() } = {}
+) {
+  if (!token) return { counted: false }
+
+  const data = await request(
+    `${PUBLIC}/${idPath(id)}/view`,
+    {
+      signal,
+      token,
+      method: 'POST',
+      authenticated: true
+    }
+  )
+
+  if (
+    typeof data.counted !== 'boolean' ||
+    !validViewCount(data.total_views)
+  ) {
+    throw fail('Invalid character view count.')
+  }
+
+  return {
+    counted: data.counted,
+    total_views: data.total_views
+  }
 }
 export async function fetchCharacterStoryChoices({ search='', page=1, signal, token=getAuthToken() } = {}) {
   const params = new URLSearchParams({ search: String(search).trim().slice(0,100), page: String(page) })
