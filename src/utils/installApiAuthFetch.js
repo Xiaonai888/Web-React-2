@@ -1,5 +1,8 @@
 import { getActiveReaderToken, getReaderSessionIdentity, isSameReaderSession } from './readerActiveAccount'
 import { API_BASE_URL } from '../config/api'
+import {
+  acceptAuthorTutorialAccount,
+} from '../components/author/creation-guide/authorTutorialAccount'
 
 const API_ORIGIN = new URL(API_BASE_URL, window.location.origin).origin
 
@@ -325,6 +328,22 @@ function handleReaderSessionResponse(fetchPromise, requestToken, path) {
   return fetchPromise.then(async (response) => {
     if (path === '/api/users/login' || path === '/api/users/login/verify') inspectLoginResponse(response)
     await inspectAuthResponse(response, requestToken, path)
+    if (
+  response.ok &&
+  (
+    path === '/api/users/me' ||
+    path === '/api/users/me/summary'
+  )
+) {
+  void response.clone().json()
+    .then(data => {
+      acceptAuthorTutorialAccount(
+        data?.user,
+        requestToken
+      )
+    })
+    .catch(() => {})
+}
     const renewedToken = response.headers.get('X-Reader-Token')
     if (renewedToken && (tokenStatus(renewedToken) !== 'SESSION_FIELDS_PRESENT' || !isSameReaderSession(requestToken, renewedToken))) {
       reportAuthFailure('INVALID_RENEWAL_TOKEN_RECEIVED', {
