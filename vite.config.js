@@ -22,6 +22,9 @@ function appVersionPlugin() {
 
 export default defineConfig({
   plugins: [react(), appVersionPlugin()],
+  optimizeDeps: {
+    exclude: ['@jsquash/webp'],
+  },
   // The dictionary module workers use dynamic imports of local assets/WASM.
   // ES output supports code splitting; retain separate lazy worker chunks.
   worker: { format: 'es' },
