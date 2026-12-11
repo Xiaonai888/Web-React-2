@@ -84,5 +84,11 @@ export function SellerRoute({page}){
     if(target)navigate(target.path,{state:target.state})
   }
   const installed=typeof window!=='undefined'&&(window.matchMedia?.('(display-mode: standalone)').matches||window.navigator.standalone===true)
-  return <Suspense fallback={<PageShell><PageLoadingState label={t('sellerCreate.loading')}/></PageShell>}><Page key={runtime.viewerKey} enabled={flags.ready} profileOnly={profileOnly} request={runtime.request} viewerKey={runtime.viewerKey} onSwitchProfile={()=>navigate('/me?switch-account=1')} installed={installed} avatarReady={flags.avatarReady&&!!runtime.readerId} walletReady={walletReady} onTransfer={walletReady?()=>openWallet('transfer'):undefined} onWithdraw={walletReady?()=>openWallet('withdraw'):undefined}/></Suspense>
+  return <Suspense fallback={<PageShell><PageLoadingState label={t('sellerCreate.loading')}/></PageShell>}><Page key={runtime.viewerKey} enabled={flags.ready} profileOnly={profileOnly} request={runtime.request} viewerKey={runtime.viewerKey} 
+                                                                                                            onSwitchProfile={()=>navigate('/me?switch-account=1',{
+  state:{
+    sellerSwitcherAccount:runtime.readerId
+  }
+})}
+                                                                                                             installed={installed} avatarReady={flags.avatarReady&&!!runtime.readerId} walletReady={walletReady} onTransfer={walletReady?()=>openWallet('transfer'):undefined} onWithdraw={walletReady?()=>openWallet('withdraw'):undefined}/></Suspense>
 }
