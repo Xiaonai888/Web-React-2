@@ -13,6 +13,7 @@ import { getCountryFeature, loadCountrySettings } from '../../utils/countrySetti
 import MenuRow from '../../components/Me/MeMenuRow'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
+import { sellerStorePath } from '../../utils/sellerNavigation.js'
 import { applyTheme, getStoredTheme } from '../../utils/meTheme'
 import { getActiveReaderToken, getActiveReaderUser, getReaderSessionIdentity, saveActiveReaderUser } from '../../utils/readerActiveAccount'
 import { isReaderAccountResponseCurrent, subscribeReaderAccountChanges } from '../../utils/readerAccountSessionManager'
@@ -597,6 +598,13 @@ const hasSellerStore =
   sellerContext?.store?.status === 'active'
 
 const canSwitchProfile = hasAuthorPage || hasSellerStore
+
+const fromSellerSwitcher = Boolean(
+  hasSellerStore &&
+  sellerContext?.accountId &&
+  location.state?.sellerSwitcherAccount === sellerContext.accountId &&
+  new URLSearchParams(location.search).get('switch-account') === '1'
+)
   const authorPageNotificationCount = authorUnreadCount
 
   useEffect(() => {
@@ -981,13 +989,26 @@ const handleOpenProfileSwitcher = (event) => {
       ) : null}
       <ProfileSwitcherSheet
   open={profileSwitcherOpen}
-  activeProfile="reader"
-  showAuthorPage={hasAuthorPage}
-  onClose={() => {
+  activeProfile={fromSellerSwitcher ? 'seller' : 'reader'}
+showAuthorPage={hasAuthorPage}
+onClose={(reason) => {
   setProfileSwitcherOpen(false)
-  if (new URLSearchParams(window.location.search).get('switch-account') === '1') {
-    navigate('/me', { replace: true })
+
+  if (
+    new URLSearchParams(location.search).get('switch-account') !== '1'
+  ) return
+
+  if (reason === 'navigate') return
+
+  if (fromSellerSwitcher) {
+    navigate(
+      sellerStorePath(sellerContext.store.slug),
+      { replace: true }
+    )
+    return
   }
+
+  navigate('/me', { replace: true })
 }}
         displayName={displayName}
         avatarUrl={avatarUrl}
