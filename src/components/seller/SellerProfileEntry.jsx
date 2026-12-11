@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
@@ -15,7 +16,32 @@ registerTranslationNamespace('sellerProfileEntry', {
 export default function SellerProfileEntry({ mode = 'switcher', activeProfile = 'reader', allowCreate = true, onNavigate }) {
   const context = useSellerStore()
   const { t } = useDisplayTranslation()
-  if (!context || typeof onNavigate !== 'function') return null
+
+const refreshCount =
+  context?.refreshNotificationCount
+
+const activeStoreId =
+  context?.status === 'ready' &&
+  context?.store?.status === 'active'
+    ? context.store.id
+    : null
+
+useEffect(() => {
+  if (
+    mode !== 'switcher' ||
+    activeProfile === 'seller' ||
+    !activeStoreId
+  ) return
+
+  void refreshCount?.()
+}, [
+  mode,
+  activeProfile,
+  activeStoreId,
+  refreshCount,
+])
+
+if (!context || typeof onNavigate !== 'function') return null
 
   const known = context.enabled === true && context.status === 'ready'
   const store = known ? context.store : null
