@@ -24,8 +24,12 @@ import { installStorySyncResume } from './utils/storySyncResume'
 import { installImageLoadDiagnostics } from './utils/installImageLoadDiagnostics'
 import { installReaderHealthMonitor } from './utils/installReaderHealthMonitor'
 import { installRequestOriginDiagnostics } from './utils/requestOriginDiagnostics'
+import {
+  installAuthorTutorialAccount,
+} from './components/author/creation-guide/authorTutorialAccount'
 
 installApiAuthFetch()
+installAuthorTutorialAccount()
 installPaidContentRequirementFetch()
 installHomePublicCacheFetch()
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
