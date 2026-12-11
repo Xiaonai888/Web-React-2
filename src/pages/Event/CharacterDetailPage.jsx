@@ -124,9 +124,30 @@ function AuthenticatedCharacterDetail({ id }) {
     fetchPublicCharacter(id,{token,signal:controller.signal}).then(character=>{
       if(controller.signal.aborted)return
       setState({id,character,error:null,loading:false})
-      if(token) recordCharacterView(id,{token,signal:controller.signal}).then(result=>{
-        if(!controller.signal.aborted&&result.counted===true)setState(old=>old.id===id&&old.character?{...old,character:{...old.character,views_7d:(Number(old.character.views_7d)||0)+1}}:old)
-      }).catch(()=>{})
+      if (token) {
+  recordCharacterView(id, {
+    token,
+    signal: controller.signal
+  }).then(result => {
+    if (
+      controller.signal.aborted ||
+      !Number.isSafeInteger(result.total_views) ||
+      result.total_views < 0
+    ) return
+
+    setState(old =>
+      old.id === id && old.character
+        ? {
+            ...old,
+            character: {
+              ...old.character,
+              total_views: result.total_views
+            }
+          }
+        : old
+    )
+  }).catch(() => {})
+}
     }).catch(error=>{if(!controller.signal.aborted)setState({id,character:null,error,loading:false})})
     return()=>controller.abort()
   },[id,revision])
@@ -142,7 +163,37 @@ function AuthenticatedCharacterDetail({ id }) {
       {loading?<p className="py-10 text-center text-sm opacity-70">{text('loading')}</p>:[401,403].includes(state.error?.status)?<CharacterAccountNotice forbidden={state.error.status===403}/>:!c?<div role="alert" className="py-10 text-center text-sm">{text(state.error?.status===404?'notFound':'failed')}{state.error?.status!==404&&<button type="button" className="ml-2 underline" onClick={()=>setRevision(x=>x+1)}>{text('retry')}</button>}</div>:<div className="space-y-5">
         <section className="flex items-start gap-4 border-b border-[var(--shadow-border)] pb-5">
           <button type="button" className="w-28 shrink-0 overflow-hidden rounded-xl bg-[var(--shadow-bg-soft)] sm:w-40" onClick={()=>setPhoto({id,media:c.profile_media})}><PrivateCharacterImage className="aspect-[3/4] w-full object-contain" media={c.profile_media} alt={c.name}/></button>
-          <div className="min-w-0 flex-1 space-y-2"><h2 className="break-words text-xl font-bold [overflow-wrap:anywhere]">{c.name}</h2>{hasText(c.author_name)&&<p className="break-words text-sm text-[var(--shadow-text-secondary)] [overflow-wrap:anywhere]">{c.author_name}</p>}{hasText(c.role)&&<p className="break-words text-sm [overflow-wrap:anywhere]">{c.role}</p>}<p className="text-xs opacity-70"><i className="fa-solid fa-eye mr-1" aria-hidden="true"/>{Number(c.views_7d||0).toLocaleString()} · {text('views')}</p></div>
+          <div className="min-w-0 flex-1 space-y-2">
+  <h2 className="break-words text-xl font-bold [overflow-wrap:anywhere]">
+    {c.name}
+  </h2>
+
+  {hasText(c.story_title) && (
+    <p className="break-words text-sm text-[var(--shadow-text-secondary)] [overflow-wrap:anywhere]">
+      {c.story_title}
+    </p>
+  )}
+
+  {hasText(c.author_name) && (
+    <p className="break-words text-sm text-[var(--shadow-text-secondary)] [overflow-wrap:anywhere]">
+      {c.author_name}
+    </p>
+  )}
+
+  {hasText(c.role) && (
+    <p className="break-words text-sm [overflow-wrap:anywhere]">
+      {c.role}
+    </p>
+  )}
+
+  <p className="text-xs opacity-70">
+    <i
+      className="fa-solid fa-eye mr-1"
+      aria-hidden="true"
+    />
+    {c.total_views.toLocaleString()}
+  </p>
+</div>
         </section>
         {facts.some(key=>hasText(c[key]))&&<section className="border-b border-[var(--shadow-border)] pb-4"><h3 className="mb-3 font-bold">{information}</h3><dl className="grid grid-cols-2 gap-x-4 gap-y-3">{facts.filter(key=>hasText(c[key])).map(key=><div key={key} className="min-w-0"><dt className="text-xs text-[var(--shadow-text-secondary)]">{text(key)}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm font-medium [overflow-wrap:anywhere]">{c[key]}</dd></div>)}</dl></section>}
         {sections.filter(([key])=>hasText(c[key])).map(([key,lines])=><ExpandableText key={key} title={text(key)} value={c[key]} lines={lines} more={more} less={less}/>)}
