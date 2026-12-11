@@ -2115,7 +2115,7 @@ const activeEvents = [
     if (characterSelected) {
       const next = new URLSearchParams(searchParams)
       next.delete('author')
-      setSearchParams(next)
+      setSearchParams(next, { replace: true })
     }
   }
 
@@ -2127,7 +2127,7 @@ const activeEvents = [
 
       const next = new URLSearchParams(searchParams)
       next.set('author', 'character')
-      setSearchParams(next)
+      setSearchParams(next, { replace: true })
     }
   }
 
@@ -2350,7 +2350,13 @@ const activeEvents = [
         <div className="relative -left-3 mx-auto flex max-w-[760px] items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => {
+  if (window.history.state?.idx > 0) {
+    navigate(-1)
+  } else {
+    navigate('/me', { replace: true })
+  }
+}}
             className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--shadow-text-primary)] active:scale-95"
             aria-label={t('eventPage.goBack')}
           >
