@@ -3,6 +3,7 @@ import { useCharacterSessionKey } from '../../events/CharacterAccountGate'
 import { fetchCharacterImageBlob, validCharacterMedia } from '../../../utils/characterPrivateImage'
 import { refreshOwnerCharacterMedia } from '../../../utils/authorCharacterMedia'
 import { getAuthToken } from '../../../config/api'
+import { loadRegistrationCache } from '../../../services/characterRegistrationCache.mjs'
 
 // Only trusted owner refs are used to refresh a signed URL; the API verifies ownership.
 // Keep the original reference for saving. Never use it directly as an image src or href.
@@ -14,23 +15,21 @@ export default function OwnerCharacterImage({ imageRef, media, kind, alt = '', c
   useEffect(() => {
     if (!sessionKey || !imageRef || !['profile', 'gallery'].includes(kind)) return undefined
     const controller = new AbortController(), token = getAuthToken()
-    const options = { signal: controller.signal, token }
     let objectUrl = '', observer, started = false
     async function load() {
       if (started || controller.signal.aborted) return
       started = true; observer?.disconnect()
       try {
-        const initial = { url, expires_in }
-        let blob
-        if (validCharacterMedia(initial, kind)) {
-          try { blob = await fetchCharacterImageBlob(initial, options) }
-          catch (error) { if (![401, 403].includes(error?.status) || controller.signal.aborted) throw error }
-        }
-        // Refresh a missing or expired signed URL once, only when visible.
-        if (!blob) {
-          const refreshed = await refreshOwnerCharacterMedia(imageRef, kind, options)
-          blob = await fetchCharacterImageBlob(refreshed, options)
-        }
+        const blob=await loadRegistrationCache(token,'image',JSON.stringify([kind,imageRef]),async signal=>{
+          const options={signal,token}, initial={url,expires_in}
+          let image
+          if(validCharacterMedia(initial,kind)){
+            try{image=await fetchCharacterImageBlob(initial,options)}
+            catch(error){if(![401,403].includes(error?.status)||signal.aborted)throw error}
+          }
+          if(!image){const refreshed=await refreshOwnerCharacterMedia(imageRef,kind,options);image=await fetchCharacterImageBlob(refreshed,options)}
+          return image
+        },{signal:controller.signal})
         if (controller.signal.aborted) return
         objectUrl = URL.createObjectURL(blob)
         setResult({ sessionKey, imageRef, url, src: objectUrl })
