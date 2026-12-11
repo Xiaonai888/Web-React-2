@@ -27,7 +27,36 @@ export function restrictSellerProfileRequest(request){
   if(typeof request!=='function')throw new TypeError('Seller request required')
   return async function profileRequest(args={}){
     const method=args?.method??'GET',auth=args?.auth??'required'
-    const permitted=auth==='required' && ((method==='GET'&&['/api/seller/me','/api/seller/me/finance'].includes(args?.path)) || (method==='POST'&&args?.path==='/api/seller/me/store'))
+    const path = args?.path ?? ''
+
+const notificationList =
+  /^\/api\/seller\/me\/notifications(?:\?page=[1-9]\d{0,5})?$/
+    .test(path)
+
+const notificationRead =
+  /^\/api\/seller\/me\/notifications\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/read$/i
+    .test(path)
+
+const permitted = auth === 'required' && (
+  (
+    method === 'GET' &&
+    (
+      [
+        '/api/seller/me',
+        '/api/seller/me/finance'
+      ].includes(path) ||
+      notificationList
+    )
+  ) ||
+  (
+    method === 'POST' &&
+    path === '/api/seller/me/store'
+  ) ||
+  (
+    method === 'PUT' &&
+    notificationRead
+  )
+)
     if(!permitted)throw Object.assign(new Error('SELLER_NOT_READY'),{code:'SELLER_NOT_READY'})
     return request(args)
   }
