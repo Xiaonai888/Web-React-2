@@ -66,7 +66,7 @@ export function useWorkspaceDraftLibrary({token,reload}){
 export function DraftLibraryCard({library,language,onOpen}){
   const t=draftCopy(language)
   return <button type="button" onClick={onOpen} className="flex aspect-[9/16] min-w-0 flex-col items-center justify-center gap-3 rounded-2xl border border-[#E5DDF0] bg-white p-3 text-center">
-    <div className="relative flex min-h-20 w-full flex-1 items-center justify-center rounded-xl bg-[#F4F4F5]"><FileText size={42} strokeWidth={1.5} className="text-[#35353A]"/><span className="absolute right-2 top-2 rounded-full bg-[#171717] px-2 py-1 text-xs font-semibold tabular-nums text-white">{library.loading?'…':library.failed?(library.rows.length?`${library.rows.length}+`:'—'):library.rows.length}</span></div>
+    <div className="relative flex min-h-20 w-full flex-1 items-center justify-center rounded-xl bg-[#F4F4F5]"><FileText size={42} strokeWidth={1.5} className="text-[#35353A]"/></div>
     <strong className="break-words text-sm">{t[0]}</strong><p className="text-xs text-gray-500">{library.loading?t[18]:library.failed?t[5]:`${library.rows.length} ${t[8]}`}</p>
     <span className="flex w-full items-center justify-center gap-1 rounded-full border border-gray-200 px-2 py-2 text-xs font-semibold text-[#171717]">{t[7]}<ChevronRight size={14}/></span>
   </button>
