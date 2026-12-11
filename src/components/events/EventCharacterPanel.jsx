@@ -79,8 +79,33 @@ function AuthenticatedCharacterPanel() {
   aria-label={c.name}
 >
         <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-[var(--shadow-bg-soft)]"><PrivateCharacterImage className="h-full w-full object-cover" media={c.profile_media} alt={c.name} loading="lazy" decoding="async"/><span className={`absolute right-0 top-0 rounded-bl-lg px-2 py-1 text-xs font-bold text-white ${['bg-red-500','bg-orange-500','bg-yellow-600','bg-purple-600'][i]||'bg-gray-500'}`}>{i+1}</span></div>
-        <p className="mt-1 truncate text-xs font-bold">{c.name}</p>{c.author_name&&<p className="truncate text-[10px] text-[var(--shadow-text-secondary)]">{c.author_name}</p>}
-        <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]" title={text('views')}><i className="fa-solid fa-eye mr-1" aria-hidden="true"/>{new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1}).format(c.views_7d)}</p>
+        <p className="mt-1 truncate text-xs font-bold">
+  {c.name}
+</p>
+
+{c.story_title?.trim() && (
+  <p
+    className="truncate text-[10px] text-[var(--shadow-text-secondary)]"
+    title={c.story_title}
+  >
+    {c.story_title}
+  </p>
+)}
+
+{c.author_name && (
+  <p className="truncate text-[10px] text-[var(--shadow-text-secondary)]">
+    {c.author_name}
+  </p>
+)}
+
+<p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]">
+  <i className="fa-solid fa-eye mr-1" aria-hidden="true"/>
+
+  {new Intl.NumberFormat(undefined, {
+    notation: 'compact',
+    maximumFractionDigits: 1
+  }).format(c.total_views)}
+</p>
       </Link>)}
         </div>
   )}
