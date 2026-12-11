@@ -5,18 +5,117 @@ import {
 } from '../../src/components/author/creation-guide/creationGuideProgress.mjs'
 import { getMangaGuideSteps } from '../../src/components/author/creation-guide/mangaGuideSteps.mjs'
 import { GUIDE_BUTTONS, guideLocale } from '../../src/components/author/creation-guide/creationGuideText.mjs'
-const values = new Map()
-const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) }
-test('stage completion and skip all are separate, and Manga does not disable Novel', () => {
-  assert.equal(isGuidePending('manga', 'story', storage), true)
-  finishGuideStage('manga', 'story', storage)
-  assert.equal(values.get(guideKey('manga', 'story')), '1')
-  assert.equal(isGuidePending('manga', 'story', storage), false)
-  assert.equal(isGuidePending('manga', 'editor', storage), true)
-  skipAllGuideStages('manga', storage)
-  for (const stage of ['story','editor','pages','publish']) assert.equal(isGuidePending('manga', stage, storage), false)
-  assert.equal(isGuidePending('novel', 'story', storage), true)
+function createFixture() {
+  let userId = 'account-a'
+  let requests = 0
+  let offline = false
+  const values = new Map()
+  const database = { 'account-a': {}, 'account-b': {} }
+  const options = {
+    getUserId: () => userId,
+    getStorage: () => ({
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, value),
+    }),
+    send: async (id, type, stage) => {
+      requests++
+      if (offline) throw new Error('OFFLINE')
+      database[id][`${type}:${stage}`] = true
+      return { ...database[id] }
+    },
+  }
+  return {
+    create: () => createGuideProgressStore(options),
+    setUser: id => { userId = id },
+    setOffline: value => { offline = value },
+    requests: () => requests,
+    clearBrowser: () => values.clear(),
+    database,
+  }
+}
+
+test('permanent tutorial state is account-scoped and deduplicated', async () => {
+  const fixture = createFixture()
+  let store = fixture.create()
+
+  assert.equal(store.pending('manga', 'story'), false)
+  assert.equal(fixture.requests(), 0)
+  store.accept('account-a', {})
+  assert.equal(store.pending('manga', 'story'), true)
+
+  store.complete('manga', 'story')
+  store.complete('manga', 'story')
+  await store.flush()
+  assert.equal(store.pending('manga', 'story'), false)
+  assert.equal(store.pending('manga', 'editor'), true)
+  assert.equal(fixture.requests(), 1)
+
+  store.complete('manga', 'story')
+  await store.flush()
+  assert.equal(fixture.requests(), 1)
+
+  store.complete('manga', 'skip-all')
+  await store.flush()
+  for (const stage of ['story', 'editor', 'pages', 'publish']) {
+    assert.equal(store.pending('manga', stage), false)
+  }
+  assert.equal(store.pending('novel', 'editor'), true)
+  assert.equal(store.pending('chat_story', 'editor'), true)
+
+  fixture.setUser('account-b')
+  assert.equal(store.pending('manga', 'story'), false)
+  store.accept('account-b', {})
+  assert.equal(store.pending('manga', 'story'), true)
+
+  fixture.clearBrowser()
+  fixture.setUser('account-a')
+  store = fixture.create()
+  assert.equal(store.known(), false)
+  store.accept('account-a', fixture.database['account-a'])
+  assert.equal(store.pending('manga', 'story'), false)
+  assert.equal(store.pending('manga', 'publish'), false)
+  assert.equal(fixture.requests(), 2)
 })
+
+test('failed save remains pending across reload and retries only when flushed', async () => {
+  const fixture = createFixture()
+  let store = fixture.create()
+  store.accept('account-a', {})
+  fixture.setOffline(true)
+  store.complete('chat_story', 'editor')
+  await store.flush()
+  assert.equal(fixture.requests(), 1)
+  assert.equal(store.pending('chat_story', 'editor'), false)
+  assert.deepEqual(fixture.database['account-a'], {})
+
+  store = fixture.create()
+  assert.equal(store.known(), true)
+  assert.equal(store.pending('chat_story', 'editor'), false)
+  assert.equal(fixture.requests(), 1)
+  fixture.setOffline(false)
+  await store.flush()
+  assert.equal(fixture.requests(), 2)
+  assert.equal(fixture.database['account-a']['chat_story:editor'], true)
+  await store.flush()
+  assert.equal(fixture.requests(), 2)
+})
+
+test('historical completion is permanent and never triggers a write', async () => {
+  const fixture = createFixture()
+  const store = fixture.create()
+  store.accept('account-a', { 'novel:completed': true, 'chat_story:completed': true })
+  // Stale account response must not reopen a completed tutorial.
+  store.accept('account-a', {})
+  for (const stage of ['story', 'editor', 'publish', 'skip-all']) {
+    assert.equal(store.pending('novel', stage), false)
+    store.complete('novel', stage)
+  }
+  assert.equal(store.pending('chat_story', 'editor'), false)
+  assert.equal(store.pending('manga', 'editor'), true)
+  await store.flush()
+  assert.equal(fixture.requests(), 0)
+})
+
 test('all five languages and dynamic page limits', () => {
   for (const locale of ['en','km','zh','ja','ko']) {
     assert.ok(GUIDE_BUTTONS.skip[locale])
