@@ -87,7 +87,14 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
     readCharacterDraft(token,target).then(saved=>{
       if(closed || !isActiveReaderSession(token) || !saved)return
       const image=i=>({ url:i.url || '', file:i.file || null, prepared:!!i.prepared, media:null })
-      setDraft(saved.fields);setProfile(image(saved.images[0]));setGallery(saved.images.slice(1).map(image));setDirty(true);setBackup('saved')
+      setDraft(current => ({
+  ...saved.fields,
+  story_title: saved.fields.story_title ?? current.story_title ?? ''
+}))
+setProfile(image(saved.images[0]))
+setGallery(saved.images.slice(1).map(image))
+setDirty(true)
+setBackup('saved')
     }).catch(()=>{if(!closed && isActiveReaderSession(token))setBackup('unavailable')}).finally(()=>{if(!closed && isActiveReaderSession(token))setReady(true)})
     return()=>{closed=true;mounted.current=false;prepare.current?.abort();task.current?.abort()}
   },[token,target])
@@ -189,8 +196,47 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
     <form onSubmit={save} className="space-y-5">
       <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={formDisabled} onChange={file => select(file, 'gallery', i)} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
-      {Object.entries(CHARACTER_FIELDS).map(([key,max]) => <CharacterTextField key={key} field={key} max={max} value={draft[key] || ''} disabled={formDisabled} text={text} onChange={value=>change(key,value)}/>)}
-      <AuthorCharacterRelatedStory value={draft.related_story_id} onChange={value => change('related_story_id', value)} disabled={formDisabled} />
+      {Object.entries(CHARACTER_FIELDS)
+  .filter(([key]) => key !== 'story_title')
+  .map(([key, max]) => (
+    <CharacterTextField
+      key={key}
+      field={key}
+      max={max}
+      value={draft[key] || ''}
+      disabled={formDisabled}
+      text={text}
+      onChange={value => change(key, value)}
+    />
+  ))}
+
+<AuthorCharacterRelatedStory
+  value={draft.related_story_id}
+  disabled={formDisabled}
+  onChange={(value, selectedTitle) => {
+    setDirty(true)
+
+    setDraft(old => ({
+      ...old,
+      related_story_id: value,
+      story_title:
+        !String(old.story_title || '').trim() &&
+        value &&
+        typeof selectedTitle === 'string'
+          ? limitCharacters(selectedTitle.trim(), 200)
+          : old.story_title || ''
+    }))
+  }}
+>
+  <CharacterTextField
+    field="story_title"
+    max={CHARACTER_FIELDS.story_title}
+    value={draft.story_title || ''}
+    disabled={formDisabled}
+    text={text}
+    onChange={value => change('story_title', value)}
+  />
+</AuthorCharacterRelatedStory>
       <fieldset disabled={formDisabled}>
       <legend className="mb-2 font-semibold">{text('visibility')}</legend><div className="grid grid-cols-2 gap-2">{['private','public'].map(v=><label key={v} className="flex items-center gap-2 rounded-xl border border-[var(--shadow-border)] p-3"><input
   type="radio"
