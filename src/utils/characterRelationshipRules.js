@@ -1,7 +1,7 @@
 // Shared Web policy. Server/SQL remain authoritative for quota, price and ownership.
 export const CR_ROOT = '/author/page/character-registration'
 export const CR_PATH = `${CR_ROOT}/relationships`
-export const CR_POLICY = Object.freeze({ freeStructures: 100, freeMembers: 100, structurePrice: 10, memberPrice: 1, structuresPerPage: 10, membersPerPage: 20, searchPerPage: 10, mapsPerPage: 5, initialNodes: 30, branchNodes: 20, visibleNodes: 120, maxStructures: 10000, maxMembers: 10000, nameLength: 200, labelLength: 100, customLabels: 100 })
+export const CR_POLICY = Object.freeze({ freeStructures: 100, freeMembers: 100, structurePrice: 10, memberPrice: 1, structuresPerPage: 10, membersPerPage: 20, searchPerPage: 10, mapsPerPage: 5, initialNodes: 30, branchNodes: 20, visibleNodes: 120, maxStructures: 10000, maxMembers: 1000, nameLength: 200, labelLength: 100, customLabels: 100 })
 export const crId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
 export function crIdPath(value) {
   if (!crId(value)) throw new Error('Invalid relationship ID.')
