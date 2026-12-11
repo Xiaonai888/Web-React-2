@@ -22,7 +22,69 @@ export default function ReferralInviteCard({code,codeError,writesReady,locale,t,
       {writesReady&&issue.retryable&&<button type="button" className="sr-button" onClick={onRetry}>{t.retry}</button>}
     </div>}
     {expanded&&<div className="sr-invite-details">
-      {valid?<><label className="sr-label" htmlFor="sr-code">{t.code}</label><input id="sr-code" readOnly value={code}/><p className="sr-muted">{kh?'កូដផ្ទាល់ខ្លួន មិនអាចប្តូរបាន។':'Your permanent referral code.'}</p><div className="sr-actions"><button type="button" className="sr-button" onClick={()=>copy(code,true)}><i className="fa-regular fa-copy" aria-hidden="true"/> {kh?'ចម្លងកូដ':'Copy code'}</button><button type="button" className="sr-button" onClick={()=>copy(link,false)}><i className="fa-solid fa-link" aria-hidden="true"/> {t.copy}</button></div></>:!issue&&<p role="status" className="sr-muted">{kh?'កំពុងរៀបចំកូដ…':'Preparing your referral code…'}</p>}
+      {valid?<><label className="sr-label" htmlFor="sr-code">{t.code}</label><input id="sr-code" readOnly value={code}/><p className="sr-muted">{kh?'កូដផ្ទាល់ខ្លួន មិនអាចប្តូរបាន។':'Your permanent referral code.'}</p>
+      <div className="sr-actions">
+  <button
+    type="button"
+    className="sr-button"
+    style={{
+      fontWeight: 400,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '6px'
+    }}
+    onClick={() => copy(code, true)}
+  >
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="8" y="8" width="12" height="12" rx="2"/>
+      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>
+    </svg>
+
+    {kh ? 'ចម្លងកូដ' : 'Copy code'}
+  </button>
+
+  <button
+    type="button"
+    className="sr-button"
+    style={{
+      fontWeight: 400,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '6px'
+    }}
+    onClick={() => copy(link, false)}
+  >
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+    </svg>
+
+    {t.copy}
+  </button>
+</div>
+      </>:!issue&&<p role="status" className="sr-muted">{kh?'កំពុងរៀបចំកូដ…':'Preparing your referral code…'}</p>}
     </div>}
   </section>
 }
