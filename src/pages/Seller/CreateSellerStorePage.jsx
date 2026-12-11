@@ -23,7 +23,31 @@ export default function CreateSellerStorePage(){
   let username;try{username=sellerSlug(slug);if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250)throw new Error()}catch{setError('invalid');return}
   const controller=new AbortController();lock.current=controller;setBusy(true);setError('')
   try{const result=await ctx.api.createStore({name:name.trim(),slug:username,bio,avatarUrl:null},controller.signal);if(controller.signal.aborted)return;const path=sellerStorePath(result.slug);await ctx.refresh();if(!controller.signal.aborted)navigate(path,{replace:true})}
-  catch(err){if(controller.signal.aborted)return;setError('error');if(['SELLER_DUPLICATE','SELLER_STORE_ALREADY_EXISTS'].includes(err?.code))void ctx.refresh()}
+  catch (err) {
+  if (controller.signal.aborted) return
+
+  const code =
+    typeof err?.code === 'string' &&
+    /^SELLER_[A-Z0-9_]+$/.test(err.code)
+      ? err.code
+      : 'error'
+
+  setError(code)
+
+  console.warn('[Create Store]', {
+    code,
+    websiteOrigin: window.location.origin,
+  })
+
+  if (
+    [
+      'SELLER_DUPLICATE',
+      'SELLER_STORE_ALREADY_EXISTS'
+    ].includes(code)
+  ) {
+    void ctx.refresh()
+  }
+}
   finally{if(lock.current===controller){lock.current=null;setBusy(false)}}
  }
  return <PageShell><PageHeader title={tr('title')} onBack={()=>navigate(-1)} backLabel={tr('back')}/><main className="mx-auto max-w-[520px] px-4 py-5">
@@ -31,7 +55,25 @@ export default function CreateSellerStorePage(){
  <label className="grid gap-2"><span className="app-title font-bold">{tr('name')}</span><input className={inputClass} value={name} onChange={e=>setName(e.target.value)} required maxLength={100} disabled={busy}/></label>
  <label className="grid gap-2"><span className="app-title font-bold">{tr('slug')}</span><input className={inputClass} value={slug} onChange={e=>setSlug(e.target.value.toLowerCase())} required maxLength={40} autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={busy}/><span className="app-muted text-xs">{tr('hint')}</span></label>
  <label className="grid gap-2"><span className="app-title font-bold">{tr('bio')}</span><textarea className={inputClass} rows={4} value={bio} onChange={e=>setBio(e.target.value)} maxLength={500} disabled={busy}/></label>
- <p className="app-muted text-xs">{tr('photo')}</p>{error&&<p role="alert" className="app-danger text-sm">{tr(error)}</p>}
+ <p className="app-muted text-xs">{tr('photo')}</p>
+ {error && (
+  <div
+    role="alert"
+    className="app-danger text-sm"
+  >
+    <p>
+      {error.startsWith('SELLER_')
+        ? tr('error')
+        : tr(error)}
+    </p>
+
+    {error.startsWith('SELLER_') && (
+      <p className="mt-1 break-all text-[11px]">
+        Error: {error}
+      </p>
+    )}
+  </div>
+)}
  <button type="submit" disabled={busy} className="rounded-xl bg-[var(--shadow-text-primary)] px-4 py-3 font-bold text-[var(--shadow-bg-surface)] disabled:opacity-50">{tr(busy?'saving':'create')}</button>
  </form></SurfaceCard>}
  </main></PageShell>
