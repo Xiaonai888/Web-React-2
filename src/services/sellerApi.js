@@ -20,6 +20,18 @@ export function createSellerApi(request){
  const write=(path,method,body,signal,auth)=>call(path,{method,body,signal,auth})
  return Object.freeze({
   overview:signal=>call('/me',{signal}),
+
+notifications:(n=1,signal)=>call(
+  '/me/notifications'+query({page:page(n)}),
+  {signal}
+),
+
+markNotificationRead:(id,signal)=>write(
+  '/me/notifications/'+sellerId(id)+'/read',
+  'PUT',
+  {},
+  signal
+),
   createStore:(input,signal)=>write('/me/store','POST',{slug:sellerSlug(input.slug),name:text(input.name,50).trim(),bio:text(input.bio??'',250),avatarUrl:input.avatarUrl??null},signal),
   updateStore:(id,input,signal)=>write(store(id),'PUT',{name:text(input.name,50).trim(),bio:text(input.bio,250),avatarUrl:input.avatarUrl??null},signal),
   listBooks:(id,{page:n=1,categoryId=null}={},signal)=>call(store(id)+'/books'+query({page:page(n),categoryId:categoryId===null?null:sellerId(categoryId)}),{signal}),
