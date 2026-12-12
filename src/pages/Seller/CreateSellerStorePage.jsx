@@ -29,8 +29,22 @@ useEffect(() => {
  async function submit(e){e.preventDefault();if(lock.current||ctx?.status!=='ready'||ctx.store||!ctx.api)return
   setDiagnostic(null)
 
-let username;try{
-  {username=sellerSlug(slug);if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250)throw new Error()}catch{setError('invalid');return}
+let username
+
+try {
+  username = sellerSlug(slug)
+
+  if (
+    !name.trim() ||
+    Array.from(name.trim()).length > 50 ||
+    Array.from(bio).length > 250
+  ) {
+    throw new Error()
+  }
+} catch {
+  setError('invalid')
+  return
+}
   const controller=new AbortController();lock.current=controller;setBusy(true);setError('')
   try {
   console.info(
