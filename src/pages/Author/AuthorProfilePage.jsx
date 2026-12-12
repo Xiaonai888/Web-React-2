@@ -249,7 +249,7 @@ export default function AuthorProfilePage() {
               signal: controller.signal,
             }),
             fetch(
-              `${API_BASE_URL}/api/authors/me/income`,
+              `${API_BASE_URL}/api/authors/me/income?view=profile`,
               {
                 headers,
                 cache: 'no-store',
