@@ -410,7 +410,13 @@ export function installApiAuthFetch() {
     if (
       url.origin !== API_ORIGIN ||
       !url.pathname.startsWith('/api/') ||
-      (method === 'GET' && ['/health/maintenance', '/api/advertisements/public', '/api/public/content-versions', '/api/events'].includes(url.pathname))
+            (method === 'GET' && [
+        '/health/maintenance',
+        '/api/advertisements/public',
+        '/api/public/content-versions',
+        '/api/events',
+        '/api/seller/runtime'
+      ].includes(url.pathname))
     ) return nativeFetch(input, init)
 
     const token = getActiveReaderToken()
