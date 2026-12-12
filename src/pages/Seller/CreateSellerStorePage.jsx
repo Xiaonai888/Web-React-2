@@ -17,12 +17,65 @@ const inputClass='app-input w-full rounded-xl border px-3 py-3 text-sm'
 export default function CreateSellerStorePage(){
  const {t}=useDisplayTranslation(),navigate=useNavigate(),ctx=useSellerStore(),lock=useRef(null)
  const [name,setName]=useState(''),[slug,setSlug]=useState(''),[bio,setBio]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
- const tr=k=>t('sellerCreate.'+k)
+ const [diagnostic, setDiagnostic] =
+  useState(null)
+
+const tr=k=>t('sellerCreate.'+k)
+
+useEffect(() => {
+  setDiagnostic(null)
+}, [ctx?.accountId])
  useEffect(()=>{setName('');setSlug('');setBio('');setBusy(false);setError('');return ()=>{lock.current?.abort();lock.current=null}},[ctx?.accountId])
  async function submit(e){e.preventDefault();if(lock.current||ctx?.status!=='ready'||ctx.store||!ctx.api)return
-  let username;try{username=sellerSlug(slug);if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250)throw new Error()}catch{setError('invalid');return}
+  setDiagnostic(null)
+
+let username;try{
+  {username=sellerSlug(slug);if(!name.trim()||Array.from(name.trim()).length>50||Array.from(bio).length>250)throw new Error()}catch{setError('invalid');return}
   const controller=new AbortController();lock.current=controller;setBusy(true);setError('')
-  try{const result=await ctx.api.createStore({name:name.trim(),slug:username,bio,avatarUrl:null},controller.signal);if(controller.signal.aborted)return;const path=sellerStorePath(result.slug);await ctx.refresh();if(!controller.signal.aborted)navigate(path,{replace:true})}
+  try {
+  console.info(
+    '[Create Store] Web validation: PASS'
+  )
+
+  console.info(
+    '[Create Store] Request started'
+  )
+
+  const result = await ctx.api.createStore(
+    {
+      name: name.trim(),
+      slug: username,
+      bio,
+      avatarUrl: null,
+    },
+    controller.signal
+  )
+
+  if (controller.signal.aborted) return
+
+  console.info(
+    '[Create Store] Create API: PASS'
+  )
+
+  const path = sellerStorePath(result.slug)
+
+  const refreshed = await ctx.refresh()
+
+  if (controller.signal.aborted) return
+
+  console.info(
+    '[Create Store] Profile refresh:',
+    refreshed?.store?.id === result.id
+      ? 'PASS'
+      : 'FAIL'
+  )
+
+  console.info(
+    '[Create Store] Navigation requested'
+  )
+
+  navigate(path, { replace: true })
+}
   catch (err) {
   if (controller.signal.aborted) return
 
@@ -32,7 +85,16 @@ export default function CreateSellerStorePage(){
       ? err.code
       : 'error'
 
-  setError(code)
+ setError(code)
+
+setDiagnostic(
+  err?.diagnostic || {
+    version: 'client-diagnostic',
+    stage: 'client_or_network',
+    code,
+    stages: [],
+  }
+)
 
   console.warn('[Create Store]', {
     code,
@@ -74,6 +136,66 @@ export default function CreateSellerStorePage(){
     )}
   </div>
 )}
+
+  {diagnostic && (
+  <section className="rounded-xl border p-3 text-xs">
+
+    <p className="app-title mb-3 font-normal">
+      Create Store Diagnostic
+    </p>
+
+    <div className="app-muted space-y-1 break-all">
+      <p>Version: {diagnostic.version}</p>
+      <p>Stage: {diagnostic.stage}</p>
+      <p>HTTP: {diagnostic.httpStatus ?? '—'}</p>
+      <p>Error: {diagnostic.code ?? '—'}</p>
+
+      {diagnostic.originState && (
+        <p>
+          Origin state: {diagnostic.originState}
+        </p>
+      )}
+
+      {diagnostic.originState && (
+        <p>
+          Received Origin: {
+            diagnostic.receivedOrigin ?? 'null'
+          }
+        </p>
+      )}
+
+      {typeof diagnostic.durationMs === 'number' && (
+        <p>Time: {diagnostic.durationMs} ms</p>
+      )}
+    </div>
+
+    <div className="mt-3 space-y-2">
+      {Array.isArray(diagnostic.stages) &&
+        diagnostic.stages.map(item => (
+          <div
+            key={item.stage}
+            className="flex items-center justify-between gap-2 border-t pt-2"
+          >
+            <span className="app-title">
+              {item.stage.replaceAll('_', ' ')}
+            </span>
+
+            <span className={
+              item.status === 'PASS'
+                ? 'text-green-600'
+                : item.status === 'FAIL'
+                  ? 'text-red-500'
+                  : 'text-gray-400'
+            }>
+              {item.status}
+            </span>
+          </div>
+        ))}
+    </div>
+
+  </section>
+)}
+  
  <button type="submit" disabled={busy} className="rounded-xl bg-[var(--shadow-text-primary)] px-4 py-3 font-bold text-[var(--shadow-bg-surface)] disabled:opacity-50">{tr(busy?'saving':'create')}</button>
  </form></SurfaceCard>}
  </main></PageShell>
