@@ -47,8 +47,18 @@ export function SellerRuntimeProvider({children}){
   const [flags,setFlags]=useState({...SELLER_WEB_OFF,status:'loading'})
   useEffect(()=>{
     let active=true,controller=null,lastStarted=0,timer=null
-    async function refresh(){
-      if(!active||controller||Date.now()-lastStarted<30000)return
+    let runtimeAvailable=false
+
+    async function refresh(event){
+      const isFocus=event?.type==='focus'
+
+      if(isFocus && document.visibilityState==='hidden')return
+
+      const cooldown=isFocus && runtimeAvailable
+        ? 120000
+        : 30000
+
+      if(!active||controller||Date.now()-lastStarted<cooldown)return
       lastStarted=Date.now()
       controller=new AbortController()
       const current=controller
@@ -56,7 +66,16 @@ export function SellerRuntimeProvider({children}){
       const next=await loadSellerWebFlags({baseUrl:API_BASE_URL,fetcher:(url,init)=>window.fetch(url,init),signal:current.signal})
       window.clearTimeout(timer);timer=null
       if(controller===current)controller=null
-      if(active)setFlags({...next,status:'resolved'})
+
+      if(active){
+        runtimeAvailable=Boolean(
+          next.ready ||
+          next.profileReady ||
+          next.referral?.readReady
+        )
+
+        setFlags({...next,status:'resolved'})
+      }
     }
     void refresh()
     window.addEventListener('focus',refresh)
