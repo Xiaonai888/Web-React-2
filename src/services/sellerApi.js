@@ -15,7 +15,14 @@ export function createSellerApi(request){
  if(typeof request!=='function')throw new TypeError('Existing request adapter required')
  const call=async(path,{method='GET',body,signal,auth='required'}={})=>{
   const r=await request({path:ROOT+path,method,body,signal,auth})
-  if(r?.ok!==true||!Object.hasOwn(r,'data')){const code=typeof r?.code==='string'&&/^SELLER_[A-Z0-9_]+$/.test(r.code)?r.code:'SELLER_OPERATION_FAILED';throw Object.assign(new Error(code),{code})}return r.data
+  if(r?.ok!==true||!Object.hasOwn(r,'data')){const code=typeof r?.code==='string'&&/^SELLER_[A-Z0-9_]+$/.test(r.code)?r.code:'SELLER_OPERATION_FAILED';
+                                             throw Object.assign(
+  new Error(code),
+  {
+    code,
+    diagnostic: r?.diagnostic ?? null,
+  }
+)}return r.data
  }
  const write=(path,method,body,signal,auth)=>call(path,{method,body,signal,auth})
  return Object.freeze({
