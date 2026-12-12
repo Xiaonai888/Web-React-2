@@ -2,6 +2,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import AuthorIncomeProtectionBanner from '../../components/author/AuthorIncomeProtectionBanner'
+import useAuthorIncomeProtection from '../../components/author/useAuthorIncomeProtection'
 
 registerTranslationNamespace('authorBenefits', {
   en: {
@@ -758,6 +760,22 @@ export default function AuthorBenefitsPage() {
   const [searchParams] = useSearchParams()
   const fromPage = searchParams.get('from')
 
+const apiBaseUrl =
+  window.location.hostname === 'localhost' ||
+  window.location.hostname === '127.0.0.1'
+    ? 'http://localhost:5000'
+    : 'https://shadow-backend-kucw.onrender.com'
+
+const token =
+  localStorage.getItem('shadow_reader_token') ||
+  sessionStorage.getItem('shadow_reader_token') ||
+  ''
+
+const incomeProtection = useAuthorIncomeProtection({
+  apiBaseUrl,
+  token,
+})
+
   return (
     <div className="min-h-screen bg-[var(--shadow-bg-page)] pb-8">
       <div className="sticky top-0 z-40 border-b border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] backdrop-blur-xl">
@@ -792,6 +810,10 @@ export default function AuthorBenefitsPage() {
       </div>
 
       <main className="mx-auto max-w-[760px] space-y-4 px-3 pt-4 sm:px-4">
+
+  <AuthorIncomeProtectionBanner
+    protection={incomeProtection}
+  />
         <section
           className="relative overflow-hidden rounded-[30px] border border-[#cdb9ed] bg-[var(--shadow-bg-surface)] shadow-[0_16px_36px_rgba(94,58,142,0.13)]"
           style={{
