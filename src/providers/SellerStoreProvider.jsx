@@ -56,6 +56,19 @@ export function SellerStoreProvider({
   const available =
     enabled === true && !!api && !!account
 
+  const [requested, setRequested] = useState(null)
+
+  const requestOverview = useCallback(() => {
+    if (!available) return
+
+    setRequested(previous =>
+      previous?.account === account &&
+      previous?.api === api
+        ? previous
+        : { account, api }
+    )
+  }, [available, account, api])
+
   const [entry, setEntry] = useState({
     account: null,
     api: null,
@@ -233,7 +246,13 @@ export function SellerStoreProvider({
   )
 
   useEffect(() => {
-    if (available) void refresh()
+    if (
+      available &&
+      requested?.account === account &&
+      requested?.api === api
+    ) {
+      void refresh()
+    }
 
     return () => {
       pending.current?.abort()
@@ -243,7 +262,7 @@ export function SellerStoreProvider({
       countRequest.current = null
       lastCount.current = null
     }
-  }, [available, refresh])
+  }, [available, account, api, requested, refresh])
 
   const value =
     available &&
@@ -260,8 +279,9 @@ export function SellerStoreProvider({
       enabled: available,
       accountId: available ? account : null,
       api: available ? api : null,
-      refresh,
+           refresh,
       refreshNotificationCount,
+      requestOverview,
     }),
     [
       value,
@@ -270,6 +290,7 @@ export function SellerStoreProvider({
       api,
       refresh,
       refreshNotificationCount,
+      requestOverview,
     ]
   )
 
@@ -281,5 +302,12 @@ export function SellerStoreProvider({
 }
 
 export function useSellerStore() {
-  return useContext(SellerContext)
+  const context = useContext(SellerContext)
+  const requestOverview = context?.requestOverview
+
+  useEffect(() => {
+    requestOverview?.()
+  }, [requestOverview])
+
+  return context
 }
