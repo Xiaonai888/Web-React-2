@@ -61,7 +61,45 @@ export function createSellerRuntimeRequest({ready=false,baseUrl,token='',getToke
     assertCurrent()
     const result=await res.json().catch(()=>null)
     assertCurrent()
-    if(!res.ok||result?.ok!==true){const code=typeof result?.code==='string'&&/^SELLER_[A-Z0-9_]+$/.test(result.code)?result.code:'SELLER_OPERATION_FAILED';return {ok:false,code}}
-    return result
+    const isCreateStore =
+  method === 'POST' &&
+  url.pathname === '/api/seller/me/store'
+
+const diagnostic = isCreateStore
+  ? result?.diagnostic || {
+      version: 'trace-unavailable',
+      stage: 'backend_response',
+      httpStatus: res.status,
+      code: result?.code || null,
+      stages: [],
+    }
+  : null
+
+if (isCreateStore) {
+  console.info(
+    '[Create Store] Backend response',
+    diagnostic
+  )
+
+  if (Array.isArray(diagnostic?.stages)) {
+    console.table(diagnostic.stages)
+  }
+}
+
+if (!res.ok || result?.ok !== true) {
+  const code =
+    typeof result?.code === 'string' &&
+    /^SELLER_[A-Z0-9_]+$/.test(result.code)
+      ? result.code
+      : 'SELLER_OPERATION_FAILED'
+
+  return {
+    ok: false,
+    code,
+    ...(isCreateStore ? { diagnostic } : {}),
+  }
+}
+
+return result
   }
 }
