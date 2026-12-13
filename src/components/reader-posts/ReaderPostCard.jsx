@@ -1879,6 +1879,7 @@ function StandardReaderPostCard({
   onHidden,
   onFollowChanged,
   fullPostView = false,
+  composerContainer = null,
   photoPostView = false,
   selectedPhotoIndex = 0,
   hiddenWords = [],
@@ -3735,6 +3736,7 @@ const safeSelectedPhotoIndex =
 
       {fullPostView && !photoPostView ? (
   <PublicPostDetailView
+    fillSurface={Boolean(composerContainer)}
     pageName={
       user?.name ||
       user?.username ||
@@ -3838,6 +3840,7 @@ likeCount={reactionCount}
     echoCount={echoCount}
     comments={
       <ReaderPostCommentsSection
+        composerContainer={composerContainer}
         postId={post.id}
         postOwnerId={post.user_id}
         commentsPermission={
@@ -3906,14 +3909,10 @@ likeCount={reactionCount}
       )
     }
     onOpenComments={() =>
-      document
-        .getElementById(
-          'reader-post-comment-input'
-        )
-        ?.scrollIntoView({
-          block: 'center',
-          behavior: 'smooth',
-        })
+      document.getElementById('reader-post-comments')?.scrollIntoView({
+        block: 'start',
+        behavior: 'smooth',
+      })
     }
     onOpenEchoes={() => {
       const sourceType =

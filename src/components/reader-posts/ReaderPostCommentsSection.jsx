@@ -1191,6 +1191,7 @@ function SortSheet({
 }
 
 export default function ReaderPostCommentsSection({
+  composerContainer = null,
   postId,
   postOwnerId,
   commentsPermission = 'everyone',
@@ -2213,8 +2214,104 @@ export default function ReaderPostCommentsSection({
     )
   }
 
+  const composer = (
+    <div className={`${composerContainer ? '' : 'sticky bottom-0 z-40'} border-t border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-3 pb-[max(12px,env(safe-area-inset-bottom))]`}>
+      {replyTarget ? (
+        <div className="mx-auto mb-2 flex max-w-3xl items-center gap-1 px-1 text-[12px] text-[var(--shadow-text-secondary)]">
+          <span>{t('readerPostCommentsSection.replyingTo', { name: replyTarget.name || getDisplayText('readerPostCommentsSection.reader') })}</span>
+
+          <span>·</span>
+
+          <button
+            type="button"
+            onClick={() => {
+              setReplyTarget(null)
+              setReplyText('')
+            }}
+            className="font-medium text-[#1877f2]"
+          >
+            {t('readerPostCommentsSection.cancel')}
+          </button>
+        </div>
+      ) : null}
+
+      <div className="mx-auto flex max-w-3xl items-end gap-2">
+        <div className="flex min-w-0 flex-1 items-center rounded-[22px] bg-[var(--shadow-bg-soft)] px-4 py-2">
+          <textarea
+            ref={composerRef}
+            id="reader-post-comment-input"
+            value={composerText}
+            maxLength={COMMENT_LIMIT}
+            disabled={
+              commentingDisabled ||
+              composerSending
+            }
+            onChange={(event) => {
+              const textarea =
+                event.currentTarget
+
+              if (replyTarget) {
+                setReplyText(
+                  textarea.value
+                )
+              } else {
+                setText(
+                  textarea.value
+                )
+              }
+
+              textarea.style.height =
+                'auto'
+              textarea.style.height =
+                `${Math.min(
+                  textarea.scrollHeight,
+                  118
+                )}px`
+            }}
+            rows={1}
+            placeholder={
+              commentingDisabled
+                ? t('readerPostCommentsSection.commentsOff')
+                : replyTarget
+                  ? t('readerPostCommentsSection.writeReply')
+                  : t('readerPostCommentsSection.writeComment')
+            }
+            className="max-h-[118px] min-h-[24px] w-full resize-none overflow-y-auto bg-transparent text-[14px] font-normal leading-6 text-[var(--shadow-text-primary)] outline-none placeholder:text-[var(--shadow-placeholder)] disabled:cursor-not-allowed"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={sendComment}
+          disabled={
+            !composerText.trim() ||
+            composerSending ||
+            commentingDisabled
+          }
+          className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--shadow-text-primary)] text-[var(--shadow-bg-surface)] active:scale-95 disabled:bg-[var(--shadow-bg-soft)] disabled:text-[var(--shadow-text-disabled)]"
+          aria-label={
+            replyTarget
+              ? t('readerPostCommentsSection.sendReply')
+              : t('readerPostCommentsSection.sendComment')
+          }
+        >
+          <i
+            className={`fa-solid ${
+              composerSending
+                ? 'fa-spinner animate-spin'
+                : 'fa-paper-plane'
+            } text-[13px]`}
+          />
+        </button>
+      </div>
+    </div>
+  )
+
   return (
-    <section className="relative bg-[var(--shadow-bg-surface)] pb-[76px]">
+    <section
+      id="reader-post-comments"
+      className={`relative scroll-mt-[56px] bg-[var(--shadow-bg-surface)] ${composerContainer ? '' : 'pb-[76px]'}`}
+    >
       <div className="sticky top-[56px] z-30 border-b border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-4 py-3">
         <button
           type="button"
@@ -2345,96 +2442,7 @@ export default function ReaderPostCommentsSection({
         </div>
       )}
 
-      <div className="sticky bottom-0 z-40 border-t border-[var(--shadow-border)] bg-[var(--shadow-bg-surface)] px-3 py-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-        {replyTarget ? (
-          <div className="mx-auto mb-2 flex max-w-3xl items-center gap-1 px-1 text-[12px] text-[var(--shadow-text-secondary)]">
-            <span>{t('readerPostCommentsSection.replyingTo', { name: replyTarget.name || getDisplayText('readerPostCommentsSection.reader') })}</span>
-
-            <span>·</span>
-
-            <button
-              type="button"
-              onClick={() => {
-                setReplyTarget(null)
-                setReplyText('')
-              }}
-              className="font-medium text-[#1877f2]"
-            >
-              {t('readerPostCommentsSection.cancel')}
-            </button>
-          </div>
-        ) : null}
-
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
-          <div className="flex min-w-0 flex-1 items-center rounded-[22px] bg-[var(--shadow-bg-soft)] px-4 py-2">
-            <textarea
-              ref={composerRef}
-              id="reader-post-comment-input"
-              value={composerText}
-              maxLength={COMMENT_LIMIT}
-              disabled={
-                commentingDisabled ||
-                composerSending
-              }
-              onChange={(event) => {
-                const textarea =
-                  event.currentTarget
-
-                if (replyTarget) {
-                  setReplyText(
-                    textarea.value
-                  )
-                } else {
-                  setText(
-                    textarea.value
-                  )
-                }
-
-                textarea.style.height =
-                  'auto'
-                textarea.style.height =
-                  `${Math.min(
-                    textarea.scrollHeight,
-                    118
-                  )}px`
-              }}
-              rows={1}
-              placeholder={
-                commentingDisabled
-                  ? t('readerPostCommentsSection.commentsOff')
-                  : replyTarget
-                    ? t('readerPostCommentsSection.writeReply')
-                    : t('readerPostCommentsSection.writeComment')
-              }
-              className="max-h-[118px] min-h-[24px] w-full resize-none overflow-y-auto bg-transparent text-[14px] font-normal leading-6 text-[var(--shadow-text-primary)] outline-none placeholder:text-[var(--shadow-placeholder)] disabled:cursor-not-allowed"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={sendComment}
-            disabled={
-              !composerText.trim() ||
-              composerSending ||
-              commentingDisabled
-            }
-            className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--shadow-text-primary)] text-[var(--shadow-bg-surface)] active:scale-95 disabled:bg-[var(--shadow-bg-soft)] disabled:text-[var(--shadow-text-disabled)]"
-            aria-label={
-              replyTarget
-                ? t('readerPostCommentsSection.sendReply')
-                : t('readerPostCommentsSection.sendComment')
-            }
-          >
-            <i
-              className={`fa-solid ${
-                composerSending
-                  ? 'fa-spinner animate-spin'
-                  : 'fa-paper-plane'
-              } text-[13px]`}
-            />
-          </button>
-        </div>
-      </div>
+      {composerContainer ? createPortal(composer, composerContainer) : composer}
 
       {toast ? (
         <div className="fixed bottom-[88px] left-1/2 z-[310] -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--shadow-text-primary)] px-4 py-2 text-[12px] font-normal text-[var(--shadow-bg-surface)] shadow-lg">
