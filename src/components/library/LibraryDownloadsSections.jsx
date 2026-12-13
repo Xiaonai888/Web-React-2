@@ -7,6 +7,15 @@ import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { isReaderForceOnline } from '../../utils/readerOfflineControl'
 import { getPurchasedPdfUpdateState, rememberPurchasedPdfVersion, readPurchasedPdfResponse } from '../../utils/purchasedPdfUpdate'
+import PurchasedPdfProtectionNotice from './PurchasedPdfProtectionNotice'
+import {
+  purchasedPdfRemainingDays,
+  invalidatePurchasedPdfCache,
+} from '../../utils/purchasedPdfProtectionCache.js'
+import {
+  getActiveReaderToken,
+  isActiveReaderSession,
+} from '../../utils/readerActiveAccount.js'
 
 registerTranslationNamespace('librarySections', {
   en: { purchased: 'Purchased', downloads: 'Downloads', purchasedInfo: 'Your purchased PDF and eBooks', downloadsInfo: 'Stories saved on this device', viewAll: 'View All', noPurchases: 'No purchased books yet', noDownloads: 'No downloaded stories yet', login: 'Sign in to view your purchases and downloads.', loading: 'Loading downloads…', failed: 'Unable to load downloaded stories', novel: 'Novel', manga: 'Manga', chat: 'Chat Story', episodes: '{{count}} episodes', read: 'Read online', download: 'Download file', open: 'Open offline downloads', offlineTitle: 'Offline mode', offlineInfo: 'Only content saved on this device can be opened without internet.', offlineTypes: 'Novel, Manga, Chat Story and saved PDF are available offline.', internetRequired: 'Purchased items that were not saved offline and other Shadow pages require internet.', pdfDownloadFailed: 'Unable to download this PDF', pdfUnavailable: 'PDF is unavailable' },
@@ -60,7 +69,10 @@ function PurchasedBook({ item, t, onRead }) {
   const rights = accessRights(story.access_rule)
   const title = story.title || story.pdf_file_name || 'PDF'
   const rawUrl = String(story.pdf_file_url || '').trim()
-  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
+  const url =
+    !story.pdf_removed_at && /^https?:\/\//i.test(rawUrl)
+      ? rawUrl
+      : ''
   const productId = String(story.id || story.product_id || item.product_id || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -76,12 +88,9 @@ function PurchasedBook({ item, t, onRead }) {
   async function downloadPrivatePdf() {
     if (!productId || busy || !rights.download) return
 
-    const token =
-      sessionStorage.getItem('shadow_reader_token') ||
-      localStorage.getItem('shadow_reader_token') ||
-      ''
+        const token = getActiveReaderToken()
 
-    if (!token) {
+    if (!token || !isActiveReaderSession(token)) {
       setError(t('librarySections.pdfDownloadFailed'))
       return
     }
@@ -110,6 +119,10 @@ function PurchasedBook({ item, t, onRead }) {
       )
 
       if (!response.ok) {
+        if (response.status === 410) {
+          invalidatePurchasedPdfCache(token)
+        }
+
         const data = await response.json().catch(() => ({}))
         throw new Error(
           data.message ||
@@ -125,6 +138,8 @@ function PurchasedBook({ item, t, onRead }) {
       ) {
         throw new Error(t('librarySections.pdfUnavailable'))
       }
+
+            if (!isActiveReaderSession(token)) return
 
       const blobUrl = URL.createObjectURL(pdf)
       const anchor = document.createElement('a')
@@ -200,6 +215,7 @@ rememberPurchasedPdfVersion(accountId, productId, version)
         {rights.download ? 'PDF' : 'eBook'}
       </p>
 
+      <PurchasedPdfProtectionNotice item={story} />
       {update.updateAvailable && (
   <div className="mt-1 text-[10px] font-bold text-[#16a34a]">
     Update Available · V{update.latestVersion}
@@ -295,7 +311,11 @@ export default function LibraryDownloadsSections({
   const [browserOffline, setBrowserOffline] = useState(
     () => !navigator.onLine
   )
-  const offline = (offlineMode || browserOffline) && !isReaderForceOnline()
+    const offline = (offlineMode || browserOffline) && !isReaderForceOnline()
+
+  const visiblePurchases = purchases.filter(
+    item => purchasedPdfRemainingDays(item.story || item) !== 0
+  )
 
   useEffect(() => {
     const updateConnectionState = () => {
@@ -515,9 +535,9 @@ export default function LibraryDownloadsSections({
             <p className="py-6 text-center text-sm text-[var(--shadow-text-secondary)]">
               {t('librarySections.loading')}
             </p>
-          ) : purchases.length ? (
+          ) : visiblePurchases.length ? (
             <div className="grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
-              {purchases.slice(0, 6).map((item) => (
+              {visiblePurchases.slice(0, 6).map((item) => (
                 <PurchasedBook
                   key={item.id || item.story_id}
                   item={item}
