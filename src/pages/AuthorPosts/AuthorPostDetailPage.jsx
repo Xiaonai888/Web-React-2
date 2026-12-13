@@ -430,6 +430,8 @@ export default function AuthorPostDetailPage() {
 const navigate = useNavigate()
 const { t } = useDisplayTranslation()
 const location = useLocation()
+const isDiscoverPostDetail = location.state?.backgroundLocation?.pathname === '/discover'
+const [commentComposerContainer, setCommentComposerContainer] = useState(null)
 const { postId } = useParams()
 const [searchParams] = useSearchParams()
 const sharedCommentId = String(searchParams.get('comment') || '').trim()
@@ -1590,8 +1592,13 @@ const selectedPhotoAltText = String(
 }, [photoPostView, selectedPhotoUrl])
 
   return (
-    <div className="min-h-screen bg-[var(--shadow-bg-page)]">
+    <div className={isDiscoverPostDetail
+      ? 'flex h-[100dvh] flex-col overflow-hidden bg-[var(--shadow-bg-surface)]'
+      : 'min-h-screen bg-[var(--shadow-bg-page)]'}
+    >
+      <div className={isDiscoverPostDetail ? 'min-h-0 flex-1 overflow-y-auto overscroll-contain' : 'contents'}>
       <PublicPostDetailView
+  fillSurface={isDiscoverPostDetail}
   pageName={authorName}
   pageAvatarUrl={
     author.avatar_url ||
@@ -1704,6 +1711,7 @@ likeCount={
         targetType="author_post"
         targetId={post.id}
         variant="page"
+        composerContainer={isDiscoverPostDetail ? commentComposerContainer : null}
         focusCommentId={sharedCommentId}
         focusComment={sharedCommentData?.comment || null}
         focusParentComment={sharedCommentData?.parentComment || null}
@@ -1793,6 +1801,10 @@ likeCount={
       : null
   }
 />
+      </div>
+      {isDiscoverPostDetail ? (
+        <div ref={setCommentComposerContainer} className="shrink-0 pb-[env(safe-area-inset-bottom)]" />
+      ) : null}
 
 {actionError ? (
   <div className="fixed left-1/2 top-20 z-[300] -translate-x-1/2 whitespace-nowrap rounded-full bg-[#111827] px-4 py-2 text-[12px] font-normal text-white shadow-2xl">
