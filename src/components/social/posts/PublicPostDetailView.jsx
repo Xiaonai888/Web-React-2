@@ -239,6 +239,7 @@ export default function PublicPostDetailView({
   commentCount = 0,
   echoCount = 0,
   comments = null,
+  fillSurface = false,
   loading = false,
   error = '',
   onClose,
@@ -262,7 +263,10 @@ export default function PublicPostDetailView({
     ''
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--shadow-bg-page)] text-[var(--shadow-text-primary)]">
+    <div className={`text-[var(--shadow-text-primary)] ${fillSurface
+      ? 'bg-[var(--shadow-bg-surface)]'
+      : 'min-h-[100dvh] bg-[var(--shadow-bg-page)]'}`}
+    >
       <header className="sticky top-0 z-50 bg-[var(--shadow-bg-surface)]">
         <div className="mx-auto flex h-[56px] max-w-[680px] items-center gap-2 px-3 pt-[env(safe-area-inset-top)]">
           <button
