@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, Camera, X } from 'lucide-react'
 import { CHARACTER_FIELDS, CHARACTER_POLICY, emptyCharacter } from '../../../utils/authorCharacterRules'
+import { canEnableProfileConsent, profileConsentChecked, profileConsentDecision, restoredConsentFields } from '../../../utils/authorCharacterSeoConsent.mjs'
 import { prepareCharacterImage } from '../../../utils/authorCharacterMedia'
 import { createCharacterSaveJob, enqueueCharacterJob, runCharacterSaveJob, readCharacterDraft, writeCharacterDraft, discardCharacterDraft } from '../../../utils/authorCharacterSaveQueue'
 import { getDisplayLanguageId } from '../../../utils/displayLanguage'
@@ -89,6 +90,7 @@ export default function AuthorCharacterForm({ character, onBack, onSaved, onQueu
       const image=i=>({ url:i.url || '', file:i.file || null, prepared:!!i.prepared, media:null })
       setDraft(current => ({
   ...saved.fields,
+  ...restoredConsentFields(saved.fields, character),
   story_title: saved.fields.story_title ?? current.story_title ?? ''
 }))
 setProfile(image(saved.images[0]))
@@ -109,12 +111,12 @@ setBackup('saved')
     const timer=setTimeout(()=>{if(!locked.current)persist().then(()=>{if(alive())setBackup('saved')}).catch(()=>{if(alive())setBackup('unavailable')})},300)
     return()=>clearTimeout(timer)
   },[ready,dirty,busy,memoryRetry,draft,profile,gallery])
-  const change=(key,value)=>{setDirty(true);setDraft(old=>({...old,[key]:value}))}
+  const change=(key,value)=>{setDirty(true);setDraft(old=>({...old,[key]:value,...(key==='visibility' && value==='private'?{seo_profile_consent:false,seo_profile_expected_updated_at:undefined}:{})}))}
   const select=(file,kind,index=0)=>{
     if(!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>10*1024*1024){setError(text('uploadFailed'));return}
     setError('');setDirty(true)
     const item={file,url:'',prepared:false}
-    if(kind==='profile')setProfile(item)
+    if(kind==='profile'){setProfile(item);setDraft(old=>({...old,seo_profile_consent:false,seo_profile_expected_updated_at:undefined}))}
     else setGallery(old=>index<old.length?old.map((v,j)=>j===index?item:v):[...old,item])
     if(!prepare.current || prepare.current.signal.aborted)prepare.current=new AbortController()
     const signal=prepare.current.signal
@@ -177,6 +179,9 @@ setBackup('saved')
     finally{locked.current=false;if(alive() && !controller.signal.aborted)setBusy(false)}
   }
   const formDisabled=busy || !ready || memoryRetry
+  const seoChecked=profileConsentChecked(draft,profile,character)
+  const seoCanEnable=canEnableProfileConsent(draft,profile,character)
+  const seoSupported=!character?.id || typeof character.seo_profile_enabled==='boolean'
   return <section className="mx-auto w-full max-w-[640px] px-4 pb-8 text-[var(--shadow-text-primary)]">
     <header className="-ml-3 flex min-h-14 items-center gap-2">
   <button
@@ -194,7 +199,7 @@ setBackup('saved')
   </h1>
 </header>
     <form onSubmit={save} className="space-y-5">
-      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
+      <div className="flex items-center gap-4"><Photo item={profile} label={text('profile')} profile disabled={formDisabled} text={text} onChange={file => select(file, 'profile')} onRemove={() => {setProfile(asset(''));setDraft(old=>({...old,seo_profile_consent:false,seo_profile_expected_updated_at:undefined}));setDirty(true)}}/><div><p className="font-semibold">{text('profile')} <span className="text-red-500">*</span></p><p className="text-xs opacity-70">JPEG · PNG · WebP</p></div></div>
       <div><h2 className="font-semibold">{text('gallery')} ({gallery.length}/4)</h2><p className="mb-2 text-xs opacity-70">{text('galleryHint')}</p><div className="grid grid-cols-4 gap-2">{Array.from({length:4},(_,i) => <Photo key={i} item={gallery[i]} label={`${text('gallery')} ${i+1}`} text={text} disabled={formDisabled} onChange={file => select(file, 'gallery', i)} onRemove={() => {setGallery(old=>old.filter((_,j)=>j!==i));setDirty(true)}} />)}</div></div>
       {Object.entries(CHARACTER_FIELDS)
   .filter(([key]) => key !== 'story_title')
@@ -245,7 +250,15 @@ setBackup('saved')
   checked={draft.visibility === v}
   onChange={() => change('visibility', v)}
   className="h-3 w-3 shrink-0 cursor-pointer appearance-none rounded-full border border-gray-400 bg-transparent shadow-none checked:border-[#171923] checked:bg-[#F6B800] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-/>{text(v)}</label>)}</div></fieldset>
+ />{text(v)}</label>)}</div></fieldset>
+      {seoSupported && draft.visibility==='public' && <div className="rounded-xl border border-[var(--shadow-border)] p-3 space-y-2">
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-[#F6B800]" checked={seoChecked} disabled={formDisabled || (!seoChecked && !seoCanEnable)} onChange={e=>{const decision=profileConsentDecision(e.target.checked,draft,profile,character);if(Object.keys(decision).length){setDraft(old=>({...old,...decision}));setDirty(true)}}}/>
+          <span>{km?'អនុញ្ញាតឱ្យផ្សព្វផ្សាយរូប Profile នៅ Google':'Allow profile photo in Google discovery'}</span>
+        </label>
+        <p className="text-xs text-[var(--shadow-text-secondary)]">{km?'រូបនេះអាចមើល និងចម្លងដោយមនុស្សទូទៅ។ រូប Gallery និងព័ត៌មានលម្អិតនៅតែការពារ។ ការផ្សាយ និងដកចេញអាចចំណាយពេល។':'This photo may be viewed or copied publicly. Gallery and full details stay protected. Publishing and removal may take time.'}</p>
+        {!seoChecked && !seoCanEnable && <p className="text-xs text-[var(--shadow-text-secondary)]">{km?'សូមជ្រើសរូប Profile ដែលគាំទ្រ ឬបើកតួអង្គនេះឡើងវិញ។':'Select a supported profile photo or reopen this character.'}</p>}
+      </div>}
       {backup === 'saved' && dirty && !memoryRetry && <div className="flex items-center justify-between gap-2 text-xs text-[var(--shadow-text-secondary)]"><span>{words.draft}</span><button type="button" disabled={busy} className="underline" onClick={()=>void leave(true)}>{words.discard}</button></div>}
       {backup === 'unavailable' && <p role="status" className="text-xs text-amber-700">{words.noBackup}</p>}
       {error && <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-600">{error}</p>}
