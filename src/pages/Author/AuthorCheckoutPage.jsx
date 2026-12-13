@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
 import { getCountryFeature, getPaymentCountryTicket, loadCountrySettings } from '../../utils/countrySettings'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import { invalidatePurchasedPdfCache } from '../../utils/purchasedPdfProtectionCache.js'
 import PaymentProfileModal from '../../components/Wallet/PaymentProfileModal'
 import { AuthorAbaPaymentPopup, useAuthorAbaPayment, prepareAbaOrder, reserveAbaTab, closeAbaTab, isAbaOrder } from '../../components/Shop/AuthorAbaPayment'
 import DiscoverPromotionExpiryNotice, { discoverPromotionExpiryMessage, hasExpiredDiscoverPromotion, isExpiredDiscoverPromotion, useDiscoverPromotionExpiry } from '../../components/discover/DiscoverPromotionExpiryNotice'
@@ -1271,6 +1272,8 @@ if (
         setPaymentModal(null)
         setPaymentMessage('')
         if (confirmedPdfPurchase) {
+          invalidatePurchasedPdfCache(token)
+
           setPaidPdfOrder({
             orderId,
             productId: pdfProductId,
@@ -1395,6 +1398,8 @@ if (
     }
 
     if (restriction.state === 'purchased') {
+      invalidatePurchasedPdfCache()
+
       saveCartItems(
         getCartItems().filter(
           (item) => String(item.id || item.product_id) !== productId
