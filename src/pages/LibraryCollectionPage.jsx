@@ -21,6 +21,7 @@ import {
 
 registerTranslationNamespace('libraryCollection', {
   en: {
+    loadMore: 'Load more',
     back: 'Back to Library', backToDiscover: 'Back to Discover', purchased: 'Purchased', downloads: 'Downloads',
     purchasedSubtitle: 'Your purchased PDF and eBooks', downloadsSubtitle: 'Stories saved on this device',
     all: 'All', download: 'Download', readOnline: 'Read Online', both: 'Both',
@@ -32,6 +33,7 @@ registerTranslationNamespace('libraryCollection', {
     read: 'Read online', downloadFile: 'Download file',
   },
   km: {
+    loadMore: 'មើលបន្ថែម',
     back: 'ត្រឡប់ទៅ Library', backToDiscover: 'ត្រឡប់ទៅ Discover', purchased: 'បានទិញ', downloads: 'បានទាញយក',
     purchasedSubtitle: 'PDF និង eBook ដែលអ្នកបានទិញ', downloadsSubtitle: 'រឿងដែលបានរក្សាទុកលើឧបករណ៍នេះ',
     all: 'ទាំងអស់', download: 'ទាញយក', readOnline: 'អាន Online', both: 'ទាំងពីរ',
@@ -43,6 +45,7 @@ registerTranslationNamespace('libraryCollection', {
     read: 'អាន Online', downloadFile: 'ទាញយកឯកសារ',
   },
   zh: {
+    loadMore: '加载更多',
     back: '返回书库', backToDiscover: '返回发现', purchased: '已购买', downloads: '已下载',
     purchasedSubtitle: '您购买的 PDF 和电子书', downloadsSubtitle: '保存在此设备上的作品',
     all: '全部', download: '下载', readOnline: '在线阅读', both: '两者皆可',
@@ -54,6 +57,7 @@ registerTranslationNamespace('libraryCollection', {
     read: '在线阅读', downloadFile: '下载文件',
   },
   ja: {
+    loadMore: 'もっと見る',
     back: 'ライブラリに戻る', backToDiscover: 'Discoverに戻る', purchased: '購入済み', downloads: 'ダウンロード',
     purchasedSubtitle: '購入した PDF と電子書籍', downloadsSubtitle: 'この端末に保存した作品',
     all: 'すべて', download: 'ダウンロード', readOnline: 'オンラインで読む', both: '両方',
@@ -65,6 +69,7 @@ registerTranslationNamespace('libraryCollection', {
     read: 'オンラインで読む', downloadFile: 'ファイルをダウンロード',
   },
   ko: {
+    loadMore: '더 보기',
     back: '라이브러리로 돌아가기', backToDiscover: 'Discover로 돌아가기', purchased: '구매 내역', downloads: '다운로드',
     purchasedSubtitle: '구매한 PDF 및 전자책', downloadsSubtitle: '이 기기에 저장된 작품',
     all: '전체', download: '다운로드', readOnline: '온라인 읽기', both: '둘 다',
@@ -112,7 +117,7 @@ function PurchaseCard({ item, t, token, onRead }) {
   const rule = accessType(item.access_rule)
   const canDownload = rule === 'download' || rule === 'both'
   const rawUrl = String(item.pdf_file_url || '').trim()
-  const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
+  const url = !item.pdf_removed_at && item.pdf_is_private !== true && /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
   const id = String(item.product_id || '')
   const title = item.title || item.pdf_file_name || 'PDF'
   const [busy, setBusy] = useState(false)
@@ -127,7 +132,11 @@ const update = getPurchasedPdfUpdateState({
   const iconClass = 'absolute right-1.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--shadow-bg-elevated)] text-[var(--shadow-text-primary)] shadow-sm disabled:opacity-50'
 
   async function downloadPrivatePdf() {
-    if (busy || !id || !token || !canDownload) return
+    if (busy || !id || !canDownload || !isActiveReaderSession(token)) return
+    if (purchasedPdfRemainingDays(item) === 0) {
+      setError(t('purchasedPdfProtection.expired'))
+      return
+    }
     setBusy(true)
     setError('')
     try {
@@ -136,10 +145,12 @@ const update = getPurchasedPdfUpdateState({
         cache: 'no-store',
       })
       if (!response.ok) {
+        if (response.status === 410) invalidatePurchasedPdfCache(token)
         const body = await response.json().catch(() => ({}))
         throw new Error(body.message || t('libraryCollection.fileNotReady'))
       }
       const { blob: pdf, version } = await readPurchasedPdfResponse(response)
+      if (!isActiveReaderSession(token)) return
       if (!pdf.type.toLowerCase().startsWith('application/pdf') || !pdf.size) throw new Error(t('libraryCollection.fileNotReady'))
       const blobUrl = URL.createObjectURL(pdf)
       const anchor = document.createElement('a')
@@ -165,7 +176,7 @@ rememberPurchasedPdfVersion(accountId, id, version)
         {canDownload && !url && id ? <button type="button" disabled={busy} onClick={downloadPrivatePdf} aria-label={`${t('libraryCollection.downloadFile')}: ${title}`} title={t('libraryCollection.downloadFile')} className={`${iconClass} bottom-1.5`}><Download size={16} /></button> : null}
       </Cover>
       <h2 className="mt-2 line-clamp-2 text-[12px] font-bold text-[var(--shadow-text-primary)]">{title}</h2>
-            <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]">{canDownload ? 'PDF' : 'eBook'}</p>
+      <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]">{canDownload ? 'PDF' : 'eBook'}</p>
       <PurchasedPdfProtectionNotice item={item} />
       {update.updateAvailable && (
   <div className="mt-1 text-[10px] font-bold text-[#16a34a]">
@@ -220,30 +231,39 @@ export default function LibraryCollectionPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reader, setReader] = useState({ loading: false, blob: null, url: '', title: '', error: '' })
-  const token = sessionStorage.getItem('shadow_reader_token') || localStorage.getItem('shadow_reader_token') || ''
+  const token = getActiveReaderToken()
   const accountId = getOfflineReaderAccountId()
 
   useEffect(() => {
-    const controller = new AbortController()
     let active = true
+    pageGeneration.current += 1
+    morePending.current = false
     setFilter('all')
     setItems([])
+    setNextCursor(null)
+    setHasMore(false)
+    setLoadingMore(false)
+    setMoreError('')
     setLoading(true)
     setError('')
 
     async function load() {
       try {
-        if (!token || (!purchased && !accountId)) {
+        if (!token || !accountId) {
           if (active) setError(t('libraryCollection.signIn'))
           return
         }
         if (purchased) {
-          const response = await fetch(`${API_BASE_URL}/api/author-store/downloads/my`, {
-            headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
+          const data = await loadPurchasedPdfPage({
+            apiBaseUrl: API_BASE_URL,
+            accountId,
+            token,
           })
-          const data = await response.json().catch(() => ({}))
-          if (!response.ok || data.ok === false || !Array.isArray(data.downloads)) throw new Error(data.message || t('libraryCollection.failed'))
-          if (active) setItems(data.downloads)
+          if (active && isActiveReaderSession(token)) {
+            setItems(data.downloads)
+            setNextCursor(data.next_cursor || null)
+            setHasMore(data.has_more === true)
+          }
         } else {
           const metadata = await listOfflineEpisodes({ accountId })
           const map = new Map()
@@ -269,16 +289,20 @@ export default function LibraryCollectionPage() {
       }
     }
     load()
-    return () => { active = false; controller.abort() }
+    return () => {
+      active = false
+      pageGeneration.current += 1
+      morePending.current = false
+    }
   }, [section, purchased, token, accountId])
 
   useEffect(() => {
     if (!purchased || !readId || loading) return undefined
     const controller = new AbortController()
     let active = true
-    const item = items.find((entry) => String(entry.product_id) === String(readId))
+    const item = items.find(entry => String(entry.product_id) === String(readId)) || {}
     setReader({ loading: true, blob: null, url: '', title: item?.title || '', error: '' })
-    if (!item || !token) {
+    if (!token || !accountId || !isActiveReaderSession(token)) {
       setReader({ loading: false, blob: null, url: '', title: '', error: t('libraryCollection.fileNotReady') })
       return undefined
     }
@@ -286,7 +310,7 @@ export default function LibraryCollectionPage() {
     async function openPdf() {
       try {
         const sourceUrl = String(item.pdf_file_url || '').trim()
-        if (/^https?:\/\//i.test(sourceUrl) && item.pdf_is_private !== true) {
+        if (/^https?:\/\//i.test(sourceUrl) && item.pdf_is_private !== true && !item.pdf_removed_at) {
           if (active) setReader({ loading: false, blob: null, url: sourceUrl, title: item.title || 'PDF', error: '' })
           return
         }
@@ -294,12 +318,13 @@ export default function LibraryCollectionPage() {
           headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
         })
         if (!response.ok) {
+          if (response.status === 410) invalidatePurchasedPdfCache(token)
           const body = await response.json().catch(() => ({}))
           throw new Error(body.message || t('libraryCollection.fileNotReady'))
         }
         const pdf = await response.blob()
         if (!pdf.size || !pdf.type.toLowerCase().startsWith('application/pdf')) throw new Error(t('libraryCollection.fileNotReady'))
-        if (active) setReader({ loading: false, blob: pdf, url: '', title: item.title || 'PDF', error: '' })
+        if (active && isActiveReaderSession(token)) setReader({ loading: false, blob: pdf, url: '', title: item.title || 'PDF', error: '' })
       } catch (reason) {
         if (active && reason.name !== 'AbortError') setReader({ loading: false, blob: null, url: '', title: item.title || '', error: reason.message || t('libraryCollection.fileNotReady') })
       }
@@ -310,9 +335,52 @@ export default function LibraryCollectionPage() {
       active = false
       controller.abort()
     }
-  }, [purchased, readId, loading, items, token])
+  }, [purchased, readId, loading, items, token, accountId])
 
-  const filtered = useMemo(() => filter === 'all' ? items : items.filter((item) => purchased ? accessType(item.access_rule) === filter : item.type === filter), [filter, items, purchased])
+  async function loadMorePurchases() {
+    if (!purchased || loading || !hasMore || !nextCursor ||
+        morePending.current || !isActiveReaderSession(token)) return
+
+    const generation = pageGeneration.current
+    morePending.current = true
+    setLoadingMore(true)
+    setMoreError('')
+
+    try {
+      const data = await loadPurchasedPdfPage({
+        apiBaseUrl: API_BASE_URL,
+        accountId,
+        token,
+        cursor: nextCursor,
+      })
+      if (generation !== pageGeneration.current || !isActiveReaderSession(token)) return
+
+      setItems(previous => {
+        const map = new Map(previous.map(item => [String(item.product_id), item]))
+        for (const item of data.downloads) map.set(String(item.product_id), item)
+        return [...map.values()].filter(item => purchasedPdfRemainingDays(item) !== 0)
+      })
+      setNextCursor(data.next_cursor || null)
+      setHasMore(data.has_more === true)
+    } catch (reason) {
+      if (generation === pageGeneration.current && reason?.name !== 'AbortError') {
+        setMoreError(reason?.message || t('libraryCollection.failed'))
+      }
+    } finally {
+      if (generation === pageGeneration.current) {
+        morePending.current = false
+        setLoadingMore(false)
+      }
+    }
+  }
+
+  const filtered = useMemo(() => {
+    const visible = purchased
+      ? items.filter(item => purchasedPdfRemainingDays(item) !== 0)
+      : items
+    if (filter === 'all') return visible
+    return visible.filter(item => purchased ? accessType(item.access_rule) === filter : item.type === filter)
+  }, [filter, items, purchased])
   const filters = purchased ? purchaseFilters : downloadFilters
 
   return (
@@ -327,6 +395,7 @@ export default function LibraryCollectionPage() {
         {readId ? (
           <section className="flex flex-col gap-3">
             <h2 className="text-[16px] font-bold text-[var(--shadow-text-primary)]">{reader.title || t('libraryCollection.purchased')}</h2>
+            <PurchasedPdfProtectionNotice item={items.find(entry => String(entry.product_id) === String(readId))} />
             {reader.loading ? <p role="status" className="text-sm text-[var(--shadow-text-secondary)]">{t('libraryCollection.loading')}</p> : reader.error ? <p role="alert" className="text-sm text-[var(--shadow-warning)]">{reader.error}</p> : reader.blob || reader.url ? <WebPdfReader blob={reader.blob} url={reader.url} title={reader.title || 'PDF'} /> : null}
           </section>
         ) : <>
@@ -339,6 +408,19 @@ export default function LibraryCollectionPage() {
             {filtered.map((item) => purchased ? <PurchaseCard key={item.id} item={item} t={t} token={token} onRead={(id) => navigate(`/library/collection/purchased?${source}read=${encodeURIComponent(id)}`)} /> : <DownloadCard key={item.id} item={item} t={t} onOpen={() => navigate(`/library/manage/offline-downloads?storyId=${encodeURIComponent(item.id)}`)} />)}
           </div> : <div className="mt-5 flex flex-col items-center rounded-3xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-elevated)] px-5 py-10 text-center text-[var(--shadow-text-secondary)]"><FolderOpen size={28} /><p className="mt-3 text-sm font-semibold">{t(`libraryCollection.${purchased ? 'noPurchases' : 'noDownloads'}`)}</p></div>}
         </>}
+        {purchased && !readId && !loading && !error && hasMore && (
+          <div className="mt-6 flex flex-col items-center gap-2">
+            {moreError && <p role="alert" className="text-xs text-red-600">{moreError}</p>}
+            <button
+              type="button"
+              onClick={loadMorePurchases}
+              disabled={loadingMore}
+              className="rounded-full border border-[var(--shadow-border)] px-6 py-2 text-sm text-[var(--shadow-text-primary)] disabled:opacity-50"
+            >
+              {loadingMore ? t('libraryCollection.loading') : t('libraryCollection.loadMore')}
+            </button>
+          </div>
+        )}
       </main>
     </div>
   )
@@ -353,7 +435,6 @@ export function DiscoverPdfReaderPage() {
     ? location.state.title.trim()
     : 'PDF'
   const token = getActiveReaderToken()
-  const accountId = getOfflineReaderAccountId()
   const [reader, setReader] = useState({ loading: true, blob: null, error: '' })
 
   useEffect(() => {
