@@ -12,7 +12,10 @@ import useReaderLibraryFeed from '../hooks/useReaderLibraryFeed'
 import ReaderSubscriptionBadge from '../components/library/ReaderSubscriptionBadge'
 import { getStoryBadge } from '../utils/storyBadge'
 import { loadReaderLibraryFeedCache, invalidateReaderLibraryFeedCache } from '../utils/readerLibraryFeedCache'
-
+import {
+  loadPurchasedPdfPage,
+  invalidatePurchasedPdfCache,
+} from '../utils/purchasedPdfProtectionCache.js'
 registerTranslationNamespace('libraryPage', {
   en: {
     recents: 'Recents',
@@ -490,6 +493,8 @@ function formatDownloadItems(downloads) {
       pdf_version: Number(item.pdf_version) || 0,
       pdf_updated_at: item.pdf_updated_at || null,
       pdf_update_note: item.pdf_update_note || '',
+      pdf_removed_at: item.pdf_removed_at || null,
+      protection_expires_at: item.protection_expires_at || null,
       access_rule: item.access_rule || 'Download after payment',
       order_number: item.order_number || '',
     },
@@ -1096,42 +1101,44 @@ export default function Library() {
     setDownloadLoading(false)
   }, [accountId])
 
-  useEffect(() => {
-    if (activeTab !== 'Downloads' || offline || !isLoggedIn) return undefined
-    const controller = new AbortController()
+    useEffect(() => {
+    if (
+      activeTab !== 'Downloads' ||
+      offline ||
+      !isLoggedIn ||
+      !accountId
+    ) return undefined
+
     let active = true
     setDownloadLoading(true)
+
     async function loadDownloads() {
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/author-store/downloads/my`,
-          {
-            headers: getHeaders(),
-            cache: 'no-store',
-            signal: controller.signal,
-          }
-        )
-        const data = await response.json().catch(() => ({}))
-        if (!response.ok || data.ok === false) {
-          throw new Error(
-            data.message || t('libraryPage.loadDownloadsFailed')
-          )
-        }
+        const data = await loadPurchasedPdfPage({
+          apiBaseUrl: API_BASE_URL,
+          accountId,
+        })
+
         if (!active) return
+
         setDownloadItems(formatDownloadItems(data.downloads))
         downloadedRef.current = true
+        setMessage('')
       } catch (error) {
-        if (active) {
-          setMessage(error?.message || t('libraryPage.loadDownloadsFailed'))
+        if (active && error?.name !== 'AbortError') {
+          setMessage(
+            error?.message || t('libraryPage.loadDownloadsFailed')
+          )
         }
       } finally {
         if (active) setDownloadLoading(false)
       }
     }
+
     void loadDownloads()
+
     return () => {
       active = false
-      controller.abort()
     }
   }, [activeTab, offline, isLoggedIn, accountId, downloadRevision])
 
@@ -1437,6 +1444,7 @@ export default function Library() {
                     onClick={() => {
                       setMessage('')
                       if (activeTab === 'Downloads') {
+                        invalidatePurchasedPdfCache()
                         downloadedRef.current = false
                         setDownloadRevision((value) => value + 1)
                       } else if (feed.items.length && feed.hasMore) {
