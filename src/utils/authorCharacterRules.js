@@ -1,5 +1,6 @@
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { validCharacterDiscoveryId } from './characterDiscoveryRules'
+import { consentFields } from './authorCharacterSeoConsent.mjs'
 
 export const CHARACTER_POLICY = Object.freeze({ starterSlots: 10, unlockedSlots: 100, followers: 10, episodes: 20, priceDiamonds: 10, galleryLimit: 4, profileBytes: 200 * 1024, galleryBytes: 500 * 1024 })
 export const CHARACTER_FIELDS = Object.freeze({
@@ -57,6 +58,7 @@ export function characterPayload(value) {
     profile_url: value.profile_url,
     gallery_urls: value.gallery_urls,
     visibility: value.visibility,
+    ...consentFields(value),
     ...(storyId === undefined ? {} : {
       related_story_id: storyId === null
         ? null

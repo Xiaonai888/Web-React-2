@@ -2,6 +2,7 @@ import { getAuthToken } from '../config/api'
 import { getReaderSessionIdentity, isActiveReaderSession } from './readerActiveAccount'
 import { subscribeReaderAccountChanges } from './readerAccountSessionManager'
 import { CHARACTER_FIELDS, CHARACTER_POLICY } from './authorCharacterRules'
+import { consentFields } from './authorCharacterSeoConsent.mjs'
 import { uploadCharacterImage } from './authorCharacterMedia'
 import { requestUploadStoragePersistence } from './uploadQueueDB'
 import { saveAuthorCharacter } from '../services/authorCharacter.service'
@@ -74,7 +75,7 @@ function all(owner) {
 }
 const draftId = (owner, target) => `${owner}:${target || 'new'}`
 function cleanFields(value) {
-  return { ...Object.fromEntries(Object.keys(CHARACTER_FIELDS).map(k => [k, String(value?.[k] ?? '')])), visibility: value?.visibility === 'public' ? 'public' : 'private', ...(value?.related_story_id === null || typeof value?.related_story_id === 'string' ? { related_story_id: value.related_story_id } : {}) }
+  return { ...Object.fromEntries(Object.keys(CHARACTER_FIELDS).map(k => [k, String(value?.[k] ?? '')])), visibility: value?.visibility === 'public' ? 'public' : 'private', ...consentFields(value), ...(value?.related_story_id === null || typeof value?.related_story_id === 'string' ? { related_story_id: value.related_story_id } : {}) }
 }
 function cleanImage(item) {
   return { url: item?.file ? '' : stableRef(item?.url), file: item?.file || null, prepared: Boolean(item?.file && item.prepared), uploadedRef: '', uploadedAt: 0 }
@@ -235,7 +236,7 @@ export async function runCharacterSaveJob(job, token, signal, checkpoint = async
       return runCharacterSaveJob(job,token,signal,checkpoint)
     }
     // A first, explicitly rejected save can safely return to an editable draft.
-    const definitive = ['CHARACTER_INVALID_PAYLOAD','CHARACTER_QUOTA_FULL','CHARACTER_AUTHOR_REQUIRED','CHARACTER_INVALID_MEDIA','CHARACTER_NOT_FOUND','CHARACTER_INVALID_REQUEST_ID','CHARACTER_INVALID_RELATED_STORY'].includes(codeOf(err))
+    const definitive = ['CHARACTER_INVALID_PAYLOAD','CHARACTER_QUOTA_FULL','CHARACTER_AUTHOR_REQUIRED','CHARACTER_INVALID_MEDIA','CHARACTER_NOT_FOUND','CHARACTER_INVALID_REQUEST_ID','CHARACTER_INVALID_RELATED_STORY','CHARACTER_SEO_CONSENT_INVALID','CHARACTER_SEO_CONSENT_STALE','CHARACTER_SEO_PROFILE_NOT_READY'].includes(codeOf(err))
     if (!previousSaveAttempt && definitive && statusOf(err)>=400 && statusOf(err)<500) { job.saveAttempted=false; await saveState() }
     throw err
   }
