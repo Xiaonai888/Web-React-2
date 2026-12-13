@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { BookOpen, ChevronLeft, Download, FolderOpen } from 'lucide-react'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
@@ -8,6 +8,16 @@ import { listOfflineEpisodes, loadOfflineEpisode } from '../utils/offlineReading
 import WebPdfReader from '../components/library/WebPdfReader'
 import { getPurchasedPdfUpdateState, rememberPurchasedPdfVersion, readPurchasedPdfResponse } from '../utils/purchasedPdfUpdate'
 import OfflinePdfSaveButton from '../components/library/OfflinePdfSaveButton'
+import PurchasedPdfProtectionNotice from '../components/library/PurchasedPdfProtectionNotice'
+import {
+  loadPurchasedPdfPage,
+  invalidatePurchasedPdfCache,
+  purchasedPdfRemainingDays,
+} from '../utils/purchasedPdfProtectionCache.js'
+import {
+  getActiveReaderToken,
+  isActiveReaderSession,
+} from '../utils/readerActiveAccount.js'
 
 registerTranslationNamespace('libraryCollection', {
   en: {
@@ -155,7 +165,8 @@ rememberPurchasedPdfVersion(accountId, id, version)
         {canDownload && !url && id ? <button type="button" disabled={busy} onClick={downloadPrivatePdf} aria-label={`${t('libraryCollection.downloadFile')}: ${title}`} title={t('libraryCollection.downloadFile')} className={`${iconClass} bottom-1.5`}><Download size={16} /></button> : null}
       </Cover>
       <h2 className="mt-2 line-clamp-2 text-[12px] font-bold text-[var(--shadow-text-primary)]">{title}</h2>
-      <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]">{canDownload ? 'PDF' : 'eBook'}</p>
+            <p className="mt-1 text-[10px] text-[var(--shadow-text-secondary)]">{canDownload ? 'PDF' : 'eBook'}</p>
+      <PurchasedPdfProtectionNotice item={item} />
       {update.updateAvailable && (
   <div className="mt-1 text-[10px] font-bold text-[#16a34a]">
     Update Available · V{update.latestVersion}
@@ -200,6 +211,12 @@ export default function LibraryCollectionPage() {
   const readId = purchased ? params.get('read') : ''
   const [filter, setFilter] = useState('all')
   const [items, setItems] = useState([])
+  const [nextCursor, setNextCursor] = useState(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [moreError, setMoreError] = useState('')
+  const pageGeneration = useRef(0)
+  const morePending = useRef(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reader, setReader] = useState({ loading: false, blob: null, url: '', title: '', error: '' })
@@ -335,7 +352,8 @@ export function DiscoverPdfReaderPage() {
   const title = typeof location.state?.title === 'string' && location.state.title.trim()
     ? location.state.title.trim()
     : 'PDF'
-  const token = sessionStorage.getItem('shadow_reader_token') || localStorage.getItem('shadow_reader_token') || ''
+  const token = getActiveReaderToken()
+  const accountId = getOfflineReaderAccountId()
   const [reader, setReader] = useState({ loading: true, blob: null, error: '' })
 
   useEffect(() => {
