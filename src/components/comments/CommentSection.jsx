@@ -2771,6 +2771,7 @@ export default function CommentSection({
   targetId,
   story,
   variant = 'page',
+  composerContainer = null,
   onCommentsChange,
   focusComment = null,
   focusParentComment = null,
@@ -4783,14 +4784,28 @@ updateComments(
     fetchComments(page + 1, true)
   }
 
+  const composer = !threadComment?.id || replyTarget ? (
+    <CommentComposer
+      value={replyTarget ? replyText : text}
+      onChange={replyTarget ? setReplyText : setText}
+      onSend={handleSend}
+      replyTarget={replyTarget}
+      onCancelReply={() => {
+        setReplyTarget(null)
+        setReplyText('')
+      }}
+      isModal={isModal || Boolean(composerContainer)}
+      isBanned={isBanned}
+      sending={sending}
+    />
+  ) : null
+
+  const sectionLayout = isModal
+    ? 'relative flex h-full flex-col'
+    : composerContainer ? '' : 'min-h-screen pb-[84px]'
+
   return (
-    <section
-      className={
-        isModal
-          ? 'relative flex h-full flex-col bg-[var(--shadow-bg-surface)]'
-          : 'min-h-screen bg-[var(--shadow-bg-surface)] pb-[84px]'
-      }
-    >
+    <section className={`bg-[var(--shadow-bg-surface)] ${sectionLayout}`}>
       <div className="relative z-10 shrink-0 bg-[var(--shadow-bg-surface)] px-4 pb-1 pt-0">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <button
@@ -5189,23 +5204,7 @@ onSpoiler={(
         }
       />
 
-      {!threadComment?.id || replyTarget ? (
-        <CommentComposer
-          value={replyTarget ? replyText : text}
-          onChange={
-            replyTarget ? setReplyText : setText
-          }
-          onSend={handleSend}
-          replyTarget={replyTarget}
-          onCancelReply={() => {
-            setReplyTarget(null)
-            setReplyText('')
-          }}
-          isModal={isModal}
-          isBanned={isBanned}
-          sending={sending}
-        />
-      ) : null}
+      {composerContainer && composer ? createPortal(composer, composerContainer) : composer}
 
       {shareComment ? createPortal(
         <AuthorPageShareSheet
