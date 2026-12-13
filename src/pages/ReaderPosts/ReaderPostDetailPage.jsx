@@ -99,6 +99,7 @@ export default function ReaderPostDetailPage() {
         : 0
     )
   const [post, setPost] = useState(null)
+  const [composerContainer, setComposerContainer] = useState(null)
   const [loading, setLoading] =
     useState(true)
   const [error, setError] = useState('')
@@ -222,9 +223,15 @@ export default function ReaderPostDetailPage() {
     })
   }
 
+  const showPostDetail = !photoPostView && !loading && !error && Boolean(post)
+
   return (
-    <div className="app-page min-h-screen">
-      {(photoPostView || loading || error) ? (
+    <div
+      className={showPostDetail
+        ? 'flex h-[100dvh] flex-col overflow-hidden bg-[var(--shadow-bg-surface)] text-[var(--shadow-text-primary)]'
+        : 'app-page min-h-screen'}
+    >
+      {!showPostDetail ? (
         <header className="sticky top-0 z-50 border-b border-[var(--shadow-border)] bg-[var(--shadow-nav-bg)] backdrop-blur">
           <div className="mx-auto flex h-14 w-full max-w-[620px] items-center px-2">
             <button
@@ -247,9 +254,9 @@ export default function ReaderPostDetailPage() {
 
       <main
         className={
-          photoPostView || loading || error
-            ? 'mx-auto w-full max-w-[620px] py-1 sm:px-3 sm:py-3'
-            : 'w-full'
+          showPostDetail
+            ? 'min-h-0 w-full flex-1 overflow-y-auto overscroll-contain'
+            : 'mx-auto w-full max-w-[620px] py-1 sm:px-3 sm:py-3'
         }
       >
         {loading ? (
@@ -277,6 +284,7 @@ export default function ReaderPostDetailPage() {
         {!loading && !error && post ? (
           <ReaderPostCard
             post={post}
+            composerContainer={showPostDetail ? composerContainer : null}
             fullPostView={
               !photoPostView
             }
@@ -296,6 +304,9 @@ export default function ReaderPostDetailPage() {
           />
         ) : null}
       </main>
+      {showPostDetail ? (
+        <div ref={setComposerContainer} className="shrink-0" />
+      ) : null}
     </div>
   )
 }
