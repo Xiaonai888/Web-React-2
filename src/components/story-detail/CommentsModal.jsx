@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import CommentSection from '../comments/CommentSection'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
@@ -539,14 +540,17 @@ export default function CommentsModal({
     setDragOffset(0)
   }
 
-  return (
+  const isAuthorPost = targetType === 'author_post'
+  const modal = (
     <div
-  className="fixed inset-x-0 top-0 z-[400] flex items-end justify-center sm:items-center sm:px-4"
-  style={{
-    height: keyboardViewport ? `${keyboardViewport.height}px` : '100dvh',
-    top: keyboardViewport ? `${keyboardViewport.top}px` : 0,
-  }}
->
+      className={`fixed inset-x-0 top-0 flex items-end justify-center sm:items-center sm:px-4 ${
+        isAuthorPost ? 'z-[200000]' : 'z-[400]'
+      }`}
+      style={{
+        height: keyboardViewport ? `${keyboardViewport.height}px` : '100dvh',
+        top: keyboardViewport ? `${keyboardViewport.top}px` : 0,
+      }}
+    >
       <button
         type="button"
         onClick={onClose}
@@ -649,4 +653,6 @@ export default function CommentsModal({
       </section>
     </div>
   )
+
+  return isAuthorPost ? createPortal(modal, document.body) : modal
 }
