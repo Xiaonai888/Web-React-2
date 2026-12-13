@@ -1271,7 +1271,7 @@ function CommentMenu({
   }
 
   const menu = (
-    <div className={`fixed inset-0 ${isAuthorPost ? 'z-[100000]' : 'z-[260]'} flex items-end justify-center`}>
+    <div className={`fixed inset-0 ${isAuthorPost ? 'z-[200010]' : 'z-[260]'} flex items-end justify-center`}>
       <button
         type="button"
         aria-label="Close comment options"
@@ -5213,7 +5213,7 @@ onSpoiler={(
           pageLink={getCommentShareLink(shareComment, targetType, targetId, story)}
           sheetTitle={t('commentSection.shareComment')}
           shareText={String(shareComment.text || '').slice(0, 180)}
-          zClassName={targetType === 'author_post' ? 'z-[100001]' : 'z-[500]'}
+          zClassName={targetType === 'author_post' ? 'z-[200020]' : 'z-[500]'}
           onClose={() => setShareComment(null)}
         />,
         document.body
