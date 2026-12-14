@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createSearchSubmitGate, fetchSearchFirstPage } from '../utils/searchSubmitFlow.js'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Clock3, Search, X } from 'lucide-react'
 import { getStoryLanguageLabel } from '../utils/storyLanguage'
@@ -837,6 +838,9 @@ export default function GenresPage() {
   )
   const resumePendingRef = useRef(canResume)
   const [query, setQuery] = useState(canResume ? savedState.query || '' : '')
+  const submitGateRef = useRef(null)
+  if (!submitGateRef.current) submitGateRef.current = createSearchSubmitGate()
+  const [submitRevision, setSubmitRevision] = useState(0)
   const [searchOpen, setSearchOpen] = useState(
     canResume ? Boolean(savedState.searchOpen) : false
   )
@@ -887,6 +891,7 @@ export default function GenresPage() {
   const loadMoreControllerRef = useRef(null)
   const serverStoryStatus = activeQuickFilter === 'completed' || activeQuickFilter === 'free' || progress === 'completed' ? 'Completed' : ''
   const serverAccessFilter = getGenresAccessFilter(activeQuickFilter, access, progress)
+  const submitScope = JSON.stringify([activeGenre, storySetting, serverStoryStatus, serverAccessFilter, isChatStoryMode, storyLanguageId])
     const genreCacheMaxAge = query.trim()
     ? 2 * 60 * 1000
     : getGenresCacheMaxAge(
@@ -999,7 +1004,7 @@ export default function GenresPage() {
       limit: 9,
       story_status: serverStoryStatus,
       genre_filter: serverAccessFilter,
-      schema: query.trim() ? 10 : 9,
+      schema: query.trim() ? 11 : 9,
     },
   })
 
@@ -1014,6 +1019,8 @@ export default function GenresPage() {
 
     async function loadBooks() {
       const cacheKey = genreCacheKey
+      const ticket = submitGateRef.current.take(query, submitScope)
+      const handoff = submitGateRef.current.takeHandoff(query, submitScope)
 
       setLoading(true)
       setMessage('')
@@ -1022,7 +1029,7 @@ export default function GenresPage() {
       setHasMore(false)
       setNextCursor(null)
 
-      const cached = await loadHomeCache(cacheKey, {
+      const cached = handoff ? null : await loadHomeCache(cacheKey, {
         maxAgeMs: genreCacheMaxAge,
         allowExpired: true,
       })
@@ -1039,7 +1046,7 @@ export default function GenresPage() {
         setHasMore(Boolean(cachedPagination?.has_more))
         setNextCursor(cachedPagination?.next_cursor || null)
         setLoading(false)
-        if (cached?.isFresh) return
+        if (cached?.isFresh && (!ticket || cachedBooks.length > 0)) return
       }
 
       try {
@@ -1065,12 +1072,25 @@ export default function GenresPage() {
         if (serverAccessFilter) params.set('genre_filter', serverAccessFilter)
         if (query.trim()) params.set('search', query.trim())
 
-        const response = await fetch(
-          `${API_BASE_URL}/api/public/stories?${params.toString()}`,
-          { signal: controller.signal }
-        )
+        const result = handoff
+          ? { response: { ok: true }, data: handoff, correction: null }
+          : await fetchSearchFirstPage({
+              url: `${API_BASE_URL}/api/public/stories?${params.toString()}`,
+              ticket,
+              gate: submitGateRef.current,
+              fetchOptions: { signal: controller.signal },
+            })
+        if (ignore || controller.signal.aborted) return
+        const { response } = result
+        const data = result.correction && !submitGateRef.current.isCurrent(ticket)
+          ? result.originalData : result.data
 
-        const data = await response.json().catch(() => ({}))
+        // Never mix a corrected result's cursor with the old search query.
+        // The next effect consumes this verified payload without a third GET.
+        if (result.correction && submitGateRef.current.publishHandoff(ticket, result.correction, data)) {
+          setQuery(result.correction)
+          return
+        }
 
         if (!response.ok || data.ok === false) {
           throw new Error(
@@ -1132,7 +1152,7 @@ export default function GenresPage() {
       controller.abort()
       loadMoreControllerRef.current?.abort()
     }
-  }, [activeGenre, storySetting, serverStoryStatus, serverAccessFilter, genreCacheMaxAge, query, isChatStoryMode, storyLanguageId])
+  }, [activeGenre, storySetting, serverStoryStatus, serverAccessFilter, genreCacheMaxAge, query, isChatStoryMode, storyLanguageId, submitScope, submitRevision])
 
     const loadMoreBooks = async () => {
     if (
@@ -1336,19 +1356,28 @@ export default function GenresPage() {
           </button>
 
           {searchOpen ? (
-            <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-[#e4e7ec] bg-white px-4 dark:border-[var(--shadow-border)] dark:bg-[var(--shadow-bg-surface)]">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!query.trim()) return
+                setSubmitRevision(submitGateRef.current.submit(query, submitScope))
+              }}
+              className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full border border-[#e4e7ec] bg-white px-4 dark:border-[var(--shadow-border)] dark:bg-[var(--shadow-bg-surface)]"
+            >
               <Search size={18} strokeWidth={1.8} className="shrink-0 text-[#8d94a1] dark:text-[var(--shadow-text-secondary)]" aria-hidden="true" />
               <input
                 autoFocus
+                enterKeyHint="search"
                 value={query}
                 onChange={(event) => {
+                  submitGateRef.current.cancel()
                   setQuery(event.target.value)
                   setGenresExpanded(true)
                 }}
                 placeholder={t('genresPage.searchGenres')}
                 className="h-full min-w-0 flex-1 bg-transparent text-[14px] font-bold text-[#111827] outline-none placeholder:text-[#8d94a1] dark:text-[var(--shadow-text-primary)] dark:placeholder:text-[var(--shadow-text-tertiary)]"
               />
-            </div>
+            </form>
           ) : (
             <h1 className="text-[17px] font-bold text-[#111827] dark:text-[var(--shadow-text-primary)]">
               {t('genresPage.genres')}
@@ -1359,6 +1388,7 @@ export default function GenresPage() {
             type="button"
             onClick={() => {
               if (searchOpen) {
+                submitGateRef.current.cancel()
                 setQuery('')
                 setGenresExpanded(false)
               }
