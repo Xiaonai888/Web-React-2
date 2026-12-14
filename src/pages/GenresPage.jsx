@@ -887,7 +887,13 @@ export default function GenresPage() {
   const loadMoreControllerRef = useRef(null)
   const serverStoryStatus = activeQuickFilter === 'completed' || activeQuickFilter === 'free' || progress === 'completed' ? 'Completed' : ''
   const serverAccessFilter = getGenresAccessFilter(activeQuickFilter, access, progress)
-  const genreCacheMaxAge = getGenresCacheMaxAge(activeQuickFilter, access, progress)
+    const genreCacheMaxAge = query.trim()
+    ? 2 * 60 * 1000
+    : getGenresCacheMaxAge(
+        activeQuickFilter,
+        access,
+        progress
+      )
 
   useEffect(() => {
     document.body.classList.add('genres-page-active')
@@ -993,7 +999,7 @@ export default function GenresPage() {
       limit: 9,
       story_status: serverStoryStatus,
       genre_filter: serverAccessFilter,
-      schema: 9,
+      schema: query.trim() ? 10 : 9,
     },
   })
 
