@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createSearchSubmitGate, fetchSearchFirstPage } from '../utils/searchSubmitFlow.js'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { getStoryLanguageLabel } from '../utils/storyLanguage'
@@ -182,6 +183,9 @@ export default function Search() {
   const [activeTab, setActiveTab] = useState(TABS[0].label)
   const [searchText, setSearchText] = useState('')
   const [activeSearch, setActiveSearch] = useState('')
+  const submitGateRef = useRef(null)
+  if (!submitGateRef.current) submitGateRef.current = createSearchSubmitGate()
+  const [submitRevision, setSubmitRevision] = useState(0)
   const [isSearchMode, setIsSearchMode] = useState(false)
   const [searchHistory, setSearchHistory] = useState([])
   const [stories, setStories] = useState([])
@@ -196,6 +200,12 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
     return TABS.find((tab) => tab.label === activeTab) || TABS[0]
   }, [activeTab])
 
+  const submitScope = JSON.stringify([
+    activeTabConfig.sort,
+    filteredStoryType,
+    storyLanguage
+  ])
+
   useEffect(() => {
     setSearchHistory(loadSearchHistory())
   }, [])
@@ -209,6 +219,10 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
       setMessage('')
 
       const searchQuery = activeSearch.trim()
+      const ticket = submitGateRef.current.take(
+        searchQuery,
+        submitScope
+      )
       const params = new URLSearchParams({
         limit: '10',
         sort: activeTabConfig.sort,
@@ -253,13 +267,22 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
       }
 
       try {
-        const response = await fetch(
-          `${API_BASE_URL}/api/public/stories?${params.toString()}`,
-          { signal: controller.signal }
-        )
+        const result = await fetchSearchFirstPage({
+          url: `${API_BASE_URL}/api/public/stories?${params.toString()}`,
+          ticket,
+          gate: submitGateRef.current,
+          fetchOptions: {
+            signal: controller.signal
+          },
+        })
 
-        const data = await response.json().catch(() => ({}))
+        const { response } = result
 
+        const data =
+          result.correction &&
+          !submitGateRef.current.isCurrent(ticket)
+            ? result.originalData
+            : result.data
         if (!response.ok || data.ok === false) {
           throw new Error(data.message || t('searchPage.loadFailed'))
         }
@@ -295,7 +318,16 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
       ignore = true
       controller.abort()
     }
-  }, [activeTabConfig.sort, activeSearch, filteredStoryType, storyLanguage, t])
+  
+    }, [
+    activeTabConfig.sort,
+    activeSearch,
+    filteredStoryType,
+    storyLanguage,
+    t,
+    submitScope,
+    submitRevision
+  ])
   
   const handleSearchSubmit = (event) => {
     event.preventDefault()
@@ -311,11 +343,20 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
 
     setSearchHistory(nextHistory)
     saveSearchHistory(nextHistory)
+
+    setSubmitRevision(
+      submitGateRef.current.submit(keyword, submitScope)
+    )
+
     setActiveSearch(keyword)
     setIsSearchMode(false)
   }
 
   const handleUseHistory = (keyword) => {
+    setSubmitRevision(
+      submitGateRef.current.submit(keyword, submitScope)
+    )
+
     setSearchText(keyword)
     setActiveSearch(keyword)
     setIsSearchMode(false)
@@ -333,11 +374,14 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
   }
 
   const handleCancelSearch = () => {
+    submitGateRef.current.cancel()
     setIsSearchMode(false)
     setSearchText(activeSearch)
   }
 
   const handleClearActiveSearch = () => {
+    submitGateRef.current.cancel()
+    setSearchText('')iveSearch = () => {
     setSearchText('')
     setActiveSearch('')
   }
@@ -371,14 +415,20 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
                 type="text"
                 value={searchText}
                 onFocus={() => setIsSearchMode(true)}
-                onChange={(event) => setSearchText(event.target.value)}
+                                onChange={(event) => {
+                  submitGateRef.current.cancel()
+                  setSearchText(event.target.value)
+                }}
                 placeholder={t('searchPage.searchPlaceholder')}
                 className="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-12 pr-10 text-[#111827] shadow-sm outline-none placeholder:text-gray-400 focus:border-[#111827] dark:border-[var(--shadow-border)] dark:bg-[var(--shadow-input-bg)] dark:text-[var(--shadow-text-primary)] dark:placeholder:text-[var(--shadow-placeholder)] dark:focus:border-[var(--shadow-border-strong)]"
               />
               {searchText ? (
                 <button
                   type="button"
-                  onClick={() => setSearchText('')}
+                                    onClick={() => {
+                    submitGateRef.current.cancel()
+                    setSearchText('')
+                  }}
                   className="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-[#111827] dark:text-[var(--shadow-text-tertiary)] dark:hover:bg-[var(--shadow-bg-hover)] dark:hover:text-[var(--shadow-text-primary)]"
                 >
                   <i className="fa-solid fa-xmark text-[13px]" />
@@ -460,6 +510,7 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
                   key={tab.label}
                   type="button"
                   onClick={() => {
+                                       submitGateRef.current.cancel()
                     setActiveTab(tab.label)
                     setActiveSearch('')
                     setSearchText('')
