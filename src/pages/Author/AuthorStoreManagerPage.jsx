@@ -4297,6 +4297,27 @@ function AddProductPage({ categories, productToEdit = null, onBack, onSave, onNo
   const fileInputRef = useRef(null)
   const galleryInputRefs = useRef([])
   const pdfInputRef = useRef(null)
+const [pdfDragActive, setPdfDragActive] = useState(false)
+
+const handlePdfSelection = (file) => {
+  if (!file || saving || pdfUploading) return
+
+  const isPdf =
+    file.type === 'application/pdf' ||
+    file.name.toLowerCase().endsWith('.pdf')
+
+  if (!isPdf || !file.name.toLowerCase().endsWith('.pdf')) {
+    onNotify?.(storeText('validPdf'), 'error')
+    return
+  }
+
+  if (file.size > 50 * 1024 * 1024) {
+    onNotify?.(storeText('pdfSizeLimit'), 'error')
+    return
+  }
+
+  void beginPdfUpload(file)
+}
   const [type, setType] = useState(productToEdit?.type || 'Book')
   const [bookAllowed, setBookAllowed] = useState(null)
   const bookCountryMessage = getDisplayLanguageId() === 'km'
@@ -5183,56 +5204,111 @@ accessRule,
   </div>
 ) : (
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <AuthorPdfUploadProgress
+  <div className="sm:col-span-2">
+    <AuthorPdfUploadProgress
                   label={storeText('pdfFile')}
                   fileName={pdfUploadProgress.fileName}
                   stage={pdfUploadProgress.stage}
                   percent={pdfUploadProgress.percent}
                   uploadId={pdfUploadProgress.uploadId}
                 />
-                <input
-                  ref={pdfInputRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  disabled={saving || pdfUploading}
-                  onClick={(event) => { event.currentTarget.value = '' }}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
+     <input
+  ref={pdfInputRef}
+  type="file"
+  accept="application/pdf,.pdf"
+  disabled={saving || pdfUploading}
+  onClick={(event) => {
+    event.currentTarget.value = ''
+  }}
+  onChange={(event) => {
+    handlePdfSelection(event.target.files?.[0])
+    event.target.value = ''
+  }}
+  className="hidden"
+/>
 
-                    if (!file) {
-                      setPdfFile(null)
-                      return
-                    }
+<div
+  onDragOver={(event) => {
+    event.preventDefault()
+    event.stopPropagation()
 
-                    const isPdf =
-                      file.type === 'application/pdf' ||
-                      file.name.toLowerCase().endsWith('.pdf')
+    event.dataTransfer.dropEffect =
+      saving || pdfUploading ? 'none' : 'copy'
 
-                    if (!isPdf || !file.name.toLowerCase().endsWith('.pdf')) {
-                      onNotify?.(storeText('validPdf'), 'error')
-                      event.target.value = ''
-                      return
-                    }
+    if (!saving && !pdfUploading) {
+      setPdfDragActive(true)
+    }
+  }}
+  onDragLeave={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) {
+      setPdfDragActive(false)
+    }
+  }}
+  onDrop={(event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setPdfDragActive(false)
 
-                    if (file.size > 50 * 1024 * 1024) {
-                      onNotify?.(storeText('pdfSizeLimit'), 'error')
-                      event.target.value = ''
-                      return
-                    }
+    if (saving || pdfUploading) return
 
-                    void beginPdfUpload(file)
-                  }}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  disabled={saving || pdfUploading}
-                  className="h-11 w-full rounded-2xl border border-dashed border-[var(--shadow-border-strong)] bg-[var(--shadow-input-bg)] px-3.5 text-[12px] font-black text-[var(--shadow-text-primary)] active:scale-[0.98] disabled:opacity-50"
-                >
-                  {pdfFile ? storeText('replacePdf') : pdfFileName ? storeText('replaceAttachedPdf') : storeText('choosePdf')}
-                </button>
+    if (event.dataTransfer.files.length !== 1) {
+      onNotify?.(storeText('validPdf'), 'error')
+      return
+    }
+
+    handlePdfSelection(event.dataTransfer.files[0])
+  }}
+>
+  <button
+    type="button"
+    disabled={saving || pdfUploading}
+    onClick={() => pdfInputRef.current?.click()}
+    className={`flex min-h-[116px] w-full flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed px-4 py-4 transition-colors disabled:opacity-50 ${
+      pdfDragActive
+        ? 'border-gray-500 bg-gray-100'
+        : 'border-[var(--shadow-border-strong)] bg-[var(--shadow-input-bg)]'
+    }`}
+  >
+    <svg
+      width="26"
+      height="26"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="text-[var(--shadow-text-secondary)]"
+      aria-hidden="true"
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 8 5-5 5 5" />
+      <path d="M12 3v12" />
+    </svg>
+
+    <span className="text-[13px] font-medium text-[var(--shadow-text-primary)]">
+      {pdfFile
+        ? storeText('replacePdf')
+        : pdfFileName
+          ? storeText('replaceAttachedPdf')
+          : ({
+              km: 'អូស PDF មកដាក់ទីនេះ',
+              en: 'Drag & drop PDF here',
+              zh: '拖放 PDF 到这里',
+              ja: 'PDFをドラッグ＆ドロップ',
+              ko: 'PDF를 여기에 끌어다 놓으세요',
+            }[getDisplayLanguageId()] || 'Drag & drop PDF here')}
+    </span>
+
+    <span className="text-[11px] text-[var(--shadow-text-secondary)]">
+      {storeText('choosePdf')}
+    </span>
+
+    <span className="text-[10px] text-[var(--shadow-text-tertiary)]">
+      PDF · Max 50 MB
+    </span>
+  </button>
+</div>
                 {uploadedPdf?.storage_key ? (
                   <div className="mt-2 text-[11px] font-bold text-[#027a48]">{storeText('pdfUploadedReady')}</div>
                 ) : pdfUploading ? (
