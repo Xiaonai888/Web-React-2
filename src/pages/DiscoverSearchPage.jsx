@@ -1,5 +1,6 @@
 import { recordAuthorHashtagInterest } from '../services/authorHashtagsApi'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createSearchSubmitGate, fetchSearchFirstPage } from '../utils/searchSubmitFlow.js'
 import { useNavigate } from 'react-router-dom'
 import {
   cancelDiscoverSearchAnalytics,
@@ -843,6 +844,10 @@ export default function DiscoverSearchPage() {
     useState(initialQuery)
   const [activeType, setActiveType] =
     useState(initialType)
+  const submitGateRef = useRef(null)
+  if (!submitGateRef.current) submitGateRef.current = createSearchSubmitGate()
+  const [submitRevision, setSubmitRevision] = useState(0)
+  const submitScope = JSON.stringify([activeType, storyLanguage, selectedStoryLanguage])
   const [sections, setSections] =
     useState(EMPTY_SECTIONS)
   const [shownCounts, setShownCounts] =
@@ -863,6 +868,7 @@ export default function DiscoverSearchPage() {
 
   useEffect(() => {
     const keyword = activeQuery.trim()
+    const ticket = submitGateRef.current.take(keyword, submitScope)
 
     if (!keyword) {
       setSections(EMPTY_SECTIONS)
@@ -891,21 +897,20 @@ export default function DiscoverSearchPage() {
                 : '30',
           })
         const token = getReaderToken()
-        const response = await fetch(
-  `${API_BASE_URL}/api/discover-search?${params.toString()}`,
-  {
-            headers: token
-              ? {
-                  Authorization: `Bearer ${token}`,
-                }
-              : {},
+        const result = await fetchSearchFirstPage({
+          url: `${API_BASE_URL}/api/discover-search?${params.toString()}`,
+          ticket,
+          gate: submitGateRef.current,
+          fetchOptions: {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
             cache: 'no-store',
             signal: controller.signal,
-          }
-        )
-        const data = await response
-          .json()
-          .catch(() => ({}))
+          },
+        })
+        if (controller.signal.aborted) return
+        const { response } = result
+        const data = result.correction && !submitGateRef.current.isCurrent(ticket)
+          ? result.originalData : result.data
 
         if (
           !response.ok ||
@@ -948,7 +953,7 @@ export default function DiscoverSearchPage() {
         })
       } catch (error) {
         if (
-          error.name === 'AbortError'
+          controller.signal.aborted || error.name === 'AbortError'
         ) {
           return
         }
@@ -973,7 +978,7 @@ export default function DiscoverSearchPage() {
     runSearch()
 
     return () => controller.abort()
-  }, [activeQuery, activeType, storyLanguage, t])
+  }, [activeQuery, activeType, storyLanguage, t, submitScope, submitRevision])
 
   const totalShown = useMemo(() => {
     return Object.values(
@@ -1004,10 +1009,18 @@ export default function DiscoverSearchPage() {
   'search'
 )
 
+    // Do not re-request a completed, non-empty visible result just for AI.
+    if (keyword && ['all', 'stories'].includes(activeType) &&
+        !(keyword === activeQuery && !loading && totalShown > 0)) {
+      setSubmitRevision(submitGateRef.current.submit(keyword, submitScope))
+    } else {
+      submitGateRef.current.cancel()
+    }
     setActiveQuery(keyword)
   }
 
   function changeType(type) {
+    submitGateRef.current.cancel()
     cancelDiscoverSearchAnalytics()
     setActiveType(type)
     setActiveQuery(searchText.trim())
@@ -1261,6 +1274,7 @@ export default function DiscoverSearchPage() {
               type="search"
               value={searchText}
               onChange={(event) => {
+                submitGateRef.current.cancel()
                 cancelDiscoverSearchAnalytics()
                 setSearchText(
                   event.target.value
@@ -1276,6 +1290,7 @@ export default function DiscoverSearchPage() {
               <button
                 type="button"
                 onClick={() => {
+                  submitGateRef.current.cancel()
                   cancelDiscoverSearchAnalytics()
                   setSearchText('')
                   setActiveQuery('')
