@@ -7,6 +7,7 @@ const firstPage = url => !url.searchParams.get('cursor') && !url.searchParams.ge
 export function prepareSearchSubmitUrl(url, submitted = false) {
   const next = new URL(url)
   next.searchParams.delete('search_submit')
+  next.searchParams.delete('search_learn_from')
   if (submitted === true && supported(next) && firstPage(next)) next.searchParams.set('search_submit','1')
   return next.toString()
 }
@@ -33,6 +34,11 @@ export async function verifySearchSubmitCorrection({ url, originalData, submitte
     }
     retry.searchParams.delete('search_submit')
     retry.searchParams.set(key,candidate)
+    // Same verification GET: no extra learning endpoint or network request.
+    // Server independently re-derives and verifies this untrusted hint.
+    if (keyword.length <= 120 && !/[\r\n\p{Cc}]/u.test(keyword)) {
+      retry.searchParams.set('search_learn_from', keyword)
+    }
     const response=await fetchImpl(retry.toString(),{...fetchOptions,method:'GET'})
     if (!response.ok || fetchOptions.signal?.aborted) return null
     const data=await response.json()
