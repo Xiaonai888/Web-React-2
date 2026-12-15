@@ -16,6 +16,7 @@ import {
   getActiveReaderToken,
   isActiveReaderSession,
 } from '../../utils/readerActiveAccount.js'
+import { fetchPurchasedPdfDownload } from '../../utils/privatePdfDirectDownload.js'
 
 registerTranslationNamespace('librarySections', {
   en: { purchased: 'Purchased', downloads: 'Downloads', purchasedInfo: 'Your purchased PDF and eBooks', downloadsInfo: 'Stories saved on this device', viewAll: 'View All', noPurchases: 'No purchased books yet', noDownloads: 'No downloaded stories yet', login: 'Sign in to view your purchases and downloads.', loading: 'Loading downloads…', failed: 'Unable to load downloaded stories', novel: 'Novel', manga: 'Manga', chat: 'Chat Story', episodes: '{{count}} episodes', read: 'Read online', download: 'Download file', open: 'Open offline downloads', offlineTitle: 'Offline mode', offlineInfo: 'Only content saved on this device can be opened without internet.', offlineTypes: 'Novel, Manga, Chat Story and saved PDF are available offline.', internetRequired: 'Purchased items that were not saved offline and other Shadow pages require internet.', pdfDownloadFailed: 'Unable to download this PDF', pdfUnavailable: 'PDF is unavailable' },
@@ -108,15 +109,13 @@ function PurchasedBook({ item, t, onRead }) {
             : 'https://shadow-backend-kucw.onrender.com'
         )
 
-      const response = await fetch(
-        `${api}/api/author-store/downloads/${encodeURIComponent(productId)}/pdf?mode=download`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          cache: 'no-store',
-        }
-      )
+      const response = await fetchPurchasedPdfDownload(
+  `${api}/api/author-store/downloads/${encodeURIComponent(productId)}/pdf?mode=download`,
+  {
+    token,
+    isCurrent: () => isActiveReaderSession(token),
+  }
+)
 
       if (!response.ok) {
         if (response.status === 410) {
