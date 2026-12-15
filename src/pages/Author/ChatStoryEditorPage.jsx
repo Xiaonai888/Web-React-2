@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { buildChatStoryPreviewDraft } from '../../utils/chatStoryPreviewDraft'
 import { getDisplayLanguageId, getDisplayText, useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
@@ -11,6 +11,7 @@ import { encryptChatGalleryDraft, decryptChatGalleryDraft } from '../../utils/se
 import { ChatStoryNotificationSettings, normalizeChatNotification } from '../../components/chat-story/ChatStoryNotification'
 import { createPortal } from 'react-dom'
 import { isGuidePending } from '../../components/author/creation-guide/creationGuideProgress.mjs'
+import { reportStoryCreationError } from '../../utils/reportStoryCreationError'
 
 registerTranslationNamespace('chatStoryEditor', {
   "en": {
@@ -2532,11 +2533,70 @@ registerTranslationNamespace('chatDraftSave', {
   }
 })
 
+const CHAT_EPISODE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function newChatEpisodeId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  if (!globalThis.crypto?.getRandomValues) throw new Error('Secure draft identifier unavailable')
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`
+}
+function readChatDraft(raw) {
+  try {
+    const value = JSON.parse(raw)
+    return value && typeof value === 'object' && !Array.isArray(value) &&
+      Array.isArray(value.messages) && value.messages.every(item => item && typeof item === 'object' && !Array.isArray(item)) &&
+      Array.isArray(value.characters) && value.characters.every(item => item && typeof item === 'object' && !Array.isArray(item)) ? value : null
+  } catch { return null }
+}
+function hasChatDraftWork(value) {
+  return Boolean(value && (value.episodeId || value.messages?.length ||
+    String(value.episodeTitle || '').trim() || value.draft || value.titleDraft ||
+    value.authorNoteDraft || value.messageEditMode))
+}
+function archiveChatDraft(storyId, raw) {
+  const prefix = `chat_story_editor_recovery_${storyId}_`
+  // Deduplicate identical archives, including backups from older versions.
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i)
+    if (key?.startsWith(prefix) && localStorage.getItem(key) === raw) return key
+  }
+  const key = `${prefix}${newChatEpisodeId()}`
+  localStorage.setItem(key, raw)
+  if (localStorage.getItem(key) !== raw) throw new Error('Draft backup verification failed')
+  return key
+}
+function chatDraftText(en, km) {
+  return getDisplayLanguageId() === 'km' ? km : en
+}
+function chatEpisodeDiagnostic(code, storyId, episodeId, stage = 'LOCAL_DRAFT') {
+  // Existing monitor owns its deduplication, daily limit and failure cooldown.
+  // No content, token, title or identifier is sent in the report payload.
+  console.warn(code, { storyId, episodeId: episodeId || null, stage })
+  try {
+    const error = new Error(code)
+    error.name = code
+    void reportStoryCreationError(error, { stage, storyType: 'chat_story' }).catch(() => {})
+  } catch {}
+}
+
 export default function ChatStoryEditorPage() {
+  const { storyId } = useParams()
+  const [params] = useSearchParams()
+  const episode = params.get('episodeId') || params.get('episode_id') || 'new'
+  // Remount when the episode identity changes; old refs and timers cannot write
+  // into another episode. The route state carries the one-time publish handoff.
+  return <ChatStoryEditorSession key={`${storyId}:${episode}`} />
+}
+
+function ChatStoryEditorSession() {
   useDisplayTranslation()
   const navigate = useNavigate()
   const { storyId } = useParams()
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const messagesEndRef = useRef(null)
   const shouldScrollToEndRef = useRef(false)
   const messageElementsRef = useRef(new Map())
@@ -2632,7 +2692,18 @@ export default function ChatStoryEditorPage() {
   const tabConflictRef = useRef(false)
   const hydrationRef = useRef(false)
   const writerIdRef = useRef(globalThis.crypto?.randomUUID?.() || makeId())
-  const createEpisodeIdRef = useRef(globalThis.crypto?.randomUUID?.() || '')
+  const createEpisodeIdRef = useRef('')
+  const manualSaveRef = useRef(false)
+  const savedCreateResultRef = useRef(null)
+  const publishBusyRef = useRef(false)
+  const [recoveryChoice, setRecoveryChoice] = useState(null)
+  const [recoveryList, setRecoveryList] = useState(null)
+  const [loadFailure, setLoadFailure] = useState('')
+  const [conflictCode, setConflictCode] = useState('')
+  const restoreDraftActionRef = useRef(null)
+  const didHydrateRef = useRef(false)
+  const handoffRef = useRef(location.state?.chatPublishHandoff || null)
+  const recoveryBlockedRef = useRef(false)
   const publishedDraftRef = useRef(false)
   const [draftHydrated, setDraftHydrated] = useState(false)
   const [publishSettingsOpen, setPublishSettingsOpen] = useState(false)
@@ -2699,32 +2770,26 @@ const gallerySnapshotKey =
 
       if (!token) {
         setStoryInfoLoading(false)
+        setLoadFailure('CHAT_LOGIN_REQUIRED')
         return
       }
 
       try {
         setStoryInfoLoading(true)
 
-        const response = await fetch(
-          `${API_BASE_URL}/api/stories/${storyId}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
+        let story = handoffRef.current?.episodeId === requestedEpisodeId &&
+          String(handoffRef.current?.story?.id || '') === storyId ? handoffRef.current.story : null
+        if (!story) {
+          const response = await fetch(`${API_BASE_URL}/api/stories/${storyId}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          const data = await response.json().catch(() => ({}))
+          if (!response.ok || data.ok === false || !data.story) {
+            throw new Error(data.message || getDisplayText('episodeEditor.storyLoading'))
           }
-        )
-
-        const data = await response.json().catch(() => ({}))
-
-        if (!response.ok || data.ok === false) {
-          throw new Error(
-            data.message || getDisplayText('episodeEditor.storyLoading')
-          )
+          story = data.story
         }
-
         if (ignore) return
-
-        const story = data.story || {}
         const settings = (
           Array.isArray(story.story_settings)
             ? story.story_settings
@@ -2762,11 +2827,9 @@ const gallerySnapshotKey =
         setStoryAdult(Boolean(story.is_adult))
       } catch (error) {
         if (!ignore) {
-          showToast(
-            error.message === 'Failed to fetch'
-              ? getDisplayText('chatStoryEditor.cannotConnectBackend')
-              : error.message || getDisplayText('episodeEditor.storyLoading')
-          )
+          setLoadFailure('CHAT_STORY_INFO_FAILED')
+          chatEpisodeDiagnostic('CHAT_STORY_INFO_FAILED', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+          showToast(error.message || getDisplayText('episodeEditor.storyLoading'))
         }
       } finally {
         if (!ignore) {
@@ -3122,30 +3185,21 @@ const handleRedo = () => {
 }
 
   useEffect(() => {
-  setDraftHydrated(false)
-  hydrationRef.current = false
-  draftSnapshotRef.current = null
-  localSignatureRef.current = ''
-  serverSignatureRef.current = ''
-  serverDueRef.current = 0
-  serverVersionRef.current = null
-  serverEpisodeIdRef.current = startNewEpisode ? '' : requestedEpisodeId || ''
-  saveConflictRef.current = false
-  tabConflictRef.current = false
-  publishedDraftRef.current = false
-
-    restoredEditorDraftRef.current = false
-restoredDraftCharactersRef.current = false
-
+    // StrictMode may replay effects; do not restore or prompt twice.
+    if (didHydrateRef.current) return
+    didHydrateRef.current = true
+    hydrationRef.current = false
+    recoveryBlockedRef.current = false
+    setDraftHydrated(false)
+    try {
+      if (startNewEpisode) createEpisodeIdRef.current = newChatEpisodeId()
+      serverEpisodeIdRef.current = requestedEpisodeId || ''
   const restoreDraft = (parsed) => {
   draftSnapshotRef.current = parsed
-  serverVersionRef.current = parsed.serverUpdatedAt || null
-  serverSignatureRef.current = parsed.serverSignature || ''
-  if (parsed.clientEpisodeId) createEpisodeIdRef.current = parsed.clientEpisodeId
-  // An explicit edit URL is authoritative; a cached draft must not switch episodes.
-  const restoredEpisodeId = startNewEpisode
-    ? String(parsed.episodeId || '')
-    : String(requestedEpisodeId || parsed.episodeId || '')
+  serverVersionRef.current = startNewEpisode ? null : parsed.serverUpdatedAt || null
+  serverSignatureRef.current = startNewEpisode ? '' : parsed.serverSignature || ''
+  if (startNewEpisode && CHAT_EPISODE_UUID.test(String(parsed.clientEpisodeId || ''))) createEpisodeIdRef.current = parsed.clientEpisodeId
+  const restoredEpisodeId = startNewEpisode ? '' : requestedEpisodeId
   serverEpisodeIdRef.current = restoredEpisodeId
   setDraft(String(parsed.draft || ''))
   setSelectedCharacterId(parsed.selectedCharacterId || null)
@@ -3183,7 +3237,6 @@ restoredDraftCharactersRef.current = false
   restoredEditorDraftRef.current =
     Boolean(
       restoredMessages.length ||
-        restoredCharacters.length ||
         savedTitle ||
         parsed.draft ||
         parsed.episodeId
@@ -3199,11 +3252,7 @@ restoredDraftCharactersRef.current = false
     restoredMessages
   )
 
-  if (restoredCharacters.length) {
-    setCharacters(
-      restoredCharacters
-    )
-  }
+  if (restoredCharacters.length) setCharacters(restoredCharacters)
 
   setEpisodeTitle(
     savedTitle === 'Episode 1' ||
@@ -3219,133 +3268,149 @@ restoredDraftCharactersRef.current = false
   )
 }
 
-  const snapshotRaw =
-    sessionStorage.getItem(
-      gallerySnapshotKey
-    )
 
-  if (snapshotRaw) {
-    try {
-      restoreDraft(
-        JSON.parse(snapshotRaw)
-      )
-
-  if (startNewEpisode) {
-    createEpisodeIdRef.current =
-      globalThis.crypto?.randomUUID?.() || ''
-
-    serverEpisodeIdRef.current = ''
-    serverVersionRef.current = null
-    serverSignatureRef.current = ''
-
-    messagesRef.current = []
-    setMessages([])
-    setEpisodeId('')
-    setEpisodeTitle('')
-    setEpisodeLeadCharacterId('')
-    setDraft('')
-    setSelectedCharacterId(null)
-    setComposerMode('message')
-    setMessageEditMode(null)
-    setAuthorNoteDraft('')
-    setTitleDraft('')
-    setNotificationMaxVisible(2)
-  }
-
-  const restoreCandidate = (raw, storage, key) => {
-    if (!raw) return false
-
-    let parsed = null
-
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      // Preserve invalid draft data for recovery.
-    }
-
-    const cachedEpisodeId = String(
-      parsed?.episodeId || ''
-    ).trim()
-
-    const hasWrongEpisode =
-      cachedEpisodeId &&
-      (
-        startNewEpisode ||
-        cachedEpisodeId !== requestedEpisodeId
-      )
-
-    if (!parsed || hasWrongEpisode) {
-      const recoveryId =
-        globalThis.crypto?.randomUUID?.() ||
-        String(Date.now())
-
-      const recoveryKey =
-        `chat_story_editor_recovery_${storyId}_${recoveryId}`
-
-      // Preserve old data before removing
-      // it from the active draft location.
-      localStorage.setItem(recoveryKey, raw)
-
-      if (localStorage.getItem(recoveryKey) !== raw) {
-        throw new Error('Draft backup failed')
+      restoreDraftActionRef.current = restoreDraft
+      const localRaw = localStorage.getItem(storageKey)
+      const galleryRaw = sessionStorage.getItem(gallerySnapshotKey)
+      const local = readChatDraft(localRaw)
+      const gallery = readChatDraft(galleryRaw)
+      // Prefer the newer valid snapshot; never silently discard a different draft.
+      const entries = [
+        { raw: localRaw, parsed: local, source: 'local' },
+        { raw: galleryRaw, parsed: gallery, source: 'gallery' },
+      ].filter(entry => entry.raw)
+      const valid = entries.filter(entry => entry.parsed &&
+        (startNewEpisode ? !entry.parsed.episodeId :
+          !entry.parsed.episodeId || String(entry.parsed.episodeId) === requestedEpisodeId))
+      valid.sort((a, b) => (Date.parse(b.parsed.updatedAt || '') || 0) - (Date.parse(a.parsed.updatedAt || '') || 0))
+      const candidate = valid[0]
+      for (const entry of entries) {
+        if (entry === candidate || entry.raw === candidate?.raw) continue
+        if (!entry.parsed || hasChatDraftWork(entry.parsed)) {
+          archiveChatDraft(storyId, entry.raw)
+          if (!entry.parsed || !valid.includes(entry)) {
+            chatEpisodeDiagnostic('CHAT_NEW_EP_STALE_ID', storyId, entry.parsed?.episodeId, 'RESTORE_DRAFT')
+          }
+        }
+        if (entry.source === 'gallery') sessionStorage.removeItem(gallerySnapshotKey)
+        else localStorage.removeItem(storageKey)
       }
-
-      storage.removeItem(key)
-
-      console.warn('CHAT_DRAFT_RECOVERY_REQUIRED', {
-        storyId,
-        cachedEpisodeId,
-        requestedEpisodeId,
-        mode: startNewEpisode ? 'CREATE' : 'EDIT',
-      })
-
-      return false
+      // A saved episode ID found in a New scope is never automatically restored.
+      // Offer explicit recovery of the original work, or start clean.
+      const stale = startNewEpisode && entries.find(entry => entry.parsed?.episodeId)
+      if (startNewEpisode && (hasChatDraftWork(candidate?.parsed) || stale)) {
+        recoveryBlockedRef.current = true
+        setRecoveryChoice({ candidate: hasChatDraftWork(candidate?.parsed) ? candidate : stale })
+        return
+      }
+      if (candidate) {
+        restoreDraft(candidate.parsed)
+        if (candidate.source === 'gallery') {
+          localStorage.setItem(storageKey, candidate.raw)
+          if (localStorage.getItem(storageKey) !== candidate.raw) throw new Error('Draft transfer verification failed')
+        }
+      }
+      if (galleryRaw) sessionStorage.removeItem(gallerySnapshotKey)
+      setDraftHydrated(true)
+    } catch {
+      recoveryBlockedRef.current = true
+      setLoadFailure('CHAT_DRAFT_STORAGE_FAILED')
+      setDraftSaveStatus('failed')
+      chatEpisodeDiagnostic('CHAT_DRAFT_STORAGE_FAILED', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
     }
+  }, [storageKey, gallerySnapshotKey, storyId, requestedEpisodeId, startNewEpisode])
 
-    restoreDraft(parsed)
-    return true
+  const finishNewDraftRecovery = (choice) => {
+    const candidate = recoveryChoice?.candidate
+    if (!candidate) return
+    try {
+      const old = candidate.parsed
+      const activeRaw = localStorage.getItem(storageKey)
+      if (activeRaw && activeRaw !== candidate.raw) archiveChatDraft(storyId, activeRaw)
+      const galleryRaw = sessionStorage.getItem(gallerySnapshotKey)
+      if (galleryRaw && galleryRaw !== candidate.raw) archiveChatDraft(storyId, galleryRaw)
+      if (choice === 'existing') {
+        const id = String(old?.episodeId || '')
+        if (!CHAT_EPISODE_UUID.test(id)) throw new Error('Invalid episode ID')
+        archiveChatDraft(storyId, candidate.raw)
+        // Do not overwrite a separate edit draft. Open the server episode normally.
+        localStorage.removeItem(storageKey)
+        sessionStorage.removeItem(gallerySnapshotKey)
+        navigate(`/author/story/${storyId}/chat/editor?${new URLSearchParams({ episodeId: id, returnTo })}`, { replace: true })
+        return
+      }
+      if (choice === 'blank') {
+        archiveChatDraft(storyId, candidate.raw)
+        createEpisodeIdRef.current = newChatEpisodeId()
+        restoreDraftActionRef.current({ messages: [], characters: [], episodeId: '', clientEpisodeId: createEpisodeIdRef.current })
+        localStorage.removeItem(storageKey)
+      } else {
+        const copy = choice === 'copy' || Boolean(old.episodeId)
+        if (copy) archiveChatDraft(storyId, candidate.raw)
+        const parsed = { ...old, episodeId: '', serverUpdatedAt: null, serverSignature: '',
+          clientEpisodeId: copy || !CHAT_EPISODE_UUID.test(String(old.clientEpisodeId || '')) ? newChatEpisodeId() : old.clientEpisodeId }
+        const raw = JSON.stringify(parsed)
+        localStorage.setItem(storageKey, raw)
+        if (localStorage.getItem(storageKey) !== raw) throw new Error('Draft transfer verification failed')
+        restoreDraftActionRef.current(parsed)
+      }
+      sessionStorage.removeItem(gallerySnapshotKey)
+      recoveryBlockedRef.current = false
+      localSignatureRef.current = ''
+      saveConflictRef.current = false
+      setConflictCode('')
+      setRecoveryChoice(null)
+      setRecoveryList(null)
+      setDraftHydrated(true)
+    } catch {
+      setDraftSaveStatus('failed')
+      chatEpisodeDiagnostic('CHAT_DRAFT_STORAGE_FAILED', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+      showToast(chatDraftText('Could not preserve your draft. Free device storage and retry.', 'មិនអាចរក្សាទុក Draft បានទេ។ សូមបង្កើនទំហំទំនេរ ហើយព្យាយាមម្ដងទៀត។'))
+    }
   }
 
-  try {
-    const snapshotRaw =
-      sessionStorage.getItem(gallerySnapshotKey)
+  const openRecoveredDrafts = () => {
+    try {
+      const prefix = `chat_story_editor_recovery_${storyId}_`
+      const list = []
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i)
+        if (!key?.startsWith(prefix)) continue
+        const raw = localStorage.getItem(key)
+        const parsed = readChatDraft(raw)
+        if (parsed && hasChatDraftWork(parsed)) list.push({ key, raw, parsed, source: 'archive' })
+      }
+      list.sort((a,b) => (Date.parse(b.parsed.updatedAt || '') || 0) - (Date.parse(a.parsed.updatedAt || '') || 0))
+      setRecoveryList(list)
+    } catch { showToast('Could not read local recovery drafts.') }
+  }
 
-    if (
-      restoreCandidate(
-        snapshotRaw,
-        sessionStorage,
-        gallerySnapshotKey
-      )
-    ) {
-      sessionStorage.removeItem(gallerySnapshotKey)
-      setDraftHydrated(true)
-      return
-    }
-
-    const saved =
-      localStorage.getItem(storageKey)
-
-    restoreCandidate(
-      saved,
-      localStorage,
-      storageKey
-    )
-
-    setDraftHydrated(true)
-  } catch {
+  const reviewArchivedDraft = (candidate) => {
+    // Preserve current work before leaving it or replacing its contents.
+    if (!flushLocalDraft()) return showToast(getDisplayText('chatStoryEditor.failedSaveEpisode'))
+    // Recovery from an archive is an explicit COPY, not an update to its old ID.
+    recoveryBlockedRef.current = true
     hydrationRef.current = false
     setDraftHydrated(false)
-    setDraftSaveStatus('failed')
-
-    showToast(
-      'Draft recovery failed. Existing draft data has been kept.'
-    )
+    setRecoveryList(null)
+    setRecoveryChoice({ candidate, archive: true })
   }
-}, [
-  gallerySnapshotKey,
-  startNewEpisode,
-  storageKey,
-])
+
+  // Record a repeated mount pattern only when it actually happens. No polling.
+  const loopRecordedRef = useRef(false)
+  useEffect(() => {
+    if (loopRecordedRef.current) return
+    loopRecordedRef.current = true
+    try {
+      const key = `shadow_chat_editor_loop_${storyId}`
+      const now = Date.now()
+      const old = JSON.parse(sessionStorage.getItem(key) || 'null')
+      const count = old && now - old.first < 30000 ? Number(old.count || 0) + 1 : 1
+      const first = count === 1 ? now : old.first
+      sessionStorage.setItem(key, JSON.stringify({ first, count }))
+      if (count === 5) chatEpisodeDiagnostic('CHAT_EP_CREATE_LOOP', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+    } catch {}
+  }, [storyId, requestedEpisodeId])
 
   const getServerSignature = (snapshot) => JSON.stringify({
     episodeTitle: snapshot.episodeTitle,
@@ -3355,9 +3420,9 @@ restoredDraftCharactersRef.current = false
     notificationMaxVisible: snapshot.messages.some((message) => message.type === 'notification') ? snapshot.notificationMaxVisible : undefined,
   })
 
-  const flushLocalDraft = () => {
+  const serializeLocalDraft = () => {
     const snapshot = draftSnapshotRef.current
-    if (!snapshot || !hydrationRef.current || publishedDraftRef.current || tabConflictRef.current) return false
+    if (!snapshot) return null
     const payload = {
       ...snapshot,
       messages: (snapshot.messages || []).map((message) =>
@@ -3366,15 +3431,31 @@ restoredDraftCharactersRef.current = false
           ? { ...message, imageUrl: '' }
           : message
       ),
-      episodeId: serverEpisodeIdRef.current || snapshot.episodeId,
+      episodeId: serverEpisodeIdRef.current || (startNewEpisode ? '' : requestedEpisodeId),
       serverUpdatedAt: serverVersionRef.current,
       serverSignature: serverSignatureRef.current,
       clientEpisodeId: createEpisodeIdRef.current,
       writerId: writerIdRef.current,
     }
-    const serialized = JSON.stringify(payload)
-    if (serialized === localSignatureRef.current) return true
+    return JSON.stringify(payload)
+  }
+
+  const preserveDraftForExit = () => {
+    if (!hydrationRef.current || publishedDraftRef.current) return true
+    if (!tabConflictRef.current) return flushLocalDraft()
     try {
+      const raw = serializeLocalDraft()
+      if (raw) archiveChatDraft(storyId, raw)
+      return Boolean(raw)
+    } catch { return false }
+  }
+
+  const flushLocalDraft = () => {
+    if (publishedDraftRef.current) return true
+    if (!draftSnapshotRef.current || !hydrationRef.current || recoveryBlockedRef.current || tabConflictRef.current) return false
+    const serialized = serializeLocalDraft()
+    try {
+      if (serialized === localSignatureRef.current && localStorage.getItem(storageKey) === serialized) return true
       localStorage.setItem(storageKey, serialized)
       localSignatureRef.current = serialized
       setSavedSeconds(0)
@@ -3390,7 +3471,7 @@ restoredDraftCharactersRef.current = false
   const chatHasPendingImages = chatStoryPendingImageCount(messages) > 0
 
   useEffect(() => {
-    if (!draftHydrated || loading || !storyId) return undefined
+    if (!draftHydrated || loading || loadFailure || !storyId) return undefined
     let queue
     try {
       queue = createChatStoryInlineUploadQueue({
@@ -3499,7 +3580,7 @@ restoredDraftCharactersRef.current = false
       if (chatImageReconcileRef.current === reconcile) chatImageReconcileRef.current = null
       queue.stop()
     }
-  }, [draftHydrated, loading, storyId, storageKey])
+  }, [draftHydrated, loading, loadFailure, storyId, storageKey])
 
   const retryChatImage = async (taskId) => {
     try {
@@ -3660,6 +3741,7 @@ restoredDraftCharactersRef.current = false
   }, [storyId, loading, castStorageKey])
 
   const persistServerDraft = async (checkpoint = false) => {
+    if (!hydrationRef.current || recoveryBlockedRef.current || loadFailure || publishedDraftRef.current) return null
     if (serverBusyRef.current) {
       await serverBusyRef.current
       if (checkpoint) return null
@@ -3673,14 +3755,23 @@ restoredDraftCharactersRef.current = false
       if (checkpoint) return null
       throw new Error('Chat images are still uploading. Wait for completion or retry failed images.')
     }
-    const targetId = serverEpisodeIdRef.current || (startNewEpisode ? '' : requestedEpisodeId)
+    const targetId = startNewEpisode ? '' : requestedEpisodeId
     if (!snapshot || (checkpoint && !targetId)) return null
+    if (startNewEpisode && serverEpisodeIdRef.current) {
+      // The server already acknowledged creation; only retry the local handoff.
+      throw new Error('Episode already saved. Reopen the saved episode before continuing.')
+    }
+    if (!startNewEpisode && (serverEpisodeIdRef.current !== targetId || !serverVersionRef.current)) {
+      chatEpisodeDiagnostic('CHAT_EP_SCOPE_MISMATCH', storyId, targetId, 'UPDATE_STORY')
+      throw new Error('Episode identity or version is unavailable. Reload before saving.')
+    }
+    if (startNewEpisode && !CHAT_EPISODE_UUID.test(createEpisodeIdRef.current)) throw new Error('Invalid draft identifier')
     const signature = getServerSignature(snapshot)
     if (checkpoint && signature === serverSignatureRef.current) return null
     const token = getAuthToken()
     if (!token || navigator.onLine === false) return null
     if (!snapshot.episodeTitle.trim() || !snapshot.messages.some((item) => item.type !== 'author_note')) return null
-    flushLocalDraft()
+    if (!flushLocalDraft()) throw new Error('Local draft could not be saved. Retry before sending to server.')
     const task = (async () => {
       const controller = new AbortController()
       const timeout = window.setTimeout(() => controller.abort(), 45000)
@@ -3726,50 +3817,27 @@ restoredDraftCharactersRef.current = false
           }),
         })
         const data = await response.json().catch(() => ({}))
-        // A previously deleted episode must never be silently restored, updated,
-        // or treated as the new draft. Keep the actual text/messages on this device.
-        const staleEpisodeReference =
-          (response.status === 409 && [
-            'EPISODE_DELETED',
-            'EPISODE_CREATE_ID_DELETED',
-            'EPISODE_CREATE_ID_REUSED',
-          ].includes(data.code)) ||
-          (response.status === 404 && data.message === 'Episode not found')
-
-        if (staleEpisodeReference && (startNewEpisode || !requestedEpisodeId)) {
-          // Only an explicit New Episode flow may detach from a stale ID.
-          // This response does NOT create, publish, or recover any episode.
-          const freshClientEpisodeId = globalThis.crypto?.randomUUID?.() || ''
-          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(freshClientEpisodeId)) {
-            throw new Error('Could not generate a new episode identifier. Your draft was kept.')
-          }
-          serverEpisodeIdRef.current = ''
-          serverVersionRef.current = null
-          serverSignatureRef.current = ''
-          createEpisodeIdRef.current = freshClientEpisodeId
-          setEpisodeId('')
-          draftSnapshotRef.current = {
-            ...draftSnapshotRef.current,
-            episodeId: '',
-            clientEpisodeId: freshClientEpisodeId,
-            serverUpdatedAt: null,
-            serverSignature: '',
-            updatedAt: new Date().toISOString(),
-          }
-          localSignatureRef.current = ''
-          if (!flushLocalDraft()) {
-            throw new Error('The old episode was deleted. Copy your text before leaving; local backup could not be saved.')
-          }
-          if (checkpoint) return null
-          throw new Error('The old episode was deleted. Your current text is safe in this device. Press Save again to create a NEW episode.')
-        }
-        if (response.status === 409) {
+        if (response.status === 409 || response.status === 404) {
+          const code = String(data.code || (response.status === 404 ? 'CHAT_EP_NOT_FOUND' : 'CHAT_EP_VERSION_CONFLICT'))
           saveConflictRef.current = true
+          setConflictCode(code)
           setDraftSaveStatus('conflict')
-          throw new Error(getDisplayText('chatDraftSave.conflict'))
+          flushLocalDraft()
+          chatEpisodeDiagnostic(code === 'DRAFT_VERSION_CONFLICT' ? 'CHAT_EP_VERSION_CONFLICT' :
+            ['EPISODE_DELETED','EPISODE_CREATE_ID_DELETED','EPISODE_CREATE_ID_REUSED'].includes(code) ? code : 'CHAT_EP_SAVE_CONFLICT', storyId, targetId, startNewEpisode ? 'CREATE_STORY' : 'UPDATE_STORY')
+          throw new Error(data.message || getDisplayText('chatDraftSave.conflict'))
         }
         if (!response.ok || data.ok === false || !data.episode?.id) {
+          chatEpisodeDiagnostic('CHAT_EP_SAVE_FAILED', storyId, targetId, startNewEpisode ? 'CREATE_STORY' : 'UPDATE_STORY')
           throw new Error(data.message || getDisplayText('chatStoryEditor.failedSaveEpisode'))
+        }
+        const expectedId = targetId || createEpisodeIdRef.current
+        if (String(data.episode.id) !== expectedId || data.episode.deleted_at ||
+            (startNewEpisode && !['draft','ready'].includes(String(data.episode.status || '')))) {
+          saveConflictRef.current = true
+          setConflictCode('CHAT_EP_RESPONSE_MISMATCH')
+          chatEpisodeDiagnostic('CHAT_EP_RESPONSE_MISMATCH', storyId, targetId, 'CREATE_STORY')
+          throw new Error('Unexpected episode identity or status. Your local draft was kept.')
         }
         if (snapshot.messages.some((item) => item.type === 'notification')) {
           let saved = null
@@ -3814,6 +3882,7 @@ restoredDraftCharactersRef.current = false
             throw new Error('Notification data could not be verified on the server. Your local draft remains saved; Backend support is required before publishing.')
           }
         }
+        if (startNewEpisode) savedCreateResultRef.current = data
         serverVersionRef.current = data.episode.updated_at
         serverEpisodeIdRef.current = data.episode.id
         serverSignatureRef.current = signature
@@ -3822,6 +3891,7 @@ restoredDraftCharactersRef.current = false
         setDraftSaveStatus(getServerSignature(draftSnapshotRef.current) === signature ? 'server' : 'local')
         return data
       } catch (error) {
+        if (!saveConflictRef.current) chatEpisodeDiagnostic('CHAT_EP_SAVE_FAILED', storyId, targetId, startNewEpisode ? 'CREATE_STORY' : 'UPDATE_STORY')
         setDraftSaveStatus(saveConflictRef.current ? 'conflict' : 'failed')
         throw error
       } finally {
@@ -3838,7 +3908,7 @@ restoredDraftCharactersRef.current = false
   }
 
   useEffect(() => {
-    if (!draftHydrated || loading) return
+    if (!draftHydrated || loading || loadFailure || recoveryBlockedRef.current || publishedDraftRef.current) return
     const previous = draftSnapshotRef.current
     draftSnapshotRef.current = {
       episodeTitle,
@@ -3860,11 +3930,11 @@ restoredDraftCharactersRef.current = false
       serverSignatureRef.current = getServerSignature(draftSnapshotRef.current)
     }
     if (!serverDueRef.current) serverDueRef.current = Date.now() + 10 * 60 * 1000
-    if (previous) setDraftSaveStatus('unsaved')
-  }, [draftHydrated, loading, episodeTitle, episodeId, effectiveLeadCharacterId, characters, messages, notificationMaxVisible, draft, selectedCharacterId, composerMode, messageEditMode, authorNoteDraft, titleDraft])
+    if (previous && getServerSignature(draftSnapshotRef.current) !== serverSignatureRef.current) setDraftSaveStatus('unsaved')
+  }, [draftHydrated, loading, loadFailure, episodeTitle, episodeId, effectiveLeadCharacterId, characters, messages, notificationMaxVisible, draft, selectedCharacterId, composerMode, messageEditMode, authorNoteDraft, titleDraft])
 
   const draftActionsRef = useRef({})
-  draftActionsRef.current = { flushLocalDraft, persistServerDraft, canCheckpoint: !saving && !settingsSaving && !imageUploading && !chatHasPendingImages && !loading && !publishSettingsOpen }
+  draftActionsRef.current = { flushLocalDraft, persistServerDraft, canCheckpoint: !startNewEpisode && !saving && !settingsSaving && !imageUploading && !chatHasPendingImages && !loading && !loadFailure && !publishSettingsOpen && !successOpen }
 
   useEffect(() => () => {
     draftActionsRef.current.flushLocalDraft()
@@ -3881,7 +3951,7 @@ restoredDraftCharactersRef.current = false
     }, 15000)
     const flush = () => draftActionsRef.current.flushLocalDraft()
     const beforeLeave = (event) => {
-      if (!flush()) {
+      if (hydrationRef.current && !publishedDraftRef.current && !preserveDraftForExit()) {
         event.preventDefault()
         event.returnValue = ''
       }
@@ -3893,6 +3963,9 @@ restoredDraftCharactersRef.current = false
         if (incoming.writerId && incoming.writerId !== writerIdRef.current) {
           tabConflictRef.current = true
           setDraftSaveStatus('tabConflict')
+          setConflictCode('CHAT_DRAFT_TAB_CONFLICT')
+          preserveDraftForExit()
+          chatEpisodeDiagnostic('CHAT_DRAFT_TAB_CONFLICT', storyId, requestedEpisodeId, 'LOCAL_DRAFT')
         }
       } catch {}
     }
@@ -3987,21 +4060,17 @@ restoredDraftCharactersRef.current = false
 }, [storyId])
 
 useEffect(() => {
+  let active = true
   async function loadCharacters() {
     const token = getAuthToken()
 
     if (!token) {
       setLoading(false)
-      navigate('/login')
+      setLoadFailure('CHAT_LOGIN_REQUIRED')
       return
     }
 
-    if (
-      requestedEpisodeId &&
-      !startNewEpisode
-    ) {
-      return
-    }
+    if (!startNewEpisode) return
 
     try {
       setLoading(true)
@@ -4077,15 +4146,15 @@ if (
   }
 }
 
-if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
+if (active && !restoredDraftCharactersRef.current) setCharacters(nextCharacters)
     } catch (error) {
-      showToast(
-        error.message === 'Failed to fetch'
-          ? getDisplayText('chatStoryEditor.cannotConnectBackend')
-          : error.message || getDisplayText('chatStoryEditor.failedLoadCharacters')
-      )
+      if (active) {
+        setLoadFailure('CHAT_CHARACTERS_LOAD_FAILED')
+        showToast(error.message || getDisplayText('chatStoryEditor.failedLoadCharacters'))
+        chatEpisodeDiagnostic('CHAT_CHARACTERS_LOAD_FAILED', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+      }
     } finally {
-      setLoading(false)
+      if (active) setLoading(false)
     }
   }
 
@@ -4094,6 +4163,7 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
   } else {
     setLoading(false)
   }
+  return () => { active = false }
 }, [
   castStorageKey,
   navigate,
@@ -4103,11 +4173,12 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
 ])
 
   useEffect(() => {
+    let active = true
     async function loadRequestedEpisode() {
       if (!requestedEpisodeId || startNewEpisode) return
 
       const token = getAuthToken()
-      if (!token) return
+      if (!token) { setLoadFailure('CHAT_LOGIN_REQUIRED'); setLoading(false); return }
 
       try {
         const response = await fetch(
@@ -4120,6 +4191,8 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
           throw new Error(data.message || getDisplayText('chatStoryEditor.failedLoadEpisode'))
         }
 
+        if (!active) return
+        if (String(data.episode?.id || '') !== requestedEpisodeId || data.episode?.deleted_at) throw new Error('Episode unavailable')
         const localDraft = draftSnapshotRef.current
         if (restoredEditorDraftRef.current && localDraft) {
           const localTime = Date.parse(localDraft.updatedAt || '') || 0
@@ -4127,6 +4200,10 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
           const serverChanged = localDraft.serverUpdatedAt
             ? localDraft.serverUpdatedAt !== data.episode?.updated_at
             : serverTime > localTime
+          if (serverChanged) {
+            archiveChatDraft(storyId, JSON.stringify(localDraft))
+            chatEpisodeDiagnostic('CHAT_DRAFT_RESTORE_CONFLICT', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+          }
           if (serverChanged && !window.confirm(getDisplayText('chatDraftSave.restoreQuestion'))) {
             restoredEditorDraftRef.current = false
             restoredDraftCharactersRef.current = false
@@ -4138,7 +4215,7 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
           }
         }
         serverVersionRef.current = data.episode?.updated_at || null
-        serverEpisodeIdRef.current = data.episode?.id || requestedEpisodeId
+        serverEpisodeIdRef.current = requestedEpisodeId
         const parsed = JSON.parse(String(data.episode?.content || ''))
         if (parsed?.format !== 'shadow_chat_story_v1') {
           throw new Error(getDisplayText('chatStoryEditor.notChatStoryEpisode'))
@@ -4247,17 +4324,34 @@ if (!restoredDraftCharactersRef.current) setCharacters(nextCharacters)
             restoredMessages
           )
         }
+        const handoff = handoffRef.current
+        if (handoff?.episodeId !== requestedEpisodeId) {
+          setEpisodeAdult(Boolean(data.episode.is_adult))
+          setEpisodeFree(Boolean(data.episode.is_free_published))
+        }
+        if (handoff?.episodeId === requestedEpisodeId) {
+          setEpisodeAdult(Boolean(handoff.episodeAdult))
+          setEpisodeFree(Boolean(handoff.episodeFree))
+          setPublishedIsFirstEpisode(Boolean(handoff.isFirst))
+          setPublishedEpisodeNumber(Number(handoff.number) || null)
+          setPublishSettingsOpen(true)
+          handoffRef.current = null
+          // Clear one-time handoff on this history entry, without remounting.
+          navigate(window.location.pathname + window.location.search, { replace: true, state: null })
+        }
       } catch (error) {
-        showToast(
-          error.message ||
-            getDisplayText('chatStoryEditor.failedLoadEpisode')
-        )
+        if (active) {
+          setLoadFailure('CHAT_EP_LOAD_FAILED')
+          chatEpisodeDiagnostic('CHAT_EP_LOAD_FAILED', storyId, requestedEpisodeId, 'RESTORE_DRAFT')
+          showToast(error.message || getDisplayText('chatStoryEditor.failedLoadEpisode'))
+        }
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
 
     loadRequestedEpisode()
+    return () => { active = false }
   }, [requestedEpisodeId, startNewEpisode, storyId])
 
   useEffect(() => {
@@ -5664,7 +5758,16 @@ const handleAddConfirm = async () => {
   }
 
   const handleSavePublishSettings = async () => {
-  if (!episodeId || settingsSaving) return
+  if (!episodeId || settingsSaving || publishBusyRef.current || manualSaveRef.current || serverBusyRef.current || loadFailure || !hydrationRef.current || publishedDraftRef.current) return
+  if (saveConflictRef.current || tabConflictRef.current || serverEpisodeIdRef.current !== requestedEpisodeId || !serverVersionRef.current) {
+    showToast(getDisplayText('chatDraftSave.conflict'))
+    return
+  }
+  if (!draftSnapshotRef.current || getServerSignature(draftSnapshotRef.current) !== serverSignatureRef.current) {
+    showToast(chatDraftText('Save the latest changes before publishing.', 'សូមរក្សាទុកការកែប្រែថ្មីៗមុន Publish។'))
+    setPublishSettingsOpen(false)
+    return
+  }
   if (imageUploading || chatStoryPendingImageCount(messagesRef.current)) {
     showToast('Chat images are still uploading. Wait for completion or retry failed images.')
     return
@@ -5716,6 +5819,7 @@ const handleAddConfirm = async () => {
         ).toISOString()
       : null
 
+  publishBusyRef.current = true
   try {
     setSettingsSaving(true)
 
@@ -5769,18 +5873,28 @@ const handleAddConfirm = async () => {
     }
 
     if (!response.ok || data.ok === false) {
-      throw new Error(
-        data.message || getDisplayText('chatStoryEditor.failedPublishEpisode')
-      )
+      if (response.status === 409 || response.status === 404) {
+        saveConflictRef.current = true
+        setConflictCode(String(data.code || 'CHAT_EP_PUBLISH_CONFLICT'))
+        setPublishSettingsOpen(false)
+        chatEpisodeDiagnostic('CHAT_EP_PUBLISH_CONFLICT', storyId, requestedEpisodeId, 'UPDATE_STORY')
+      }
+      throw new Error(data.message || getDisplayText('chatStoryEditor.failedPublishEpisode'))
     }
 
     serverVersionRef.current = data.episode?.updated_at || serverVersionRef.current
     flushLocalDraft()
     setPublishSettingsOpen(false)
 
-    if (releaseOption === 'publish') {
+    const snapshot = draftSnapshotRef.current
+    const fullySaved = snapshot && getServerSignature(snapshot) === serverSignatureRef.current &&
+      !snapshot.draft && !snapshot.authorNoteDraft && !snapshot.titleDraft && !snapshot.messageEditMode && !tabConflictRef.current
+    if (fullySaved) {
       publishedDraftRef.current = true
-      localStorage.removeItem(storageKey)
+      hydrationRef.current = false
+      try { localStorage.removeItem(storageKey); sessionStorage.removeItem(gallerySnapshotKey) } catch {}
+    } else {
+      flushLocalDraft()
     }
 
     setSuccessOpen(true)
@@ -5791,11 +5905,13 @@ const handleAddConfirm = async () => {
         : error.message || getDisplayText('chatStoryEditor.failedPublishEpisode')
     )
   } finally {
+    publishBusyRef.current = false
     setSettingsSaving(false)
   }
 }
 
   const saveAndContinue = async () => {
+    if (manualSaveRef.current || publishBusyRef.current || !draftHydrated || loading || loadFailure || recoveryBlockedRef.current || publishedDraftRef.current) return
     const cleanTitle = episodeTitle.trim()
 
     if (storyInfoLoading || !storyRecord) {
@@ -5824,10 +5940,11 @@ const handleAddConfirm = async () => {
       return
     }
 
+    manualSaveRef.current = true
     try {
       setSaving(true)
 
-      const data = await persistServerDraft(false)
+      const data = savedCreateResultRef.current || await persistServerDraft(false)
       if (!data) throw new Error(getDisplayText('chatStoryEditor.cannotConnectBackend'))
 
       const savedEpisode = data.episode || {}
@@ -5860,38 +5977,37 @@ setPublishedEpisodeNumber(
   ) || null
 )
 
-const savedDraftKey =
-  `chat_story_editor_draft_${storyId || 'unknown'}_episode_${savedEpisodeId}`
-
-flushLocalDraft()
-try {
-  localStorage.setItem(savedDraftKey, JSON.stringify({
-    ...draftSnapshotRef.current,
-    episodeId: savedEpisodeId,
-    serverUpdatedAt: serverVersionRef.current,
-    serverSignature: serverSignatureRef.current,
-    clientEpisodeId: createEpisodeIdRef.current,
-    writerId: writerIdRef.current,
-  }))
-} catch {
-  setDraftSaveStatus('failed')
-}
-
-if (startNewEpisode) {
-  localStorage.removeItem(storageKey)
-
-  const params = new URLSearchParams({
-    episodeId: savedEpisodeId,
-    returnTo,
-  })
-
-  navigate(
-    `/author/story/${storyId}/chat/editor?${params.toString()}`,
-    { replace: true }
-  )
-}
-
-setPublishSettingsOpen(true)
+      if (startNewEpisode) {
+        const savedDraftKey = `chat_story_editor_draft_${storyId || 'unknown'}_episode_${savedEpisodeId}`
+        const raw = JSON.stringify({ ...draftSnapshotRef.current, episodeId: savedEpisodeId,
+          serverUpdatedAt: serverVersionRef.current, serverSignature: serverSignatureRef.current,
+          clientEpisodeId: createEpisodeIdRef.current, writerId: writerIdRef.current })
+        const previous = localStorage.getItem(savedDraftKey)
+        if (previous && previous !== raw) archiveChatDraft(storyId, previous)
+        localStorage.setItem(savedDraftKey, raw)
+        if (localStorage.getItem(savedDraftKey) !== raw) throw new Error('Draft transfer verification failed')
+        // Disarm old timers BEFORE removing the old key or navigating.
+        publishedDraftRef.current = true
+        hydrationRef.current = false
+        try { localStorage.removeItem(storageKey); sessionStorage.removeItem(gallerySnapshotKey) } catch {
+          chatEpisodeDiagnostic('CHAT_DRAFT_CLEANUP_FAILED', storyId, savedEpisodeId, 'LOCAL_DRAFT')
+        }
+        navigate(`/author/story/${storyId}/chat/editor?${new URLSearchParams({ episodeId: savedEpisodeId, returnTo })}`, {
+          replace: true,
+          state: { chatPublishHandoff: {
+            episodeId: savedEpisodeId, isFirst: Boolean(data.is_first_episode), number: savedEpisode.episode_number,
+            episodeAdult, episodeFree,
+            story: { id: storyId, title: storyRecord.title, story_type: storyRecord.story_type,
+              description: storyRecord.description, cover_url: storyRecord.cover_url,
+              landscape_thumbnail_url: storyRecord.landscape_thumbnail_url, slides: storyRecord.slides,
+              story_language: storyLanguage, main_genre: mainGenre,
+              story_settings: storySettings, tags: storyTags, update_days: storyUpdateDays,
+              story_status: storyStatus, is_adult: storyAdult },
+          } },
+        })
+        return
+      }
+      setPublishSettingsOpen(true)
     } catch (error) {
       showToast(
         error.message === 'Failed to fetch'
@@ -5899,6 +6015,7 @@ setPublishSettingsOpen(true)
           : error.message || getDisplayText('chatStoryEditor.failedSaveEpisode')
       )
     } finally {
+      manualSaveRef.current = false
       setSaving(false)
     }
   }
@@ -5911,6 +6028,7 @@ setPublishSettingsOpen(true)
     !storyInfoLoading &&
     Boolean(storyRecord) &&
     draftHydrated &&
+    !recoveryChoice && !recoveryList && !loadFailure && !conflictCode &&
     (startNewEpisode || !requestedEpisodeId) &&
     !titlePopupOpen &&
     !publishSettingsOpen &&
@@ -5969,6 +6087,54 @@ setPublishSettingsOpen(true)
         },
       ]}
     />
+      {recoveryChoice && storyRecord && !storyInfoLoading && !loadFailure ? (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/55 px-5" role="dialog" aria-modal="true">
+          <section className="w-full max-w-[360px] rounded-[22px] bg-[var(--shadow-bg-surface)] p-5 shadow-xl text-[var(--shadow-text-primary)]">
+            <h2 className="text-center text-[17px] font-semibold">{chatDraftText('Unfinished draft', 'ភាគព្រាងមិនទាន់ចប់')}</h2>
+            <p className="mt-2 text-center text-[13px] text-[var(--shadow-text-secondary)]">{recoveryChoice.candidate.parsed?.episodeId ? chatDraftText('This draft belongs to an existing episode. It cannot update that episode from New Episode.', 'Draft នេះភ្ជាប់ភាគចាស់។ មុខងារ New Episode មិនអាចកែភាគចាស់ដោយស្វ័យប្រវត្តិទេ។') : chatDraftText('Continue your draft or start a clean episode. Previous work is kept in recovery.', 'បន្ត Draft ឬចាប់ផ្ដើមភាគថ្មី។ ការងារចាស់ត្រូវបានរក្សាទុកក្នុង Recovery។')}</p>
+            <p className="mt-3 break-words text-center text-sm">{recoveryChoice.candidate.parsed?.episodeTitle || getDisplayText('chatStoryEditor.newEpisode')} · {recoveryChoice.candidate.parsed?.messages?.length || 0} {chatDraftText('messages', 'សារ')}</p>
+            <div className="mt-4 grid gap-2">
+              {recoveryChoice.candidate.parsed?.episodeId ? <button type="button" className="rounded-full border px-4 py-3 text-sm" onClick={() => finishNewDraftRecovery('existing')}>{chatDraftText('Open existing episode', 'បើកភាគចាស់')}</button> : null}
+              <button type="button" className="rounded-full bg-[#7c3aed] px-4 py-3 text-sm font-medium text-white" onClick={() => finishNewDraftRecovery(recoveryChoice.archive || recoveryChoice.candidate.parsed?.episodeId ? 'copy' : 'continue')}>{recoveryChoice.archive || recoveryChoice.candidate.parsed?.episodeId ? chatDraftText('Recover as a new copy', 'យក Draft ជាច្បាប់ចម្លងភាគថ្មី') : chatDraftText('Continue draft', 'បន្ត Draft')}</button>
+              <button type="button" className="rounded-full border px-4 py-3 text-sm" onClick={() => finishNewDraftRecovery('blank')}>{chatDraftText('Start new episode', 'ចាប់ផ្ដើមភាគថ្មី')}</button>
+              <button type="button" className="px-4 py-2 text-sm" onClick={() => navigate(storyManagerPath, { replace: true })}>{getDisplayText('chatStoryEditor.cancel')}</button>
+            </div>
+          </section>
+        </div>
+      ) : null}
+      {recoveryList ? (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-black/55 px-5" role="dialog" aria-modal="true">
+          <section className="max-h-[80vh] w-full max-w-[400px] overflow-auto rounded-[22px] bg-[var(--shadow-bg-surface)] p-5 text-[var(--shadow-text-primary)]">
+            <h2 className="text-center text-[17px] font-semibold">{chatDraftText('Recovered drafts', 'Draft ដែលបានរក្សាទុក')}</h2>
+            {!recoveryList.length ? <p className="my-4 text-center text-sm">{chatDraftText('No recovery drafts on this device.', 'មិនមាន Draft សម្រាប់ស្ដារលើឧបករណ៍នេះទេ។')}</p> : recoveryList.map(item => <button type="button" key={item.key} className="mt-2 block w-full rounded-xl border p-3 text-left text-sm" onClick={() => reviewArchivedDraft(item)}>{item.parsed.episodeTitle || getDisplayText('chatStoryEditor.newEpisode')} · {item.parsed.messages.length} {chatDraftText('messages', 'សារ')}</button>)}
+            <button type="button" className="mt-3 w-full rounded-full border p-3 text-sm" onClick={() => setRecoveryList(null)}>{getDisplayText('chatStoryEditor.cancel')}</button>
+          </section>
+        </div>
+      ) : null}
+      {loadFailure || conflictCode ? (
+        <div className="fixed inset-0 z-[410] flex items-center justify-center bg-black/55 px-5" role="dialog" aria-modal="true">
+          <section className="w-full max-w-[380px] rounded-[22px] bg-[var(--shadow-bg-surface)] p-5 text-[var(--shadow-text-primary)]">
+            <h2 className="text-center text-[17px] font-semibold">{chatDraftText('Episode recovery', 'ស្ដារការរក្សាទុកភាគ')}</h2>
+            <p className="mt-2 text-center text-sm">{loadFailure || conflictCode}</p>
+            <p className="mt-2 text-center text-sm text-[var(--shadow-text-secondary)]">{chatDraftText('Your draft is kept. Reload to review the latest episode, or go back to Story Manager.', 'Draft របស់អ្នកត្រូវបានរក្សាទុក។ សូមបើកឡើងវិញដើម្បីផ្ទៀងផ្ទាត់ ឬត្រឡប់ទៅ Story Manager។')}</p>
+            {startNewEpisode && ['EPISODE_CREATE_ID_DELETED','EPISODE_CREATE_ID_REUSED'].includes(conflictCode) ? <button type="button" className="mt-4 w-full rounded-full border p-3 text-sm" onClick={() => {
+              try {
+                if (!flushLocalDraft()) throw new Error('Draft not saved')
+                const raw = localStorage.getItem(storageKey)
+                if (raw) archiveChatDraft(storyId, raw)
+                createEpisodeIdRef.current = newChatEpisodeId()
+                localSignatureRef.current = ''
+                if (!flushLocalDraft()) throw new Error('Draft not saved')
+                saveConflictRef.current = false
+                setConflictCode('')
+              } catch { showToast(getDisplayText('chatStoryEditor.failedSaveEpisode')) }
+            }}>{chatDraftText('Use a fresh draft ID and retry', 'ប្រើ Draft ID ថ្មី ហើយសាក Save ម្ដងទៀត')}</button> : null}
+            {loadFailure === 'CHAT_LOGIN_REQUIRED' ? <button type="button" className="mt-4 w-full rounded-full border p-3 text-sm" onClick={() => { if (preserveDraftForExit()) navigate('/login') }}>{chatDraftText('Sign in', 'ចូលគណនី')}</button> : null}
+            <button type="button" className="mt-4 w-full rounded-full bg-[#7c3aed] p-3 text-sm text-white" onClick={() => { if (!preserveDraftForExit()) return showToast(getDisplayText('chatStoryEditor.failedSaveEpisode')); window.location.reload() }}>{chatDraftText('Reload & review', 'បើកឡើងវិញ និងផ្ទៀងផ្ទាត់')}</button>
+            <button type="button" className="mt-2 w-full rounded-full border p-3 text-sm" onClick={() => { if (!preserveDraftForExit()) return showToast(getDisplayText('chatStoryEditor.failedSaveEpisode')); navigate(storyManagerPath, { replace: true }) }}>{chatDraftText('Story Manager', 'គ្រប់គ្រងរឿង')}</button>
+          </section>
+        </div>
+      ) : null}
       {agreementModal}
       <PublishSettingsSheet
         open={publishSettingsOpen}
@@ -6021,28 +6187,15 @@ setPublishSettingsOpen(true)
         episodeNumber={publishedEpisodeNumber}
         episodeTitle={episodeTitle}
         onStoryManager={() => {
+          if (!flushLocalDraft()) return showToast(getDisplayText('chatStoryEditor.failedSaveEpisode'))
           setSuccessOpen(false)
-          navigate('/author/stories', { replace: true })
-
-          window.setTimeout(() => {
-            navigate(`/author/story/${storyId}/manage`)
-          }, 0)
+          navigate(storyManagerPath, { replace: true })
         }}
         onAddEpisode={() => {
-  setSuccessOpen(false)
-  publishedDraftRef.current = true
-  localStorage.removeItem(storageKey)
-
-  const params = new URLSearchParams({
-    new: '1',
-    returnTo,
-  })
-
-  navigate(
-    `/author/story/${storyId}/chat/characters?${params.toString()}`,
-    { replace: true }
-  )
-}}
+          if (!flushLocalDraft()) return showToast(getDisplayText('chatStoryEditor.failedSaveEpisode'))
+          setSuccessOpen(false)
+          navigate(`/author/story/${storyId}/chat/characters?${new URLSearchParams({ new: '1', returnTo })}`, { replace: true })
+        }}
       />
 
       {characterQueueTasks.length > 0 ? (
@@ -6270,33 +6423,17 @@ setPublishSettingsOpen(true)
     <button
       type="button"
       onClick={() => {
-  if (!flushLocalDraft()) {
-    showToast(
-      getDisplayText('chatStoryEditor.failedSaveEpisode')
-    )
-    return
-  }
-
-  // Editing an existing episode must not
-  // return through the New Episode flow.
-  if (!startNewEpisode && requestedEpisodeId) {
-    navigate(
-      `/author/story/${storyId}/manage`,
-      { replace: true }
-    )
-    return
-  }
-
-  const params = new URLSearchParams({
-    returnTo,
-    new: '1',
-  })
-
-  navigate(
-    `/author/story/${storyId}/chat/characters?${params.toString()}`,
-    { replace: true }
-  )
-}}
+        if (manualSaveRef.current || publishBusyRef.current) return
+        if (!loadFailure && !recoveryBlockedRef.current && !flushLocalDraft()) {
+          showToast(getDisplayText('chatStoryEditor.failedSaveEpisode'))
+          return
+        }
+        if (startNewEpisode && !serverEpisodeIdRef.current && !loadFailure) {
+          navigate(`/author/story/${storyId}/chat/characters?${new URLSearchParams({ new: '1', returnTo })}`, { replace: true })
+        } else {
+          navigate(storyManagerPath, { replace: true })
+        }
+      }}
       className="flex h-10 w-7 shrink-0 items-center justify-start text-[var(--shadow-text-primary)] active:scale-95"
       aria-label={getDisplayText('chatStoryEditor.goBack')}
     >
@@ -6333,6 +6470,9 @@ setPublishSettingsOpen(true)
       disabled={
   saving ||
   loading ||
+  !draftHydrated ||
+  Boolean(loadFailure) ||
+  Boolean(conflictCode) ||
   imageUploading ||
   chatHasPendingImages ||
   !messages.some(
@@ -6347,6 +6487,7 @@ setPublishSettingsOpen(true)
   </div>
 </header>
 
+      {startNewEpisode && draftHydrated && !loading && !loadFailure && !saving && !serverEpisodeIdRef.current ? <div className="mx-auto max-w-5xl px-4 pt-2 text-right"><button type="button" className="text-[11px] text-[var(--shadow-text-secondary)] underline" onClick={openRecoveredDrafts}>{chatDraftText('Recovered drafts', 'Draft ដែលបានរក្សាទុក')}</button></div> : null}
       <main className="mx-auto max-w-5xl px-4 pt-4" style={stickerOpen && window.matchMedia('(max-width: 767px)').matches ? { paddingBottom: `${stickerHeight + 150}px` } : undefined}>
         <section className="hidden rounded-[20px] bg-[var(--shadow-bg-surface)] p-3 shadow-sm ring-1 ring-[var(--shadow-border)] sm:block">
           <div className="grid grid-cols-4 gap-2">
