@@ -184,7 +184,7 @@ export default function CompletedSection() {
 
       const response = await fetch(
         addStoryLanguageParam(
-          `${API_BASE_URL}/api/public/stories?limit=12&sort=latest&story_status=Completed`
+          `${API_BASE_URL}/api/public/stories?limit=12&sort=latest&story_status=Completed&view=home_card`
         )
       )
 
