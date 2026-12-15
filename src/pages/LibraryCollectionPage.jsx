@@ -18,6 +18,7 @@ import {
   getActiveReaderToken,
   isActiveReaderSession,
 } from '../utils/readerActiveAccount.js'
+import { fetchPurchasedPdfDownload } from '../utils/privatePdfDirectDownload.js'
 
 registerTranslationNamespace('libraryCollection', {
   en: {
@@ -140,10 +141,13 @@ const update = getPurchasedPdfUpdateState({
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(`${API_BASE_URL}/api/author-store/downloads/${encodeURIComponent(id)}/pdf?mode=download`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-      })
+      const response = await fetchPurchasedPdfDownload(
+  `${API_BASE_URL}/api/author-store/downloads/${encodeURIComponent(id)}/pdf?mode=download`,
+  {
+    token,
+    isCurrent: () => isActiveReaderSession(token),
+  }
+)
       if (!response.ok) {
         if (response.status === 410) invalidatePurchasedPdfCache(token)
         const body = await response.json().catch(() => ({}))
