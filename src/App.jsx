@@ -38,6 +38,7 @@ import LoginPage from './pages/Auth/LoginPage'
 import RegisterPage from './pages/Auth/RegisterPage'
 import Me from './pages/Me/Me'
 import { ReferralRoute } from './providers/ReferralRuntime.jsx'
+import ReferralWelcomeGiftHost from './components/referral/ReferralWelcomeGiftHost.jsx'
 import CreateAuthorPage from './pages/Author/CreateAuthorPage'
 import AuthorDashboardPage from './pages/Author/AuthorDashboardPage'
 import AuthorProfilePage from './pages/Author/AuthorProfilePage'
@@ -2244,6 +2245,7 @@ export default function App() {
   <AuthorPageFooterShell>
     <SellerRuntimeProvider>
   <AppShell />
+  <ReferralWelcomeGiftHost />
 </SellerRuntimeProvider>
   </AuthorPageFooterShell>
 </WorkMaintenanceGuard>
