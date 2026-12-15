@@ -2669,8 +2669,7 @@ export default function ChatStoryEditorPage() {
   searchParams.get('episodeId') ||
   searchParams.get('episode_id') ||
   ''
-const startNewEpisode =
-  searchParams.get('new') === '1'
+const startNewEpisode = !requestedEpisodeId
   const requestedReturnTo = searchParams.get('returnTo')
 const storyManagerPath = `/author/story/${storyId}/manage`
 
@@ -3231,31 +3230,117 @@ restoredDraftCharactersRef.current = false
         JSON.parse(snapshotRaw)
       )
 
-      sessionStorage.removeItem(
-        gallerySnapshotKey
+  if (startNewEpisode) {
+    createEpisodeIdRef.current =
+      globalThis.crypto?.randomUUID?.() || ''
+
+    serverEpisodeIdRef.current = ''
+    serverVersionRef.current = null
+    serverSignatureRef.current = ''
+
+    messagesRef.current = []
+    setMessages([])
+    setEpisodeId('')
+    setEpisodeTitle('')
+    setEpisodeLeadCharacterId('')
+    setDraft('')
+    setSelectedCharacterId(null)
+    setComposerMode('message')
+    setMessageEditMode(null)
+    setAuthorNoteDraft('')
+    setTitleDraft('')
+    setNotificationMaxVisible(2)
+  }
+
+  const restoreCandidate = (raw, storage, key) => {
+    if (!raw) return false
+
+    let parsed = null
+
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      // Preserve invalid draft data for recovery.
+    }
+
+    const cachedEpisodeId = String(
+      parsed?.episodeId || ''
+    ).trim()
+
+    const hasWrongEpisode =
+      cachedEpisodeId &&
+      (
+        startNewEpisode ||
+        cachedEpisodeId !== requestedEpisodeId
       )
 
+    if (!parsed || hasWrongEpisode) {
+      const recoveryId =
+        globalThis.crypto?.randomUUID?.() ||
+        String(Date.now())
+
+      const recoveryKey =
+        `chat_story_editor_recovery_${storyId}_${recoveryId}`
+
+      // Preserve old data before removing
+      // it from the active draft location.
+      localStorage.setItem(recoveryKey, raw)
+
+      if (localStorage.getItem(recoveryKey) !== raw) {
+        throw new Error('Draft backup failed')
+      }
+
+      storage.removeItem(key)
+
+      console.warn('CHAT_DRAFT_RECOVERY_REQUIRED', {
+        storyId,
+        cachedEpisodeId,
+        requestedEpisodeId,
+        mode: startNewEpisode ? 'CREATE' : 'EDIT',
+      })
+
+      return false
+    }
+
+    restoreDraft(parsed)
+    return true
+  }
+
+  try {
+    const snapshotRaw =
+      sessionStorage.getItem(gallerySnapshotKey)
+
+    if (
+      restoreCandidate(
+        snapshotRaw,
+        sessionStorage,
+        gallerySnapshotKey
+      )
+    ) {
+      sessionStorage.removeItem(gallerySnapshotKey)
       setDraftHydrated(true)
       return
-    } catch {
-      sessionStorage.removeItem(
-        gallerySnapshotKey
-      )
     }
+
+    const saved =
+      localStorage.getItem(storageKey)
+
+    restoreCandidate(
+      saved,
+      localStorage,
+      storageKey
+    )
+
+    setDraftHydrated(true)
+  } catch {
+    hydrationRef.current = false
+    setDraftHydrated(false)
+    setDraftSaveStatus('failed')
+
+    showToast(
+      'Draft recovery failed. Existing draft data has been kept.'
+    )
   }
-
-  const saved =
-    localStorage.getItem(storageKey)
-
-  if (saved) {
-    try {
-      restoreDraft(JSON.parse(saved))
-    } catch {
-      localStorage.removeItem(storageKey)
-    }
-  }
-
-  setDraftHydrated(true)
 }, [
   gallerySnapshotKey,
   startNewEpisode,
@@ -6185,12 +6270,32 @@ setPublishSettingsOpen(true)
     <button
       type="button"
       onClick={() => {
-  flushLocalDraft()
-  const params = new URLSearchParams({ returnTo })
-  if (startNewEpisode) params.set('new', '1')
-  navigate(`/author/story/${storyId}/chat/characters?${params.toString()}`, {
-    replace: true,
+  if (!flushLocalDraft()) {
+    showToast(
+      getDisplayText('chatStoryEditor.failedSaveEpisode')
+    )
+    return
+  }
+
+  // Editing an existing episode must not
+  // return through the New Episode flow.
+  if (!startNewEpisode && requestedEpisodeId) {
+    navigate(
+      `/author/story/${storyId}/manage`,
+      { replace: true }
+    )
+    return
+  }
+
+  const params = new URLSearchParams({
+    returnTo,
+    new: '1',
   })
+
+  navigate(
+    `/author/story/${storyId}/chat/characters?${params.toString()}`,
+    { replace: true }
+  )
 }}
       className="flex h-10 w-7 shrink-0 items-center justify-start text-[var(--shadow-text-primary)] active:scale-95"
       aria-label={getDisplayText('chatStoryEditor.goBack')}
