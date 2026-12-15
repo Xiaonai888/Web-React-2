@@ -135,7 +135,9 @@ export function createPublicStoriesNavigationFetch(apiFetch, apiOrigin) {
     const cached = readCached(key)
     if (cached) return cached
 
-    const shareable = Boolean(token) && Object.keys(init).every((name) => SHARE_INIT_KEYS.has(name))
+    const shareable = Object.keys(init).every(
+  (name) => SHARE_INIT_KEYS.has(name)
+)
     if (!shareable) return load(input, init, key, token, requestGeneration)
 
     const pending = inflight.get(key)
