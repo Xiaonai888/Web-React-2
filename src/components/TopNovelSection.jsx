@@ -189,7 +189,7 @@ async function fetchRankingItems(
       : tab.endpoint
 
     const response = await fetch(
-      addStoryLanguageParam(`${API_BASE_URL}${endpoint}`)
+      addStoryLanguageParam(`${API_BASE_URL}${endpoint}&view=home_card`)
     )
 
     const data = await response.json().catch(() => ({}))
