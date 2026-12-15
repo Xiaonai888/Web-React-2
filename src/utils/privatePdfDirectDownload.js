@@ -1,5 +1,4 @@
-// Only the authenticated API receives the reader token. The private R2 Worker
-// receives a short-lived, encrypted download grant, never reader credentials.
+// Only Render receives the reader token. R2 receives a short-lived signed GET URL.
 export async function fetchPurchasedPdfDownload(endpoint, {
   token, signal, isCurrent = () => true, fetchImpl = globalThis.fetch,
 } = {}) {
@@ -17,33 +16,37 @@ export async function fetchPurchasedPdfDownload(endpoint, {
     cache: 'no-store', redirect: 'error', signal,
   })
   check()
-  // Preserve API error responses (including 410) and the existing PDF response
-  // while the rollout flag is disabled. No second request to Render is made.
+  // Flag off: old PDF response remains compatible. Preserve API errors.
   if (!response.ok || !/^application\/json\b/i.test(response.headers.get('content-type') || '')) return response
   const grant = await response.json()
   check()
-  let workerUrl
-  try { workerUrl = new URL(grant?.download_url) } catch { throw new Error('Invalid PDF download authorization') }
-  if (grant?.ok !== true || grant.delivery !== 'r2_worker' ||
-      workerUrl.protocol !== 'https:' || workerUrl.username || workerUrl.password || workerUrl.port ||
-      workerUrl.pathname !== '/pdf' || workerUrl.search || workerUrl.hash ||
-      typeof grant.download_token !== 'string' || grant.download_token.length > 4096 ||
-      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(grant.download_token) ||
+  let r2Url
+  try { r2Url = new URL(grant?.download_url) } catch { throw new Error('Invalid PDF download authorization') }
+  const expiresIn = Number(r2Url.searchParams.get('X-Amz-Expires'))
+  if (grant?.ok !== true || grant.delivery !== 'r2_presigned' ||
+      r2Url.protocol !== 'https:' || r2Url.username || r2Url.password || r2Url.port || r2Url.hash ||
+      !/^(?:[a-z0-9][a-z0-9.-]*\.)?[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/i.test(r2Url.hostname) ||
+      r2Url.searchParams.get('X-Amz-Algorithm') !== 'AWS4-HMAC-SHA256' ||
+      !/^[a-f0-9]{64}$/i.test(r2Url.searchParams.get('X-Amz-Signature') || '') ||
+      !Number.isSafeInteger(expiresIn) || expiresIn < 1 || expiresIn > 120 ||
       !Number.isSafeInteger(grant.pdf_version) || grant.pdf_version < 0 ||
       !Number.isFinite(Date.parse(grant.expires_at || ''))) {
     throw new Error('Invalid PDF download authorization')
   }
-  const file = await fetchImpl(workerUrl.href, {
-    method: 'POST', headers: { 'Content-Type': 'text/plain' },
-    body: grant.download_token, credentials: 'omit', cache: 'no-store',
+  // No reader credentials, custom request headers or Render fallback.
+  const file = await fetchImpl(r2Url.href, {
+    method: 'GET', credentials: 'omit', cache: 'no-store',
     redirect: 'error', referrerPolicy: 'no-referrer', signal,
   })
-  check()
+  try { check() } catch (error) { await file.body?.cancel().catch(() => {}); throw error }
   if (!file.ok) return file
-  const version = Number(file.headers.get('X-Shadow-Pdf-Version') || 0)
-  if (!/^application\/pdf\b/i.test(file.headers.get('content-type') || '') || version !== grant.pdf_version) {
+  if (file.status !== 200 || !file.body || !/^application\/pdf\b/i.test(file.headers.get('content-type') || '')) {
     await file.body?.cancel().catch(() => {})
-    throw new Error('PDF version or file could not be verified. Please try again.')
+    throw new Error('PDF file could not be verified. Please try again.')
   }
-  return file
+  // Version is from the authenticated API grant for this exact object.
+  // Preserve existing download/offline consumers without an extra body copy.
+  const headers = new Headers(file.headers)
+  headers.set('X-Shadow-Pdf-Version', String(grant.pdf_version))
+  return new Response(file.body, { status: 200, headers })
 }
