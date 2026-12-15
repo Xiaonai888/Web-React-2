@@ -7,6 +7,7 @@ import ReferralInviteCard from '../components/referral/ReferralInviteCard.jsx'
 import ReferralRewardsCard from '../components/referral/ReferralRewardsCard.jsx'
 import {readPendingRegistration,clearRegistrationInvite,REFERRAL_REGISTRATION_EVENT} from '../utils/referralRegistration.js'
 import {referralErrorDetails} from '../utils/referralErrorDetails.js'
+import {announceReferralWelcomeGift} from '../utils/referralWelcomeGiftEvent.js'
 import './referralProgram.css'
 import './referralExperience.css'
 
@@ -22,7 +23,7 @@ export default function ReferralProgramPage(props) {
   if(!props.userScope || typeof props.request!=='function') return <p role="status">{props.locale==='km'?km.disabled:en.disabled}</p>
   return <ReferralPageInner key={String(props.userScope)} {...props}/>
 }
-function ReferralPageInner({userScope,userId,request,onBack,onTransfer,onWithdraw,locale='en',labels,rewardPolicy,initialReferralCode='',writesReady=false}) {
+function ReferralPageInner({userScope,userId,request,onBack,onTransfer,onWithdraw,isCurrent,locale='en',labels,rewardPolicy,initialReferralCode='',writesReady=false}) {
   const t={...(locale==='km'?km:en),...labels},kh=locale==='km'
   const api=useMemo(()=>createReferralApi(request),[request])
   const [tab,setTab]=useState('overview'),[page,setPage]=useState(1),[revision,setRevision]=useState(0)
@@ -65,8 +66,17 @@ function ReferralPageInner({userScope,userId,request,onBack,onTransfer,onWithdra
     if(!writesReady||mutation.current||!consent||!validCode(confirmedCode)||confirmedCode!==code||o?.ever_bound!==false)return
     const c=new AbortController();mutation.current=c;setBusy(true);setConfirmCode(null)
     try{
-      await api.bind(confirmedCode,c.signal)
-      if(!c.signal.aborted){clearRegistrationInvite(userId);setPending(readPendingRegistration(userId));setCode('');setConsent(false);notify(kh?'បានភ្ជាប់ Referral ដោយជោគជ័យ។':'Referral joined successfully.');refresh()}
+      const result = await api.bind(confirmedCode,c.signal)
+
+if (!c.signal.aborted && isCurrent?.()) {
+  clearRegistrationInvite(userId)
+  setPending(readPendingRegistration(userId))
+  setCode('')
+  setConsent(false)
+  notify(kh?'បានភ្ជាប់ Referral ដោយជោគជ័យ។':'Referral joined successfully.')
+  announceReferralWelcomeGift(result, userScope)
+  refresh()
+}
     }catch(err){
       if(!c.signal.aborted){
         const messages={REFERRAL_CODE_INVALID:t.invalidCode,REFERRAL_SELF_BIND:kh?'មិនអាចណែនាំខ្លួនឯងបានទេ។':'You cannot use your own referral code.',REFERRAL_ACCOUNT_NOT_ELIGIBLE:kh?'សូមផ្ទៀងផ្ទាត់ Email ជាមុន។':'Verify your email first.',REFERRAL_ALREADY_BOUND:kh?'គណនីនេះបានភ្ជាប់រួចហើយ។':'This account is already linked.'}
