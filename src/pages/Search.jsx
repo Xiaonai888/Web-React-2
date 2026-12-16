@@ -381,7 +381,6 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
 
   const handleClearActiveSearch = () => {
     submitGateRef.current.cancel()
-    setSearchText('')iveSearch = () => {
     setSearchText('')
     setActiveSearch('')
   }
