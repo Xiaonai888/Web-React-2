@@ -15,7 +15,13 @@ export const MANGA_DEVICE_POLICY = Object.freeze({
   qualities: Object.freeze([0.82, 0.72]),
 })
 
-const DEVICE_INPUT_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const DEVICE_INPUT_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+])
 
 export function inspectMangaDeviceEligibility(file, width = 0, height = 0) {
   const bytes = Number(file?.size || 0)
