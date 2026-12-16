@@ -224,10 +224,10 @@ const filteredStoryType = ['chat_story', 'manga'].includes(requestedStoryType) ?
         submitScope
       )
       const params = new URLSearchParams({
-        limit: '10',
-        sort: activeTabConfig.sort,
-      })
-
+  limit: '10',
+  sort: activeTabConfig.sort,
+  view: 'search_card',
+})
       params.set('language', getStoryLanguageLabel())
       if (filteredStoryType) params.set('story_type', filteredStoryType)
       if (searchQuery) params.set('search', searchQuery)
