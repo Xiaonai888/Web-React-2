@@ -417,7 +417,7 @@ export default function AuthorStoriesPage() {
       setLoading(true)
       setError('')
 
-      const response = await fetch(`${API_BASE_URL}/api/stories/my`, {
+      const response = await fetch(`${API_BASE_URL}/api/stories/my?view=summary`, {
         headers: {
           Authorization: `Bearer ${token}`,
         },
