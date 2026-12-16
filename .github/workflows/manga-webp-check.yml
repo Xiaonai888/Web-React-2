@@ -22,8 +22,13 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Test Manga WebP Encoder
-        run: node --test src/utils/mangaWebpEncoder.test.mjs
+      - name: Test Manga Universal Upload
+        run: |
+          node --test \
+            src/utils/mangaWebpEncoder.test.mjs \
+            src/utils/mangaUniversalImageEncoder.test.mjs \
+            src/utils/mangaSourcePreparation.test.mjs \
+            src/utils/mangaUploadRetry.test.mjs
 
       - name: Test production build
         run: npm run build
