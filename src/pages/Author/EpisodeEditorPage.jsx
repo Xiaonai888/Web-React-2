@@ -4,6 +4,8 @@ import { getNovelGuideSteps } from '../../components/author/creation-guide/novel
 import { isGuidePending } from '../../components/author/creation-guide/creationGuideProgress.mjs'
 import { useStoryPublishAgreementGate } from '../../components/author/StoryPublishAgreementModal'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import useNovelTextController from './novel-editor/useNovelTextController.js'
+import NovelSelectionPopup from './novel-editor/NovelSelectionPopup.jsx'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { SuccessModal } from './PublishEpisodePage'
 import EpisodeLocalPreview, { EpisodePreviewRow } from '../../components/author/EpisodeLocalPreview'
@@ -1319,9 +1321,16 @@ function sanitizeEpisodeHtml(value) {
   const outputDocument = document.implementation.createHTMLDocument('')
   const outputRoot = outputDocument.createElement('div')
 
-  const appendSafeNode = (inputNode, outputParent) => {
+  const appendSafeNode = (inputNode, outputParent, inherited = { bold: false, italic: false }) => {
     if (inputNode.nodeType === Node.TEXT_NODE) {
-      outputParent.appendChild(outputDocument.createTextNode(inputNode.textContent || ''))
+      let node = outputDocument.createTextNode(inputNode.textContent || '')
+      if (inherited.italic && node.textContent) {
+        const em = outputDocument.createElement('em'); em.appendChild(node); node = em
+      }
+      if (inherited.bold && node.textContent) {
+        const strong = outputDocument.createElement('strong'); strong.appendChild(node); node = strong
+      }
+      outputParent.appendChild(node)
       return
     }
 
@@ -1344,17 +1353,17 @@ function sanitizeEpisodeHtml(value) {
       return
     }
 
-    const safeTag =
-      tagName === 'b' || tagName === 'strong'
-        ? 'strong'
-        : tagName === 'i' || tagName === 'em'
-          ? 'em'
-          : tagName === 'p' || tagName === 'div'
-            ? 'p'
-            : null
+    const weight = String(inputNode.style?.fontWeight || '').toLowerCase()
+    const fontStyle = String(inputNode.style?.fontStyle || '').toLowerCase()
+    const format = {
+      bold: weight === 'normal' || weight === '400' || weight === 'lighter' || (/^\d+$/.test(weight) && Number(weight) < 600)
+        ? false : weight === 'bold' || weight === 'bolder' || Number(weight) >= 600 || tagName === 'b' || tagName === 'strong' || inherited.bold,
+      italic: fontStyle === 'normal' ? false : fontStyle === 'italic' || fontStyle.startsWith('oblique') || tagName === 'i' || tagName === 'em' || inherited.italic,
+    }
+    const safeTag = tagName === 'p' || tagName === 'div' ? 'p' : null
 
     if (!safeTag) {
-      Array.from(inputNode.childNodes).forEach((child) => appendSafeNode(child, outputParent))
+      Array.from(inputNode.childNodes).forEach((child) => appendSafeNode(child, outputParent, format))
       return
     }
 
@@ -1367,7 +1376,7 @@ function sanitizeEpisodeHtml(value) {
       }
     }
 
-    Array.from(inputNode.childNodes).forEach((child) => appendSafeNode(child, outputElement))
+    Array.from(inputNode.childNodes).forEach((child) => appendSafeNode(child, outputElement, format))
     outputParent.appendChild(outputElement)
   }
 
@@ -1905,11 +1914,13 @@ function Step({ number, title, active }) {
   )
 }
 
-function ToolButton({ Icon, label, onClick, active = false, disabled = false, guideAnchor }) {
+function ToolButton({ Icon, label, onClick, onPrepare, active = false, disabled = false, guideAnchor }) {
   return (
     <button
       type="button"
       data-creation-guide={guideAnchor}
+      data-novel-format-tool={onPrepare ? true : undefined}
+      onPointerDown={onPrepare}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
       disabled={disabled}
@@ -5177,9 +5188,15 @@ const locateDictionaryRange = (range) => {
   useEffect(() => {
   const editor = editorRef.current
   if (!editor || isComposingRef.current || editor.contains(document.activeElement)) return
+  if (storyType === 'novel' && editor.innerHTML === content) return
   const safeHtml = normalizeEpisodeHtml(content)
   if (editor.innerHTML !== safeHtml) editor.innerHTML = safeHtml
 }, [content, pageLoading])
+
+  const novelText = useNovelTextController({
+    editorRef, root: proofreadingRoot, enabled: storyType === 'novel',
+    isComposingRef, savedSelectionRef, setBoldActive, setItalicActive, setAlignmentMode,
+  })
 
   const updateFormattingState = useCallback(() => {
     if (!editorRef.current || !editorRef.current.contains(document.activeElement)) return
@@ -5197,6 +5214,7 @@ const locateDictionaryRange = (range) => {
   }, [])
 
   const saveEditorSelection = useCallback(() => {
+    if (storyType === 'novel') return novelText.remember()
     const editor = editorRef.current
     const selection = window.getSelection()
     if (!editor || !selection?.rangeCount) return
@@ -5205,7 +5223,7 @@ const locateDictionaryRange = (range) => {
     if (!editor.contains(range.commonAncestorContainer)) return
     savedSelectionRef.current = range.cloneRange()
     updateFormattingState()
-  }, [updateFormattingState])
+  }, [updateFormattingState, storyType, novelText.remember])
 
   const restoreEditorSelection = useCallback(() => {
     const editor = editorRef.current
@@ -5263,6 +5281,17 @@ const handleEditorCompositionEnd = (event) => {
 }
 
   const runEditorCommand = (command, value = null) => {
+    if (storyType === 'novel') {
+      const result = novelText.execute(command, (html) => {
+        recordEditorSnapshot(html)
+        resetEditorHistoryGrouping()
+      })
+      if (result.changed) {
+        setContent(editorRef.current?.innerHTML || '')
+        markUnsaved()
+      }
+      return result.ok
+    }
     recordEditorSnapshot()
     resetEditorHistoryGrouping()
     restoreEditorSelection()
@@ -5276,8 +5305,8 @@ const handleEditorCompositionEnd = (event) => {
     const nextAlignment = alignmentMode === 'left' ? 'center' : alignmentMode === 'center' ? 'right' : 'left'
     const command = nextAlignment === 'center' ? 'justifyCenter' : nextAlignment === 'right' ? 'justifyRight' : 'justifyLeft'
 
-    runEditorCommand(command)
-    setAlignmentMode(nextAlignment)
+    const applied = runEditorCommand(command)
+    if (storyType !== 'novel' || applied) setAlignmentMode(nextAlignment)
   }
 
   const insertHtmlAtSelection = (html) => {
@@ -6497,6 +6526,12 @@ const handleEditorCompositionEnd = (event) => {
 ) : null}
     
     <style>{`
+  [data-novel-text-editor]::selection,
+  [data-novel-text-editor] *::selection {
+    background-color: #C7DDF8;
+    color: #202124;
+  }
+
   .rich-episode-editor:empty::before {
     content: attr(data-placeholder);
     color: var(--shadow-placeholder);
@@ -6981,6 +7016,7 @@ releaseOption={releaseOption}
     guideAnchor="novel-basic-tools"
     label={getDisplayText('episodeEditor.bold')}
     active={boldActive}
+    onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
     onClick={() => runEditorCommand('bold')}
   />
 
@@ -6988,6 +7024,7 @@ releaseOption={releaseOption}
     Icon={Italic}
     label={getDisplayText('episodeEditor.italic')}
     active={italicActive}
+    onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
     onClick={() => runEditorCommand('italic')}
   />
 
@@ -7000,6 +7037,7 @@ releaseOption={releaseOption}
           : AlignLeft
     }
     label={`Align ${alignmentMode}`}
+    onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
     onClick={handleAlignmentChange}
   />
 
@@ -7082,6 +7120,7 @@ releaseOption={releaseOption}
                   onKeyUp={saveEditorSelection}
                   onMouseUp={saveEditorSelection}
                   onTouchEnd={saveEditorSelection}
+                  data-novel-text-editor={storyType === 'novel' ? true : undefined}
                   className="rich-episode-editor min-h-[calc(100dvh-120px)] w-full bg-[var(--shadow-bg-surface)] px-0 pb-24 pt-3 text-[15px] leading-8 text-[var(--shadow-text-primary)] outline-none md:min-h-[calc(100dvh-170px)] md:rounded-[10px] md:px-4"
                 />
 
@@ -7115,6 +7154,16 @@ releaseOption={releaseOption}
                   onChange={(event) => handleInlineImagePick(event.target.files?.[0] || null)}
                 />
 
+                {storyType === 'novel' ? <NovelSelectionPopup
+                  position={novelText.popup}
+                  onPrepare={novelText.prepare}
+                  onCommand={runEditorCommand}
+                  bold={boldActive}
+                  italic={italicActive}
+                  alignment={alignmentMode}
+                  labels={{ bold: getDisplayText('episodeEditor.bold'), italic: getDisplayText('episodeEditor.italic') }}
+                /> : null}
+
                 {editorFocused || showNovelCreationGuide ? (
                   <div className="fixed inset-x-0 bottom-0 z-[90] bg-[var(--shadow-bg-surface)] pb-[env(safe-area-inset-bottom)] md:hidden">
                     <div className="mx-auto flex max-w-5xl items-center gap-2 overflow-x-auto bg-[var(--shadow-bg-surface)] px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -7123,14 +7172,16 @@ releaseOption={releaseOption}
   guideAnchor="novel-basic-tools"
   label={getDisplayText('episodeEditor.bold')}
   active={boldActive}
-  onClick={() => runEditorCommand('bold')}
+  onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
+    onClick={() => runEditorCommand('bold')}
 />
 
 <ToolButton
   Icon={Italic}
   label={getDisplayText('episodeEditor.italic')}
   active={italicActive}
-  onClick={() => runEditorCommand('italic')}
+  onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
+    onClick={() => runEditorCommand('italic')}
 />
 
 <ToolButton
@@ -7142,7 +7193,8 @@ releaseOption={releaseOption}
         : AlignLeft
   }
   label={`Align ${alignmentMode}`}
-  onClick={handleAlignmentChange}
+  onPrepare={storyType === 'novel' ? novelText.prepare : undefined}
+    onClick={handleAlignmentChange}
 />
 
 {storyType === 'novel' ? (
