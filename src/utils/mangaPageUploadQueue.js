@@ -1,7 +1,7 @@
 import { createUploadQueueManager } from './uploadQueueManager'
 import { traceMangaUpload } from './mangaUploadConsoleTrace'
 import { readMediaUploadFile, requestUploadStoragePersistence } from './uploadQueueDB'
-import { MANGA_INPUT_MAX_BYTES, optimizeMangaImage, uploadMangaPageFile, validateMangaFile } from './mangaImageUtils'
+import { MANGA_INPUT_MAX_BYTES, uploadMangaPageFile, validateMangaFile } from './mangaImageUtils'
 
 const CATEGORY = 'manga_episode_page'
 const UNCERTAIN_MARKER = '[MANGA_UPLOAD_UNCERTAIN]'
@@ -125,31 +125,10 @@ export function createMangaPageUploadQueue({ storyId, draftKey, getToken, onChan
         if (signal.aborted) throw new DOMException('Upload interrupted', 'AbortError')
         notifyDiagnostic(task, { stage, message: 'Reading and preparing image' })
 
-        let prepared
-        const previousWidth = Number(task.context?.width || 0)
-        const previousHeight = Number(task.context?.height || 0)
-        if (previousWidth > 0 && previousHeight > 0) {
-          prepared = { file, width: previousWidth, height: previousHeight }
-        } else {
-          try {
-            prepared = await optimizeMangaImage(file)
-          } catch (error) {
-            if (signal.aborted) throw error
-
-            const mimeType = String(file?.type || '').toLowerCase()
-            if (!['image/jpeg', 'image/png', 'image/webp'].includes(mimeType)) {
-              error.permanent = true
-              throw error
-            }
-
-            prepared = { file, width: null, height: null }
-            traceMangaUpload('device-prepare-fallback', {
-              page: String(task.context?.pageId || '').slice(-8),
-              state: 'fallback',
-              code: 'MANGA_BROWSER_PREPARE_FAILED',
-              message: String(error?.message || '').slice(0, 160),
-            }, 'warn')
-          }
+        const prepared = {
+          file,
+          width: Number(task.context?.width || 0) || null,
+          height: Number(task.context?.height || 0) || null,
         }
         const selected = prepared?.file
         traceMangaUpload('device-image-prepared', {
