@@ -1,5 +1,6 @@
 import { mangaApiOrigin, traceMangaUpload } from './mangaUploadConsoleTrace'
 import { MANGA_OUTPUT_FORMATS } from './mangaImageEncoder.js'
+import { retryMangaStep } from './mangaUploadRetry.js'
 
 const MANGA_DIRECT_ENDPOINT = '/api/story-media/manga-direct'
 const INIT_TIMEOUT_MS = 20000
@@ -417,10 +418,14 @@ export async function stageMangaDevicePartsUpload({
   let uploadedBytes = 0
   const totalBytes = uploads.reduce((total, item) => total + item.file.size, 0)
 
+  const onRetry = (details) => {
+    traceMangaUpload('device-upload-retry', { ...details, state: 'retry' }, 'warn')
+  }
+
   for (const item of uploads) {
     if (signal?.aborted) throw canceled('put')
 
-    await uploadSignedFile({
+    await retryMangaStep(() => uploadSignedFile({
       url: item.url,
       file: item.file,
       mimeType,
@@ -436,16 +441,16 @@ export async function stageMangaDevicePartsUpload({
           deviceFirst: true,
         })
       },
-    })
+    }), { stage: 'put', signal, onRetry })
 
     uploadedBytes += item.file.size
   }
 
   let result
   try {
-    result = await postJson(baseUrl, 'device-parts/finalize', token, {
+    result = await retryMangaStep(() => postJson(baseUrl, 'device-parts/finalize', token, {
       upload_token: uploadToken,
-    }, signal)
+    }, signal), { stage: 'finalize', signal, onRetry })
   } catch (error) {
     error.stage = 'finalize'
     error.permanent = true
