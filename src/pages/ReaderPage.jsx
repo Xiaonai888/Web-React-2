@@ -39,6 +39,7 @@ import { DEFAULT_CHAT_THEMES, saveChatTheme, useChatStoryTheme } from '../servic
 import ChatStoryEpisodeListDrawer from '../components/chat-story/ChatStoryEpisodeListDrawer'
 import StoryTranslateButton from '../components/reader/StoryTranslateButton'
 import useReadingProgressSync from '../hooks/useReadingProgressSync'
+import { matchesReaderTrackingTarget } from '../utils/readerTrackingTarget.js'
 import useContinuousEpisodeReader from '../hooks/useContinuousEpisodeReader'
 import { loadReaderEpisodeCache, saveReaderEpisodeCache } from '../utils/readerEpisodeCache'
 import useEpisodeTranslation from '../hooks/useEpisodeTranslation'
@@ -6342,6 +6343,8 @@ const pagingPages = useMemo(() => {
   lineSpacing,
 ])
 
+  const trackingTargetReady = matchesReaderTrackingTarget(storyId, episodeId, story, episode)
+
   useReadingProgressSync({
     storyId,
     episodeId,
@@ -6349,7 +6352,7 @@ const pagingPages = useMemo(() => {
     enabled:
       !offlineMode &&
       Boolean(episode?.id) &&
-      String(episode.id) === String(episodeId) &&
+      trackingTargetReady &&
       !loading &&
       !lockedEpisode &&
       adultAccepted,
@@ -7575,7 +7578,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
     if (
       !storyId ||
       !episodeId ||
-      viewEpisodeId !== String(episodeId) ||
+      !trackingTargetReady ||
       loading ||
       lockedEpisode ||
       !adultAccepted ||
@@ -7585,11 +7588,13 @@ if (!episodesResponse.ok || episodesData.ok === false) {
       if (storyId && episodeId && !loading && adultAccepted && !offlineMode) {
         const reason = viewEpisodeId !== String(episodeId)
           ? 'EPISODE_MISMATCH'
-          : lockedEpisode
-            ? 'EPISODE_LOCKED'
-            : !token
-              ? 'MISSING_TOKEN'
-              : null
+          : !trackingTargetReady
+            ? 'STORY_MISMATCH'
+            : lockedEpisode
+              ? 'EPISODE_LOCKED'
+              : !token
+                ? 'MISSING_TOKEN'
+                : null
         if (reason) viewDiagnostic('SKIPPED', { reason })
       }
       return undefined
@@ -7763,6 +7768,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
     lockedEpisode,
     offlineMode,
     storyId,
+    trackingTargetReady,
     viewEpisodeId,
     viewCharacterCount,
   ])
