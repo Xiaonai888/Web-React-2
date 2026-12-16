@@ -1,4 +1,5 @@
 import { mangaApiOrigin, traceMangaUpload } from './mangaUploadConsoleTrace'
+import { MANGA_OUTPUT_FORMATS } from './mangaImageEncoder.js'
 
 const MANGA_DIRECT_ENDPOINT = '/api/story-media/manga-direct'
 const INIT_TIMEOUT_MS = 20000
@@ -357,11 +358,20 @@ export async function stageMangaDevicePartsUpload({
   }
 
   const sourceParts = prepared.parts
+  const mimeType = String(prepared.mimeType || '').toLowerCase()
+  if (!Object.hasOwn(MANGA_OUTPUT_FORMATS, mimeType) || sourceParts.some(part =>
+    part.mimeType !== mimeType || part.file?.type !== mimeType || part.size !== part.file?.size
+  )) {
+    throw uploadError('Manga device returned inconsistent image formats.', {
+      code: 'MANGA_DEVICE_FORMAT_MISMATCH', stage: 'device_process', permanent: true,
+    })
+  }
   const manifest = {
     sourceWidth: prepared.sourceWidth,
     sourceHeight: prepared.sourceHeight,
     width: prepared.width,
     height: prepared.height,
+    mimeType,
     parts: sourceParts.map((part) => ({
       partIndex: part.partIndex,
       top: part.top,
@@ -369,6 +379,7 @@ export async function stageMangaDevicePartsUpload({
       height: part.height,
       size: part.size,
       quality: part.quality,
+      mimeType: part.mimeType,
     })),
   }
 
@@ -390,10 +401,10 @@ export async function stageMangaDevicePartsUpload({
     if (
       Number(signed.part_index) !== index ||
       Number(signed.file_size) !== part.file.size ||
-      String(signed.required_headers?.['Content-Type'] || '').toLowerCase() !== 'image/webp' ||
+      String(signed.required_headers?.['Content-Type'] || '').toLowerCase() !== mimeType ||
       !isTrustedMangaDeviceUploadUrl(signed.upload_url)
     ) {
-      throw uploadError('Manga device part upload URL is invalid.', {
+      throw uploadError('Manga device part upload URL or format is invalid. Deploy the compatible Backend first.', {
         code: 'MANGA_DEVICE_SIGNED_URL_INVALID',
         stage: 'init',
         permanent: true,
@@ -412,7 +423,7 @@ export async function stageMangaDevicePartsUpload({
     await uploadSignedFile({
       url: item.url,
       file: item.file,
-      mimeType: 'image/webp',
+      mimeType,
       signal,
       onProgress: (progress) => {
         if (signal?.aborted) return
@@ -444,12 +455,14 @@ export async function stageMangaDevicePartsUpload({
   if (
     result.status !== 'done' ||
     result.processed_by !== 'device' ||
+    String(result.mime_type || '').toLowerCase() !== mimeType ||
     !/^https:\/\//i.test(String(result.image_url || '')) ||
     !Array.isArray(result.parts) ||
     result.parts.length !== sourceParts.length ||
     result.parts.some((part, index) =>
       Number(part?.part_index) !== index ||
       !/^https:\/\//i.test(String(part?.image_url || '')) ||
+      String(part?.mime_type || '').toLowerCase() !== mimeType ||
       Number(part?.file_size) !== sourceParts[index].size ||
       Number(part?.width) !== sourceParts[index].width ||
       Number(part?.height) !== sourceParts[index].height

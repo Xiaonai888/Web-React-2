@@ -4,7 +4,14 @@ import {
   inspectMangaDeviceEligibility,
 } from './mangaDeviceFirstPolicy.js'
 import { planMangaDeviceCuts } from './mangaDeviceCutPlanner.js'
-import { encodeMangaWebp } from './mangaWebpEncoder.js'
+import {
+  MANGA_OUTPUT_FORMATS,
+  mangaFormatCandidates,
+  supportsMangaFormat,
+  markMangaFormatUnsupported,
+  mangaQualities,
+  nativeMangaBlob,
+} from './mangaImageEncoder.js'
 
 function ensureNotCanceled(signal) {
   if (signal?.aborted) {
@@ -19,21 +26,20 @@ function readImage(file, signal) {
     const url = URL.createObjectURL(file)
     const image = new Image()
     let settled = false
-
+    let timer
     const finish = (error) => {
       if (settled) return
       settled = true
+      clearTimeout(timer)
       image.onload = null
       image.onerror = null
       signal?.removeEventListener('abort', onAbort)
       if (error) {
+        image.src = ''
         URL.revokeObjectURL(url)
         reject(error)
-      } else {
-        resolve({ image, url })
-      }
+      } else resolve({ image, url })
     }
-
     const onAbort = () => {
       const error = createMangaDeviceError('MANGA_DEVICE_ABORTED', 'Manga device processing was canceled')
       error.name = 'AbortError'
@@ -43,30 +49,37 @@ function readImage(file, signal) {
     image.onerror = () => finish(createMangaDeviceError('MANGA_DEVICE_DECODE_FAILED', 'Cannot decode this Manga image on the device'))
     signal?.addEventListener('abort', onAbort, { once: true })
     if (signal?.aborted) onAbort()
-    else image.src = url
+    else {
+      timer = setTimeout(() => finish(createMangaDeviceError('MANGA_DEVICE_DECODE_TIMEOUT', 'Manga image decoding timed out')), 30000)
+      image.src = url
+    }
   })
 }
 
 function createCanvas(width, height, readFrequently = false) {
   const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', readFrequently ? { willReadFrequently: true } : undefined)
-  if (!context) {
+  try {
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d', readFrequently ? { willReadFrequently: true } : undefined)
+    if (!context) throw new Error('Canvas context unavailable')
+    return { canvas, context }
+  } catch {
     canvas.width = 0
     canvas.height = 0
-    throw createMangaDeviceError('MANGA_DEVICE_CANVAS_UNAVAILABLE', 'Canvas is not supported on this device')
+    throw createMangaDeviceError('MANGA_DEVICE_ENCODE_RESOURCE', 'This device cannot allocate the Manga canvas')
   }
-  return { canvas, context }
 }
 
 function analyzeImage(image, sourceWidth, sourceHeight, outputWidth, outputHeight) {
   const width = Math.min(220, outputWidth)
   const height = Math.max(1, Math.round(outputHeight * width / outputWidth))
   if (width * height > 2_000_000) return null
-
-  const { canvas, context } = createCanvas(width, height, true)
+  let canvas
   try {
+    const created = createCanvas(width, height, true)
+    canvas = created.canvas
+    const { context } = created
     context.drawImage(image, 0, 0, sourceWidth, sourceHeight, 0, 0, width, height)
     const rgba = context.getImageData(0, 0, width, height).data
     const pixels = new Uint8Array(width * height)
@@ -77,39 +90,27 @@ function analyzeImage(image, sourceWidth, sourceHeight, outputWidth, outputHeigh
   } catch {
     return null
   } finally {
-    canvas.width = 0
-    canvas.height = 0
+    if (canvas) { canvas.width = 0; canvas.height = 0 }
   }
 }
 
-function webpBlob(canvas, quality, signal) {
-  return encodeMangaWebp(canvas, quality, signal)
-}
-
-async function encodeSegment({ image, sourceWidth, sourceHeight, outputWidth, outputHeight, segment, signal }) {
+async function encodeSegment({ image, sourceWidth, sourceHeight, outputWidth, outputHeight, segment, mimeType, signal }) {
   ensureNotCanceled(signal)
   const { canvas, context } = createCanvas(outputWidth, segment.height)
   try {
     const sourceTop = segment.top * sourceHeight / outputHeight
     const sourceBottom = (segment.top + segment.height) * sourceHeight / outputHeight
-    context.drawImage(
-      image,
-      0,
-      sourceTop,
-      sourceWidth,
-      Math.min(sourceHeight, sourceBottom) - sourceTop,
-      0,
-      0,
-      outputWidth,
-      segment.height
-    )
-
-    for (const quality of MANGA_DEVICE_POLICY.qualities) {
+    try {
+      context.drawImage(image, 0, sourceTop, sourceWidth,
+        Math.min(sourceHeight, sourceBottom) - sourceTop,
+        0, 0, outputWidth, segment.height)
+    } catch {
+      throw createMangaDeviceError('MANGA_DEVICE_ENCODE_RESOURCE', 'This device could not draw the Manga part')
+    }
+    for (const quality of mangaQualities(mimeType, MANGA_DEVICE_POLICY.qualities)) {
       ensureNotCanceled(signal)
-      const blob = await webpBlob(canvas, quality, signal)
-      if (blob.size <= MANGA_DEVICE_POLICY.maximumPartBytes) {
-        return { blob, quality }
-      }
+      const blob = await nativeMangaBlob(canvas, mimeType, quality ?? undefined, signal)
+      if (blob.size <= MANGA_DEVICE_POLICY.maximumPartBytes) return { blob, quality }
     }
     return null
   } finally {
@@ -118,101 +119,98 @@ async function encodeSegment({ image, sourceWidth, sourceHeight, outputWidth, ou
   }
 }
 
+async function encodePage({ initialSegments, mimeType, signal, onProgress, ...dimensions }) {
+  const queue = initialSegments.map(segment => ({ ...segment }))
+  const parts = []
+  let totalBytes = 0
+  while (queue.length) {
+    ensureNotCanceled(signal)
+    if (parts.length + queue.length > MANGA_DEVICE_POLICY.maximumParts) {
+      throw createMangaDeviceError('MANGA_DEVICE_TOO_MANY_PARTS', 'Manga device output contains too many parts')
+    }
+    const segment = queue.shift()
+    let encoded
+    try {
+      encoded = await encodeSegment({ ...dimensions, segment, mimeType, signal })
+    } catch (error) {
+      // Only allocation/draw/empty-output errors may request smaller parts.
+      // Timeout, cancellation, invalid bytes, or format mismatch do not loop.
+      if (error?.code !== 'MANGA_DEVICE_ENCODE_RESOURCE') throw error
+    }
+    if (!encoded) {
+      if (segment.height < MANGA_DEVICE_POLICY.minimumSplitHeight * 2 + MANGA_DEVICE_POLICY.partOverlap) {
+        throw createMangaDeviceError('MANGA_DEVICE_COMPRESSION_FAILED', 'The device cannot compress this Manga part within the size and memory limits')
+      }
+      const firstHeight = Math.floor(segment.height / 2)
+      queue.unshift({ top: segment.top, height: firstHeight }, {
+        top: segment.top + firstHeight - MANGA_DEVICE_POLICY.partOverlap,
+        height: segment.height - firstHeight + MANGA_DEVICE_POLICY.partOverlap,
+      })
+      continue
+    }
+    totalBytes += encoded.blob.size
+    if (totalBytes > MANGA_DEVICE_POLICY.maximumOutputBytes) {
+      throw createMangaDeviceError('MANGA_DEVICE_OUTPUT_TOO_LARGE', 'Manga device output exceeds the upload budget')
+    }
+    const partIndex = parts.length
+    parts.push({
+      partIndex,
+      file: new File([encoded.blob], `manga-part-${String(partIndex).padStart(3, '0')}.${MANGA_OUTPUT_FORMATS[mimeType]}`, {
+        type: mimeType, lastModified: Date.now(),
+      }),
+      top: segment.top,
+      width: dimensions.outputWidth,
+      height: segment.height,
+      size: encoded.blob.size,
+      quality: encoded.quality,
+      mimeType,
+    })
+    onProgress?.({ stage: 'device_process', processedParts: parts.length, remainingParts: queue.length, mimeType })
+  }
+  return { parts, totalBytes }
+}
+
 export async function prepareMangaDeviceParts(file, { signal, onProgress } = {}) {
   ensureNotCanceled(signal)
   const preliminary = inspectMangaDeviceEligibility(file)
-  if (!preliminary.eligible) {
-    throw createMangaDeviceError(preliminary.reason, 'This Manga image must use the existing server worker')
-  }
+  if (!preliminary.eligible) throw createMangaDeviceError(preliminary.reason, 'This Manga image cannot be processed within the device limits')
   if (typeof document === 'undefined' || typeof Image === 'undefined' ||
       typeof URL?.createObjectURL !== 'function' || typeof File === 'undefined') {
     throw createMangaDeviceError('MANGA_DEVICE_BROWSER_UNSUPPORTED', 'This browser cannot process Manga parts')
   }
-
   const loaded = await readImage(file, signal)
   try {
     ensureNotCanceled(signal)
     const sourceWidth = Number(loaded.image.naturalWidth || 0)
     const sourceHeight = Number(loaded.image.naturalHeight || 0)
     const check = inspectMangaDeviceEligibility(file, sourceWidth, sourceHeight)
-    if (!check.eligible) {
-      throw createMangaDeviceError(check.reason, 'This Manga image must use the existing server worker')
-    }
-
+    if (!check.eligible) throw createMangaDeviceError(check.reason, 'This Manga image cannot be processed within the device limits')
     const outputWidth = Math.min(MANGA_DEVICE_POLICY.outputWidth, sourceWidth)
     const outputHeight = Math.max(1, Math.round(sourceHeight * outputWidth / sourceWidth))
     const analysis = analyzeImage(loaded.image, sourceWidth, sourceHeight, outputWidth, outputHeight)
+    // Preserve the previous safe-cut rule: do not blindly cut through long panels.
     if (!analysis && outputHeight > MANGA_DEVICE_POLICY.maximumPartHeight) {
       throw createMangaDeviceError('MANGA_DEVICE_CUT_ANALYSIS_UNAVAILABLE', 'Safe Manga cuts cannot be determined on this device')
     }
-    const queue = planMangaDeviceCuts({ width: outputWidth, height: outputHeight, analysis })
-    const parts = []
-    let totalBytes = 0
-
-    while (queue.length) {
+    const initialSegments = planMangaDeviceCuts({ width: outputWidth, height: outputHeight, analysis })
+    for (const mimeType of await mangaFormatCandidates(file, signal)) {
       ensureNotCanceled(signal)
-      if (parts.length + queue.length > MANGA_DEVICE_POLICY.maximumParts) {
-        throw createMangaDeviceError('MANGA_DEVICE_TOO_MANY_PARTS', 'Manga device output contains too many parts')
+      if (!(await supportsMangaFormat(mimeType, signal))) continue
+      try {
+        const { parts, totalBytes } = await encodePage({ initialSegments, mimeType, signal, onProgress,
+          image: loaded.image, sourceWidth, sourceHeight, outputWidth, outputHeight })
+        return { processedBy: 'device', sourceWidth, sourceHeight,
+          width: outputWidth, height: outputHeight, fileSize: totalBytes,
+          mimeType, partCount: parts.length, parts }
+      } catch (error) {
+        // No network requests have started. A confirmed unsupported format can
+        // restart this page once per candidate; never mix formats in a page.
+        if (error?.code !== 'MANGA_DEVICE_FORMAT_UNSUPPORTED') throw error
+        markMangaFormatUnsupported(mimeType)
+        onProgress?.({ stage: 'device_process', processedParts: 0, remainingParts: initialSegments.length, mimeType, formatFallback: true })
       }
-
-      const segment = queue.shift()
-      const encoded = await encodeSegment({
-        image: loaded.image,
-        sourceWidth,
-        sourceHeight,
-        outputWidth,
-        outputHeight,
-        segment,
-        signal,
-      })
-
-      if (!encoded) {
-        if (segment.height < MANGA_DEVICE_POLICY.minimumSplitHeight * 2 + MANGA_DEVICE_POLICY.partOverlap) {
-          throw createMangaDeviceError('MANGA_DEVICE_COMPRESSION_FAILED', 'The device cannot compress this Manga part below 2 MB')
-        }
-        const firstHeight = Math.floor(segment.height / 2)
-        queue.unshift(
-          { top: segment.top, height: firstHeight },
-          {
-            top: segment.top + firstHeight - MANGA_DEVICE_POLICY.partOverlap,
-            height: segment.height - firstHeight + MANGA_DEVICE_POLICY.partOverlap,
-          }
-        )
-        continue
-      }
-
-      totalBytes += encoded.blob.size
-      if (totalBytes > MANGA_DEVICE_POLICY.maximumOutputBytes) {
-        throw createMangaDeviceError('MANGA_DEVICE_OUTPUT_TOO_LARGE', 'Manga device output exceeds the upload budget')
-      }
-
-      const partIndex = parts.length
-      parts.push({
-        partIndex,
-        file: new File([encoded.blob], `manga-part-${String(partIndex).padStart(3, '0')}.webp`, {
-          type: 'image/webp',
-          lastModified: Date.now(),
-        }),
-        top: segment.top,
-        width: outputWidth,
-        height: segment.height,
-        size: encoded.blob.size,
-        quality: encoded.quality,
-      })
-      onProgress?.({ stage: 'device_process', processedParts: parts.length, remainingParts: queue.length })
     }
-
-    return {
-      processedBy: 'device',
-      sourceWidth,
-      sourceHeight,
-      width: outputWidth,
-      height: outputHeight,
-      fileSize: totalBytes,
-      mimeType: 'image/webp',
-      partCount: parts.length,
-      parts,
-    }
+    throw createMangaDeviceError('MANGA_DEVICE_OUTPUT_FORMAT_UNAVAILABLE', 'This device cannot export a supported Manga image format')
   } finally {
     URL.revokeObjectURL(loaded.url)
     loaded.image.src = ''
