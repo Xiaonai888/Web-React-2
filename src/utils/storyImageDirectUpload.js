@@ -15,7 +15,35 @@ function uploadError(message, code, status = 0) {
   return Object.assign(new Error(message), { code, status })
 }
 
-async function compressStoryImage(file) {
+// Only Reader Story on an identifiable iPhone uses this compatibility path.
+// Separate instance: do not change the existing Manga encoder's state or flow.
+let readerIPhoneEncoderPromise
+
+function isReaderIPhone(mode) {
+  return mode === 'reader' && /\biPhone\b/i.test(globalThis.navigator?.userAgent || '')
+}
+
+async function encodeReaderIPhoneWebp(canvas, quality) {
+  try {
+    if (!readerIPhoneEncoderPromise) {
+      readerIPhoneEncoderPromise = import('./mangaWebpEncoder.js')
+        .then(({ createMangaWebpEncoder }) => createMangaWebpEncoder())
+        .catch(error => {
+          readerIPhoneEncoderPromise = undefined
+          throw error
+        })
+    }
+    const encode = await readerIPhoneEncoderPromise
+    return await encode(canvas, quality)
+  } catch (cause) {
+    throw Object.assign(uploadError(
+      'Could not compress the Story image on this iPhone. Please try again or choose another photo.',
+      'STORY_IMAGE_IPHONE_COMPRESS_FAILED'
+    ), { cause })
+  }
+}
+
+async function compressStoryImage(file, mode) {
   const url = URL.createObjectURL(file)
   const image = new Image()
   const canvas = document.createElement('canvas')
@@ -32,12 +60,15 @@ async function compressStoryImage(file) {
     }
     const context = canvas.getContext('2d', { alpha: true })
     if (!context) throw uploadError('Image compression is unavailable on this device', 'STORY_IMAGE_COMPRESS_FAILED')
+    const useIPhoneCompatibility = isReaderIPhone(mode)
     for (const [maxWidth, maxHeight, quality] of ATTEMPTS) {
       const scale = Math.min(1, maxWidth / width, maxHeight / height)
       canvas.width = Math.max(1, Math.round(width * scale))
       canvas.height = Math.max(1, Math.round(height * scale))
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality))
+      const blob = useIPhoneCompatibility
+        ? await encodeReaderIPhoneWebp(canvas, quality)
+        : await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality))
       if (!blob || blob.type !== 'image/webp') {
         throw uploadError('WebP compression is unavailable on this device', 'STORY_IMAGE_COMPRESS_FAILED')
       }
@@ -111,7 +142,7 @@ export async function uploadStoryImageDirect({ apiBaseUrl, mode, file, token, te
   if (caption.length > 200) throw uploadError('Caption must be 200 characters or fewer', 'STORY_CAPTION_TOO_LONG', 400)
   const base = String(apiBaseUrl || '').replace(/\/+$/, '')
   onProgress(1)
-  const uploadFile = await compressStoryImage(file)
+  const uploadFile = await compressStoryImage(file, mode)
   const init = await postJson(`${base}/api/media-direct/user/init`, token, {
     category: mode === 'author' ? 'author_story_image' : 'reader_story_image',
     mime_type: uploadFile.type,
