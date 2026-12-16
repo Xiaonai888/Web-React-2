@@ -5301,6 +5301,32 @@ const handleEditorCompositionEnd = (event) => {
     saveEditorSelection()
   }
 
+  const runNovelPopupAction = async (command) => {
+    const targetEditor = editorRef.current
+    try {
+      const result = await novelText.executeAction(command, (html) => {
+        recordEditorSnapshot(html)
+        resetEditorHistoryGrouping()
+      })
+      if (targetEditor !== editorRef.current) return
+      if (result.changed) {
+        setContent(editorRef.current?.innerHTML || '')
+        markUnsaved()
+      }
+      if (!result.ok && result.reason) showToast(result.reason)
+    } catch {
+      showToast('Text action unavailable. Try selecting the text again.')
+    }
+  }
+
+  const handleNovelPopupCommand = (command) => {
+    if (['select', 'selectAll', 'copy', 'cut', 'paste'].includes(command)) {
+      void runNovelPopupAction(command)
+      return
+    }
+    runEditorCommand(command)
+  }
+
   const handleAlignmentChange = () => {
     const nextAlignment = alignmentMode === 'left' ? 'center' : alignmentMode === 'center' ? 'right' : 'left'
     const command = nextAlignment === 'center' ? 'justifyCenter' : nextAlignment === 'right' ? 'justifyRight' : 'justifyLeft'
@@ -5514,6 +5540,8 @@ const handleEditorCompositionEnd = (event) => {
     const isDesktopKeyboard = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches === true
 
     if (key === 'enter' && isDesktopKeyboard && !event.altKey) {
+      // Novel V2: ordinary Enter uses the same native paragraph flow as mobile.
+      if (storyType === 'novel' && !event.ctrlKey && !event.metaKey && !event.shiftKey) return
       event.preventDefault()
 
       if (event.ctrlKey || event.metaKey) {
@@ -7157,7 +7185,7 @@ releaseOption={releaseOption}
                 {storyType === 'novel' ? <NovelSelectionPopup
                   position={novelText.popup}
                   onPrepare={novelText.prepare}
-                  onCommand={runEditorCommand}
+                  onCommand={handleNovelPopupCommand}
                   bold={boldActive}
                   italic={italicActive}
                   alignment={alignmentMode}
