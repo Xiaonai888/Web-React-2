@@ -942,7 +942,7 @@ const stopStoriesDrag = () => {
       setMessage('')
 
       const response = await fetch(
-        `${API_BASE_URL}/api/stories/my`,
+        `${API_BASE_URL}/api/stories/my?view=summary`,
         {
           headers: {
             Authorization: `Bearer ${token}`,
