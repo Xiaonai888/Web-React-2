@@ -1,0 +1,52 @@
+name: Apply Novel Text Controller
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: novel-text-controller-main
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Apply Novel Text Controller
+        run: node scripts/applyNovelTextController.mjs
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Validate Web build
+        run: npm run build
+
+      - name: Commit updated Episode Editor
+        shell: bash
+        run: |
+          git diff --check
+
+          git add src/pages/Author/EpisodeEditorPage.jsx
+
+          if git diff --cached --quiet; then
+            echo "Already updated"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "Fix Novel text selection and formatting"
+          git push origin HEAD:main
