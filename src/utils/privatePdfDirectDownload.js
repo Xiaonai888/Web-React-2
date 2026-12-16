@@ -10,7 +10,7 @@ export async function fetchPurchasedPdfDownload(endpoint, {
   check()
   const url = new URL(endpoint)
   if (url.searchParams.get('mode') !== 'download') throw new Error('Invalid PDF download mode')
-  url.searchParams.set('delivery', 'direct')
+  url.searchParams.set('delivery', 'presigned')
   const response = await fetchImpl(url.href, {
     method: 'GET', headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store', redirect: 'error', signal,
