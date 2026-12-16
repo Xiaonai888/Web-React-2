@@ -4,6 +4,7 @@ import {
   inspectMangaDeviceEligibility,
 } from './mangaDeviceFirstPolicy.js'
 import { planMangaDeviceCuts } from './mangaDeviceCutPlanner.js'
+import { normalizeMangaSourceFile, readMangaSource } from './mangaSourcePreparation.js'
 import {
   MANGA_OUTPUT_FORMATS,
   mangaFormatCandidates,
@@ -172,13 +173,14 @@ async function encodePage({ initialSegments, mimeType, signal, onProgress, ...di
 
 export async function prepareMangaDeviceParts(file, { signal, onProgress } = {}) {
   ensureNotCanceled(signal)
+  file = await normalizeMangaSourceFile(file, signal)
   const preliminary = inspectMangaDeviceEligibility(file)
   if (!preliminary.eligible) throw createMangaDeviceError(preliminary.reason, 'This Manga image cannot be processed within the device limits')
   if (typeof document === 'undefined' || typeof Image === 'undefined' ||
       typeof URL?.createObjectURL !== 'function' || typeof File === 'undefined') {
     throw createMangaDeviceError('MANGA_DEVICE_BROWSER_UNSUPPORTED', 'This browser cannot process Manga parts')
   }
-  const loaded = await readImage(file, signal)
+  const { loaded, encodingSource } = await readMangaSource(file, readImage, signal)
   try {
     ensureNotCanceled(signal)
     const sourceWidth = Number(loaded.image.naturalWidth || 0)
@@ -193,7 +195,7 @@ export async function prepareMangaDeviceParts(file, { signal, onProgress } = {})
       throw createMangaDeviceError('MANGA_DEVICE_CUT_ANALYSIS_UNAVAILABLE', 'Safe Manga cuts cannot be determined on this device')
     }
     const initialSegments = planMangaDeviceCuts({ width: outputWidth, height: outputHeight, analysis })
-    for (const mimeType of await mangaFormatCandidates(file, signal)) {
+    for (const mimeType of await mangaFormatCandidates(encodingSource, signal)) {
       ensureNotCanceled(signal)
       if (!(await supportsMangaFormat(mimeType, signal))) continue
       try {
