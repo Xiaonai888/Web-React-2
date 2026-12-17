@@ -37,18 +37,7 @@ export function BookTabs({value,onChange}){
 export function EmptyShelf({empty,onAdd}){
  const tx=usePickerText(),tr=useSellerStoreText()
  return <div className="srs-empty">
-  <svg viewBox="0 0 160 100" width="132" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-   <ellipse cx="80" cy="91" rx="56" ry="4" stroke="none" fill="currentColor" opacity=".08"/>
-   <path stroke="#9970da" d="M24 17v10m-5-5h10m103-8v10m-5-5h10"/>
-   <path d="M80 4v10m-19-3 5 8m33-8-5 8"/>
-   <path fill="#e3d3ff" d="M14 61Q50 51 80 76Q110 51 146 61L156 77Q157 82 151 81Q109 74 86 84Q80 89 74 84Q51 74 9 81Q3 82 4 77Z"/>
-   <path fill="#c8a5fa" d="M103 71v19l6-5 6 3V70Z"/>
-   <g fill="var(--shadow-bg-surface)">
-    <path d="M80 79Q48 67 8 73L25 49Q55 40 80 65Q105 40 135 49L152 73Q112 67 80 79Z"/>
-    <path d="M80 79Q53 57 15 58L34 36Q63 34 80 63Q97 34 126 36L145 58Q107 57 80 79Z"/>
-    <path d="M80 79Q65 45 24 44L40 27Q78 31 80 79Q82 31 120 27L136 44Q95 45 80 79Z"/>
-   </g>
-  </svg>
+  <img src="/assets/Icons/Picture/Girl%20Empty%20Box.webp" alt="" width="128" height="128" decoding="async"/>
   <strong className="app-title">{empty?tx('empty'):tr('empty')}</strong>
   {onAdd&&<button type="button" className="srs-yellow" onClick={onAdd}><i className="fa-solid fa-plus" aria-hidden="true"/>{tx('add')}</button>}
  </div>
@@ -194,7 +183,7 @@ export function StoreActions({request,context,onAdd,onManage,onSaved}){
     {data.items.map(b=><Candidate key={b.storyId} book={b} disabled={write.busy} onSelect={()=>write.save([b.storyId])}/>)}
    </div>
    {data.items.length>3&&<div className="srs-arrows">{[-1,1].map(d=>
-    <button key={d} type="button" aria-label={tx(d<0?'previous':'next')} onClick={()=>rail.current.scrollBy({left:d*(rail.current.clientWidth+10),behavior:'smooth'})}>
+    <button key={d} type="button" aria-label={tx(d<0?'previous':'next')} onClick={()=>rail.current.scrollBy({left:d*(rail.current.clientWidth+8),behavior:'smooth'})}>
      <i className={'fa-solid fa-chevron-'+(d<0?'left':'right')} aria-hidden="true"/>
     </button>)}</div>}
   </section>}
