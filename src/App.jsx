@@ -679,6 +679,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
 
   const shouldHideFooter =
   location.pathname === '/seller/create' ||
+  /^\/seller\/store\/[^/]+\/?$/i.test(location.pathname) ||
   location.pathname === '/me/earnings' ||
   location.pathname.startsWith('/me/referral') ||
   hideFooterPaths.includes(location.pathname) ||
