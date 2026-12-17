@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {useCallback,useEffect,useRef,useState} from 'react'
 import {useLocation,useNavigate} from 'react-router-dom'
 import {PageShell,PageHeader,PageLoadingState,PageErrorState,FilterChip} from '../common/PagePrimitives'
 import {useSellerStoreText} from './SellerStoreHeader.jsx'
@@ -66,38 +66,88 @@ async function catalogue(request,id,query,signal,storyIds){
  if(!result?.ok||!result.data)throw new Error(result?.code||'SELLER_OPERATION_FAILED')
  return result.data
 }
+const PAGE_SIZE=9
+const AUTO_PAGES=3
+const MAX_RESULTS=100
+const MAX_PAGES=Math.ceil(MAX_RESULTS/PAGE_SIZE)
+
 function useCatalogue(request,id,query){
- const [result,setResult]=useState(null),[revision,refresh]=useState(0)
- const key=JSON.stringify([query,revision])
- const [more,start]=useState(null)
- const job=more?.key===key?more:null
- useEffect(()=>{start(null)},[key])
+ const [result,setResult]=useState(null)
+ const [revision,refresh]=useState(0)
+ const params=JSON.stringify(query)
+ const key=JSON.stringify([id,params,revision])
+ const session=useRef(null)
  useEffect(()=>{
-  if(!query){setResult(null);return}
+  const filters=JSON.parse(params)
+  if(!filters){setResult(null);return}
   const controller=new AbortController()
-  const n=job?.page||1
-  const run=async()=>{
+  const state={key,pending:false,page:0,items:new Map(),hasNext:true}
+  session.current=state
+  state.next=async()=>{
+   if(state.pending||!state.hasNext||session.current!==state)return
+   state.pending=true
+   const page=state.page+1
+   const discover=filters.mode==='discover'
+   if(page>1)setResult(prev=>({...prev,loadingMore:true,error:false}))
    try{
-    const data=await catalogue(request,id,{...query,page:n},controller.signal)
-    if(controller.signal.aborted)return
-    if(!Array.isArray(data.items)||data.count<0||data.count>100||!Number.isInteger(data.count)||data.items.length>18||typeof data.hasNext!=='boolean')throw new Error()
-    const rows=data.items.map(b=>({...b,storyId:sellerId(b.storyId)}))
-    setResult(prev=>{
-     const map=new Map(n===1||prev?.key!==key?[]:prev.items.map(b=>[b.storyId,b]))
-     for(const b of rows)map.set(b.storyId,b)
-     return {key,page:n,items:[...map.values()],count:data.count,hasNext:data.hasNext}
-    })
+    const data=await catalogue(request,id,{...filters,page},controller.signal)
+    if(controller.signal.aborted||session.current!==state)return
+    const size=discover?6:Math.min(PAGE_SIZE,MAX_RESULTS-(page-1)*PAGE_SIZE)
+    if(!Array.isArray(data.items)||!Number.isInteger(data.count)||data.count<0||data.count>100||
+       data.items.length>size||typeof data.hasNext!=='boolean')throw new Error('Invalid picker page')
+    const rows=data.items.map(book=>({...book,storyId:sellerId(book.storyId)}))
+    for(const row of rows)state.items.set(row.storyId,row)
+    state.page=page
+    state.hasNext=!discover&&data.hasNext&&rows.length!==0&&page<MAX_PAGES&&state.items.size<MAX_RESULTS
+    setResult({key,page,items:[...state.items.values()],count:data.count,hasNext:state.hasNext})
    }catch{
-    if(!controller.signal.aborted)setResult(prev=>n===1||prev?.key!==key?{key,page:1,items:[],error:true}:{...prev,error:true})
-   }
+    if(!controller.signal.aborted&&session.current===state){
+     setResult(prev=>state.page?{...prev,error:true,loadingMore:false}:{key,items:[],error:true})
+    }
+   }finally{state.pending=false}
   }
-  void run()
-  return ()=>controller.abort()
- },[job,request,id,key])
+  void state.next()
+  return ()=>{controller.abort();if(session.current===state)session.current=null}
+ },[request,id,key,params])
  const current=result?.key===key?result:null
+ const loadMore=useCallback(()=>{
+  if(session.current?.key===key)void session.current.next()
+ },[key])
  return {...current,items:current?.items||[],loading:!!query&&!current,
-  retry:()=>refresh(x=>x+1),loadingMore:!!current&&job?.key===key&&job.page>current.page&&!current.error,
-  loadMore:()=>{setResult(prev=>({...prev,error:false}));start({key,page:current.page+1})}}
+  retry:()=>refresh(x=>x+1),loadMore}
+}
+
+// One request per intersection. Stop after pages 1, 2 and 3, and never
+// automatically retry a failed page. The button also works without IO.
+function MoreBooks({data}){
+ const tr=useSellerStoreText()
+ const target=useRef(null)
+ const {page,loadingMore,error,loadMore}=data
+ useEffect(()=>{
+  if(!target.current||loadingMore||error||page>=AUTO_PAGES||typeof IntersectionObserver!=='function')return
+  let active=true
+  const observer=new IntersectionObserver(entries=>{
+   if(active&&entries.some(entry=>entry.isIntersecting)){
+    active=false
+    observer.disconnect()
+    loadMore()
+   }
+  },{rootMargin:'0px 0px 48px 0px'})
+  // Keep the initial nine visible until scrolling begins. On a very tall
+  // display the visible button also lets the user advance without scrolling.
+  function observe(){
+   if(active&&target.current)observer.observe(target.current)
+  }
+  if(window.scrollY>0)observe()
+  else window.addEventListener('scroll',observe,{once:true,passive:true})
+  return ()=>{
+   active=false
+   window.removeEventListener('scroll',observe)
+   observer.disconnect()
+  }
+ },[page,loadingMore,error,loadMore])
+ return <button ref={target} type="button" className="srs-more" disabled={loadingMore}
+  aria-busy={!!loadingMore} onClick={loadMore}>{tr(error?'retry':loadingMore?'loading':'loadMore')}</button>
 }
 
 function useAdd(request,id,done){
@@ -105,7 +155,7 @@ function useAdd(request,id,done){
  const pending=useRef(null)
  useEffect(()=>()=>pending.current?.abort(),[request,id])
  async function save(ids){
-  if(!ids.length||pending.current)return
+  if(!ids.length||ids.length>MAX_RESULTS||pending.current)return
   const controller=new AbortController()
   pending.current=controller
   setBusy(true);setError('')
@@ -175,6 +225,9 @@ export function StoreActions({request,context,onAdd,onManage,onSaved}){
    <button type="button" className="srs-yellow" onClick={onAdd}><i className="fa-solid fa-plus" aria-hidden="true"/>{tx('add')}</button>
    <button type="button" className="srs-secondary" onClick={onManage}><i className="fa-solid fa-book-open" aria-hidden="true"/>{tr('manageBooks')}</button>
   </div>
+  {data.loading&&<div className="srs-preview" role="status" aria-label={tr('loading')}>
+   <span/><span/><span/>
+  </div>}
   {!full&&!!data.items.length&&<section className="srs-discover">
    <div className="srs-row"><h2><span aria-hidden="true">✦</span> {tx('discover')}</h2>
     <button type="button" onClick={onAdd}>{tx('see')} <i className="fa-solid fa-chevron-right" aria-hidden="true"/></button>
@@ -196,7 +249,7 @@ export function StoreActions({request,context,onAdd,onManage,onSaved}){
 export function StorePicker({context,request}){
  const tx=usePickerText(),tr=useSellerStoreText(),{t}=useDisplayTranslation()
  const navigate=useNavigate(),location=useLocation()
- const {id,slug}=context.store,limit=context.bookLimit??100
+ const {id,slug}=context.store,limit=Math.min(100,context.bookLimit??100)
  const [input,setInput]=useState(''),[query,setQuery]=useState('')
  const [kind,setKind]=useState('all'),[mode,setMode]=useState('weekly')
  const [list,setList]=useState(false),[selection,setSelection]=useState([])
@@ -216,6 +269,7 @@ export function StorePicker({context,request}){
  useEffect(()=>{if(data.count!=null)lastCount.current=data.count},[data.count])
  const count=data.count??lastCount.current
  const full=count>=limit
+ const overLimit=selection.length+count>limit
  const waiting=input.trim()!==query||data.loading
  function toggle(storyId){
   setSelection(ids=>{
@@ -228,7 +282,7 @@ export function StorePicker({context,request}){
  }
  return <PageShell className="app-page srs-page">
   <PageHeader title={tx('add')} onBack={back} backLabel={t('sellerProfileView.back')}
-   right={<span className="text-sm">{count}/{limit}</span>}/>
+   right={<span className="text-sm" aria-live="polite">{count+selection.length}/{limit}</span>}/>
   <main className="srs-main srs-picker">
    <form role="search" className="srs-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim())}}>
     <i className="fa-solid fa-magnifying-glass" aria-hidden="true"/>
@@ -260,12 +314,12 @@ export function StorePicker({context,request}){
        onSelect={()=>toggle(book.storyId)}/>
      })}
     </div>
-    {data.hasNext&&<button type="button" className="srs-more" disabled={data.loadingMore}
-     onClick={data.loadMore}>{tr(data.error?'retry':data.loadingMore?'loading':'loadMore')}</button>}
+    {data.hasNext&&<MoreBooks data={data}/>}
    </>}
    {!!selection.length&&<div className="srs-submit">
+    {!write.error&&overLimit&&<p role="alert">{tx('limit')} <button type="button" onClick={reset}>{tx('again')}</button></p>}
     {write.error&&<p className="app-danger" role="alert">{tx(write.error)} <button type="button" onClick={reset}>{tx('again')}</button></p>}
-    <button type="button" className="srs-yellow" disabled={write.busy||selection.length+count>limit}
+    <button type="button" className="srs-yellow" disabled={write.busy||waiting||overLimit}
      onClick={()=>write.save(selection)}>{write.busy?tr('loading'):selection.length===1?tx('single'):tx('confirm',{count:selection.length})}</button>
    </div>}
   </main>
