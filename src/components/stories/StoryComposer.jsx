@@ -42,6 +42,7 @@ registerTranslationNamespace('storyComposer', {
     invalidLink: "Enter a valid link.",
     readDuration: "Could not read video duration.",
     readVideo: "Could not read this video file.",
+    sourceExpired: "This story has expired.",
     shareFailed: "Failed to share story",
     networkError: "Network error while sharing story",
     uploadTimeout: "Story upload took too long. Please try again.",
@@ -79,6 +80,7 @@ registerTranslationNamespace('storyComposer', {
     invalidLink: "សូមបញ្ចូល Link ត្រឹមត្រូវ។",
     readDuration: "មិនអាចអានរយៈពេលវីដេអូបានទេ។",
     readVideo: "មិនអាចអានឯកសារវីដេអូនេះបានទេ។",
+    sourceExpired: "Story នេះបានផុតកំណត់ហើយ។",
     shareFailed: "មិនអាចចែករំលែក Story បានទេ",
     networkError: "បញ្ហាបណ្តាញពេលចែករំលែក Story",
     uploadTimeout: "Upload Story យូរពេក។ សូមព្យាយាមម្តងទៀត។",
@@ -116,6 +118,7 @@ registerTranslationNamespace('storyComposer', {
     invalidLink: "请输入有效链接。",
     readDuration: "无法读取视频时长。",
     readVideo: "无法读取此视频文件。",
+    sourceExpired: "此 Story 已过期。",
     shareFailed: "无法分享 Story",
     networkError: "分享 Story 时发生网络错误",
     uploadTimeout: "Story 上传时间过长，请重试。",
@@ -153,6 +156,7 @@ registerTranslationNamespace('storyComposer', {
     invalidLink: "有効なリンクを入力してください。",
     readDuration: "動画の長さを読み取れませんでした。",
     readVideo: "この動画ファイルを読み取れませんでした。",
+    sourceExpired: "このStoryの期限が切れました。",
     shareFailed: "Storyを共有できませんでした",
     networkError: "Story共有中にネットワークエラーが発生しました",
     uploadTimeout: "Storyのアップロードに時間がかかりすぎました。もう一度お試しください。",
@@ -190,6 +194,7 @@ registerTranslationNamespace('storyComposer', {
     invalidLink: "올바른 링크를 입력하세요.",
     readDuration: "동영상 길이를 읽을 수 없습니다.",
     readVideo: "이 동영상 파일을 읽을 수 없습니다.",
+    sourceExpired: "이 Story는 만료되었습니다.",
     shareFailed: "Story를 공유하지 못했습니다",
     networkError: "Story 공유 중 네트워크 오류가 발생했습니다",
     uploadTimeout: "Story 업로드 시간이 너무 오래 걸립니다. 다시 시도하세요.",
@@ -233,24 +238,95 @@ function getAuthToken() {
   )
 }
 
-function safeStoryComposerMediaUrl(value) {
+function safeStoryComposerMediaUrl(value, allowRemote = false) {
   const source = String(value || '').trim()
   if (!source) return ''
   try {
     const url = new URL(source)
     if (url.protocol === 'blob:' && url.origin === window.location.origin) return url.href
+    if (allowRemote && url.protocol === 'https:' && !url.username && !url.password) return url.href
   } catch {}
   return ''
 }
 
-function setSafeStoryComposerMedia(node, value) {
+function setSafeStoryComposerMedia(node, value, allowRemote = false) {
   if (!node) return
-  const safeUrl = safeStoryComposerMediaUrl(value)
+  const safeUrl = safeStoryComposerMediaUrl(value, allowRemote)
   if (!safeUrl) {
     node.removeAttribute('src')
     return
   }
   if (node.getAttribute('src') !== safeUrl) node.src = safeUrl
+}
+
+const REPOST_CREDIT_ID = 'shadow-repost-credit'
+
+function getRepostCredit(source) {
+  const creator = String(source?.creator_name || source?.creator_username || 'Shadow creator').trim() || 'Shadow creator'
+  return {
+    ...normalizeStoryTextSticker({
+      text: `Repost from ${creator}`.slice(0, 120),
+      background: '#171717', font: 'classic', styleMode: 'shape',
+      x: 50, y: 19, scale: 0.55, rotation: 0,
+    }),
+    id: REPOST_CREDIT_ID,
+  }
+}
+
+function initialRepostLayers(source) {
+  if (!source) return []
+  const style = source.text_overlay_style
+  const caption = String(source.text_overlay || '').trim()
+  const layers = Array.isArray(style?.layers) ? style.layers
+    : caption ? [{ ...(style || {}), text: caption, y: style?.y ?? 40 }] : []
+  return layers
+    .filter((layer) => layer && layer.id !== REPOST_CREDIT_ID && String(layer.text || '').trim())
+    .slice(0, 100)
+    .map((layer, index) => ({
+      ...normalizeStoryTextSticker(layer),
+      id: `source-text-${index}`,
+    }))
+}
+
+function initialRepostMention(source) {
+  const username = String(source?.mention_username || '').trim().replace(/^@+/, '')
+  if (!username) return null
+  const type = source.mention_target_type
+  const id = source.mention_target_id
+  return ['reader', 'author'].includes(type) && id
+    ? { username, type, id }
+    : { username, type: null, id: null }
+}
+
+function initialRepostLink(source) {
+  if (!source) return ''
+  if (source.link_url) return String(source.link_url).slice(0, 2048)
+  const username = String(source.creator_username || '').trim().replace(/^@+/, '')
+  if (!username) return ''
+  return `https://www.shadowerabook.site${source.source_type === 'author' ? '/author/page/' : '/profile?username='}${encodeURIComponent(username)}`
+}
+
+async function publishRepost({ source, token, textOverlay, textLayers, altText, mentionUsername, mentionTarget, linkUrl }) {
+  const response = await fetch(`${API_BASE_URL}/api/reader-stories/me/repost`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source_type: source.source_type,
+      story_id: source.id,
+      text_overlay: textOverlay.trim(),
+      text_overlay_style: textLayers.length ? { layers: textLayers } : null,
+      alt_text: altText.trim(),
+      mention_username: mentionUsername.trim(),
+      mention_target_type: mentionTarget?.type || null,
+      mention_target_id: mentionTarget?.id || null,
+      link_url: linkUrl.trim(),
+    }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok || data.ok === false || !data.story?.id) {
+    throw new Error(data.message || getDisplayText('storyComposer.shareFailed'))
+  }
+  return data.story
 }
 
 function readVideoDuration(file) {
@@ -569,11 +645,13 @@ function ToolButton({ icon, label, active, onClick }) {
   )
 }
 
-export default function StoryComposer({ mode }) {
+export default function StoryComposer({ mode, repostSource = null }) {
   const navigate = useNavigate()
   const { t } = useDisplayTranslation()
   const photoInputRef = useRef(null)
   const videoInputRef = useRef(null)
+  const shareInFlight = useRef(false)
+  const isRepost = mode === 'reader' && Boolean(repostSource)
   const config = MODE_CONFIG[mode] || MODE_CONFIG.reader
   const requestedReturnPath = new URLSearchParams(window.location.search).get('returnTo')
   const returnPath =
@@ -583,16 +661,16 @@ export default function StoryComposer({ mode }) {
         ? requestedReturnPath
         : config.returnPath
 
-  const [step, setStep] = useState('choose')
+  const [step, setStep] = useState(isRepost ? 'edit' : 'choose')
   const [mediaFile, setMediaFile] = useState(null)
-  const [previewUrl, setPreviewUrl] = useState('')
-  const [textLayers, setTextLayers] = useState([])
+  const [previewUrl, setPreviewUrl] = useState(() => isRepost ? safeStoryComposerMediaUrl(repostSource.media_url, true) : '')
+  const [textLayers, setTextLayers] = useState(() => initialRepostLayers(isRepost ? repostSource : null))
   const [editingTextId, setEditingTextId] = useState(null)
   const textOverlay = textLayers.find((layer) => layer.text?.trim())?.text || ''
-  const [altText, setAltText] = useState('')
-  const [mentionTarget, setMentionTarget] = useState(null)
+  const [altText, setAltText] = useState(() => isRepost ? String(repostSource.alt_text || '').slice(0, 500) : '')
+  const [mentionTarget, setMentionTarget] = useState(() => initialRepostMention(isRepost ? repostSource : null))
   const mentionUsername = mentionTarget?.username || ''
-  const [linkUrl, setLinkUrl] = useState('')
+  const [linkUrl, setLinkUrl] = useState(() => initialRepostLink(isRepost ? repostSource : null))
   const [sheet, setSheet] = useState('')
   const [moreOpen, setMoreOpen] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
@@ -602,7 +680,7 @@ export default function StoryComposer({ mode }) {
 
   useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      if (previewUrl.startsWith('blob:')) URL.revokeObjectURL(previewUrl)
     }
   }, [previewUrl])
 
@@ -703,8 +781,20 @@ export default function StoryComposer({ mode }) {
       return
     }
 
-    if (!mediaFile || sharing) return
+    if (shareInFlight.current || sharing || (!mediaFile && !isRepost)) return
+    if (isRepost) {
+      const expiresAt = Date.parse(repostSource.expires_at || '')
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+        setError(t('storyComposer.sourceExpired'))
+        return
+      }
+      if (!previewUrl) {
+        setError(t('storyComposer.shareFailed'))
+        return
+      }
+    }
 
+    shareInFlight.current = true
     let createdStory = null
 
     try {
@@ -712,7 +802,14 @@ export default function StoryComposer({ mode }) {
       setUploadProgress(0)
       setError('')
 
-      if (mediaFile.type.startsWith('video/')) {
+      if (isRepost) {
+        setUploadProgress(20)
+        createdStory = await publishRepost({
+          source: repostSource, token, textOverlay, textLayers, altText,
+          mentionUsername, mentionTarget, linkUrl,
+        })
+        setUploadProgress(100)
+      } else if (mediaFile.type.startsWith('video/')) {
         createdStory = await uploadStoryVideoDirect({
           config,
           file: mediaFile,
@@ -738,7 +835,7 @@ export default function StoryComposer({ mode }) {
           linkUrl.trim()
       )
 
-      if (hasExtras && createdStory?.id) {
+      if (!isRepost && hasExtras && createdStory?.id) {
         await saveStoryExtras({
           apiPath: config.apiPath,
           storyId: createdStory.id,
@@ -752,7 +849,9 @@ export default function StoryComposer({ mode }) {
 }) 
       }
 
-      await clearHomeCacheSection('discover-story-feed')
+      // Publication has completed. A browser cache failure must not undo a repost.
+      if (isRepost) await clearHomeCacheSection('discover-story-feed').catch(() => {})
+      else await clearHomeCacheSection('discover-story-feed')
 
       navigate(returnPath, {
         replace: true,
@@ -762,7 +861,7 @@ export default function StoryComposer({ mode }) {
         },
       })
     } catch (shareError) {
-      if (createdStory?.id) {
+      if (!isRepost && createdStory?.id) {
         await deleteCreatedStory({
           apiPath: config.apiPath,
           storyId: createdStory.id,
@@ -772,11 +871,12 @@ export default function StoryComposer({ mode }) {
 
       setError(shareError.message || t('storyComposer.shareFailed'))
     } finally {
+      shareInFlight.current = false
       setSharing(false)
     }
   }
 
-  const isVideo = mediaFile?.type?.startsWith('video/')
+  const isVideo = isRepost ? repostSource.media_type === 'video' : mediaFile?.type?.startsWith('video/')
   const hasText = textLayers.length > 0
   const hasMention = Boolean(mentionUsername.trim())
   const hasLink = Boolean(linkUrl.trim())
@@ -860,7 +960,7 @@ export default function StoryComposer({ mode }) {
       <div className="absolute inset-0">
         {isVideo ? (
           <video
-            ref={(node) => setSafeStoryComposerMedia(node, previewUrl)}
+            ref={(node) => setSafeStoryComposerMedia(node, previewUrl, isRepost)}
             autoPlay
             loop
             muted
@@ -869,7 +969,7 @@ export default function StoryComposer({ mode }) {
             className="h-full w-full object-contain"
           />
         ) : (
-          <img ref={(node) => setSafeStoryComposerMedia(node, previewUrl)} alt={altText} className="h-full w-full object-contain" />
+          <img ref={(node) => setSafeStoryComposerMedia(node, previewUrl, isRepost)} alt={altText} className="h-full w-full object-contain" />
         )}
       </div>
 
@@ -939,6 +1039,8 @@ export default function StoryComposer({ mode }) {
           disabled={sharing}
         />
       ))}
+
+      {isRepost ? <StoryTextSticker value={getRepostCredit(repostSource)} disabled /> : null}
 
       {hasMention ? (
         <button type="button" onClick={() => setSheet('mention')} className="absolute inset-x-0 bottom-[225px] z-20 flex justify-center px-5">
@@ -1040,7 +1142,7 @@ export default function StoryComposer({ mode }) {
           value={editingTextId
             ? textLayers.find((layer) => layer.id === editingTextId)
             : normalizeStoryTextSticker('')}
-          imageUrl={mediaFile?.type?.startsWith('image/') ? previewUrl : ''}
+          imageUrl={!isVideo ? previewUrl : ''}
           onSave={(value) => {
             const text = String(value.text || '').trim()
             if (text) {
