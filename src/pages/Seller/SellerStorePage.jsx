@@ -1,9 +1,14 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
 import {useLocation,useNavigate,useParams} from 'react-router-dom'
-import {PageShell,PageHeader,SurfaceCard,PageLoadingState,PageErrorState,PageEmptyState,FilterChip} from '../../components/common/PagePrimitives'
+import {PageShell,PageHeader,SurfaceCard,PageLoadingState,PageErrorState} from '../../components/common/PagePrimitives'
 import SellerStoreHeader,{useSellerStoreText,SellerAvatar} from '../../components/seller/SellerStoreHeader.jsx'
 import SellerStoreMenu from '../../components/seller/SellerStoreMenu.jsx'
-import SellerNotificationsPanel from '../../components/seller/SellerNotificationsPanel.jsx'
+import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet.jsx'
+import {useAuthorPageNotifications} from '../../providers/AuthorPageNotificationProvider'
+import {API_BASE_URL,getAuthToken} from '../../config/api'
+import {getActiveReaderUser} from '../../utils/readerActiveAccount'
+import {BookTabs,EmptyShelf,StoreActions,StorePicker,bookKind,usePickerText} from '../../components/seller/SellerBookPicker.jsx'
+import './SellerStore.css'
 import SellerBookGrid from '../../components/seller/SellerBookGrid.jsx'
 import {useSellerStorefront} from '../../hooks/useSellerStorefront.js'
 import {useSellerStore} from '../../providers/SellerStoreProvider.jsx'
@@ -26,84 +31,182 @@ function fromEarnings(state,accountId){
  return Boolean(accountId && r?.version===1 && r.from==='earnings' && r.readerId===accountId)
 }
 
-// Profile-only mode uses verified private owner data. No storefront queries,
-// book links, public sharing or sales actions are enabled in this mode.
-function ProfileOnlyStoreView({
-  slug,
-  context,
-  onSwitchProfile
-}){
- const {t}=useDisplayTranslation(),tr=useSellerStoreText(),location=useLocation(),navigate=useNavigate()
- const store=context?.status==='ready'&&context.store?.status==='active'&&context.store.slug===slug?context.store:null
- useEffect(()=>{const meta=document.createElement('meta');meta.name='robots';meta.content='noindex, nofollow';document.head.appendChild(meta);return()=>meta.remove()},[])
- const back=()=>navigate(fromEarnings(location.state,context?.accountId)?'/me/earnings':'/me',{replace:true})
- return <PageShell className="app-page"><PageHeader title={store?.name||t('sellerProfileView.store')} onBack={back} backLabel={t('sellerProfileView.back')}/><main className="mx-auto max-w-[680px] p-4">
- {context?.status==='loading'?<PageLoadingState label={tr('loading')}/>:!store?<PageErrorState title={tr('failed')} actionLabel={context?.enabled?tr('retry'):undefined} onAction={context?.enabled?context.refresh:undefined}/>:<SurfaceCard className="p-4"><div className="flex items-center gap-3"><SellerAvatar store={store} size="h-16 w-16"/><div className="min-w-0 flex-1"><h1 className="app-title break-words text-xl font-extrabold">{store.name}</h1><p className="app-muted text-xs">{context.bookCount??'—'} {tr('books')}</p></div></div>{store.bio&&<p className="app-title mt-3 whitespace-pre-wrap break-words text-sm">{store.bio}</p>}<p className="app-muted mt-4 border-t border-[var(--shadow-border)] pt-3 text-xs">{t('sellerProfileView.paused')}</p></SurfaceCard>}
- {store && (
-  <>
-    <button
-      type="button"
-      onClick={onSwitchProfile}
-      className="app-title mt-3 w-full rounded-xl border py-3 text-sm font-normal"
-    >
-      {tr('switchProfile')}
-    </button>
-
-    <SellerNotificationsPanel />
-  </>
-)}
-</main></PageShell>
+// Resolve the reader and author only when opening the shared Me sheet.
+function StoreSwitcher({accountId,close}) {
+ const navigate=useNavigate()
+ const {authorUnreadCount}=useAuthorPageNotifications()
+ const [reader,setReader]=useState(getActiveReaderUser)
+ const [author,setAuthor]=useState(null)
+ const [frame,setFrame]=useState('')
+ useEffect(()=>{
+  const controller=new AbortController(),token=getAuthToken()
+  if(!token)return
+  const load=async(path,accept)=>{
+   try {
+    const response=await fetch(API_BASE_URL+path,{
+     signal:controller.signal,cache:'no-store',headers:{Authorization:'Bearer '+token}
+    })
+    if(!response.ok)return
+    const data=await response.json()
+    if(!controller.signal.aborted && getAuthToken()===token && data?.ok!==false)accept(data)
+   } catch { /* The saved reader and the current Store remain available. */ }
+  }
+  void load('/api/users/me/summary',data=>{
+   if(data.user?.id!==accountId)return
+   setReader(data.user)
+   setAuthor(data.has_author_page && data.author_page?.page_username ? data.author_page : null)
+  })
+  void load('/api/profile-frames/selection',data=>{
+   if(data.frame?.image_url?.startsWith('https://'))setFrame(data.frame.image_url)
+  })
+  const previous=document.body.style.overflow
+  document.body.style.overflow='hidden'
+  return ()=>{controller.abort();document.body.style.overflow=previous}
+ },[accountId])
+ const go=path=>{close();navigate(path)}
+ return <ProfileSwitcherSheet open activeProfile="seller" onClose={close}
+  displayName={reader?.name} avatarUrl={reader?.avatar_url||reader?.avatarUrl} frameUrl={frame}
+  authorPage={author} showAuthorPage={!!author} authorNotificationCount={authorUnreadCount}
+  onOwnAccount={()=>go('/me')} onAuthorPage={()=>go('/author/page')}
+  onManageAccount={()=>go('/profile/settings?from=me-switcher')}/>
 }
 
-// Integration supplies the existing optional-auth request adapter even for guests.
-// Owner identity comes only from SellerStoreProvider, not router state or query.
-// No routes mounted here; existing reader, PDF, install and switcher stay intact.
+function ProfileOnlyStoreView({slug,context,onSwitchProfile}){
+ const {t}=useDisplayTranslation(),tr=useSellerStoreText(),location=useLocation(),navigate=useNavigate()
+ const [menu,setMenu]=useState(false)
+ const close=useCallback(()=>setMenu(false),[])
+ const store=context?.status==='ready'&&context.store?.status==='active'&&context.store.slug===slug?context.store:null
+ const back=()=>navigate(fromEarnings(location.state,context?.accountId)?'/me/earnings':'/me',{replace:true})
+ return <PageShell className="app-page srs-page">
+  <PageHeader title={store?.name||t('sellerProfileView.store')} onBack={back} backLabel={t('sellerProfileView.back')}
+   right={store && <button type="button" className="p-2" aria-label={tr('menu')} onClick={()=>{setMenu(true);context.refreshNotificationCount?.()}}><i className="fa-solid fa-bars"/></button>}/>
+  <main className="mx-auto max-w-[680px] p-4">
+   {context?.status==='loading' && <PageLoadingState label={tr('loading')}/>}
+   {context?.status!=='loading' && !store && <PageErrorState title={tr('failed')} actionLabel={context?.enabled?tr('retry'):undefined} onAction={context?.enabled?context.refresh:undefined}/>}
+   {store && <>
+    <SurfaceCard className="p-4">
+     <button type="button" className="flex w-full items-center gap-3 text-left" onClick={onSwitchProfile} aria-label={tr('switchProfile')}>
+      <SellerAvatar store={store} size="h-16 w-16"/>
+      <span className="min-w-0 flex-1"><strong className="app-title block break-words text-xl">{store.name}</strong>
+      <span className="app-muted text-xs">{context.bookCount??'—'} {tr('books')}</span></span>
+      <i className="fa-solid fa-chevron-down" aria-hidden="true"/>
+     </button>
+     {store.bio&&<p className="app-title mt-3 whitespace-pre-wrap break-words text-sm">{store.bio}</p>}
+     <p className="app-muted mt-4 border-t border-[var(--shadow-border)] pt-3 text-xs">{t('sellerProfileView.paused')}</p>
+    </SurfaceCard>
+    <SellerStoreMenu open={menu} profileOnly owner store={store} onClose={close} onSwitchProfile={onSwitchProfile}/>
+   </>}
+  </main>
+ </PageShell>
+}
+
 const managementPaths={books:'/seller/manage/books',categories:'/seller/manage/categories',finance:'/seller/manage/finance',settings:'/seller/manage/settings'}
-export default function SellerStorePage({request,viewerKey,onSwitchProfile,onReport,installed=false,enabled=false,profileOnly=false}={}){
- const {slug:raw}=useParams(),context=useSellerStore(),tr=useSellerStoreText()
+export default function SellerStorePage({request,viewerKey,onReport,installed=false,enabled=false,profileOnly=false}={}){
+ const {slug:raw}=useParams(),context=useSellerStore(),tr=useSellerStoreText(),location=useLocation()
+ const [switching,setSwitching]=useState(false)
  const publicApi=useMemo(()=>typeof request==='function'?createSellerApi(request):null,[request])
- let slug=null;try{slug=sellerSlug(raw)}catch{}
+ let slug=null
+ try{slug=sellerSlug(raw)}catch{}
  const api=enabled===true?(publicApi||context?.api):null
  const identity=viewerKey??context?.accountId??'guest'
- if (profileOnly === true) {
-  return (
-    <ProfileOnlyStoreView
-      slug={slug}
-      context={context}
-      onSwitchProfile={onSwitchProfile}
-    />
-  )
+ const owner=!!slug&&context?.status==='ready'&&context.store?.status==='active'&&context.store.slug===slug
+ const picking=new URLSearchParams(location.search).get('view')==='add-books'
+ useEffect(()=>{
+  const meta=document.createElement('meta')
+  meta.name='robots';meta.content='noindex, nofollow';document.head.appendChild(meta)
+  return ()=>meta.remove()
+ },[])
+ useEffect(()=>{setSwitching(false)},[slug,identity,location.key,owner])
+ const switchProfile=()=>{if(owner)setSwitching(true)}
+ let page
+ if(profileOnly){
+  page=<ProfileOnlyStoreView slug={slug} context={context} onSwitchProfile={switchProfile}/>
+ }else if(!slug||!api){
+  page=<PageShell><PageErrorState title={tr('failed')}/></PageShell>
+ }else if(picking&&context?.status==='loading'){
+  page=<PageShell className="srs-page"><PageLoadingState label={tr('loading')}/></PageShell>
+ }else if(picking&&owner){
+  page=<StorePicker key={context.store.id} context={context} request={request}/>
+ }else{
+  page=<StoreView key={slug+':'+identity} slug={slug} api={api} request={request} viewerKey={identity} context={context}
+   owner={owner} onSwitchProfile={switchProfile} onReport={onReport} installed={installed}/>
+ }
+ return <>{page}{owner&&switching&&<StoreSwitcher accountId={context.accountId} close={()=>setSwitching(false)}/>}</>
 }
- if(!slug||!api)return <PageShell><main className="mx-auto max-w-[960px] p-4"><PageErrorState title={tr('failed')}/></main></PageShell>
- return <StoreView key={slug+':'+identity} slug={slug} api={api} viewerKey={identity} context={context} onSwitchProfile={onSwitchProfile} onReport={onReport} installed={installed}/>
-}
-function StoreView({slug,api,viewerKey,context,onSwitchProfile,onReport,installed}){
- const tr=useSellerStoreText(),{t}=useDisplayTranslation(),location=useLocation(),navigate=useNavigate(),[menu,setMenu]=useState(false)
+
+function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,onReport,installed}){
+ const tr=useSellerStoreText(),tx=usePickerText(),{t}=useDisplayTranslation()
+ const location=useLocation(),navigate=useNavigate(),[menu,setMenu]=useState(false)
  const initial=useRef(readSellerStoreView(location.state,slug)),restored=useRef(false)
- const q=useSellerStorefront({api,slug,viewerKey,initialView:initial.current}),store=q.data?.store
- const owner=context?.status==='ready'&&context.store?.status==='active'&&context.store.slug===slug
+ const q=useSellerStorefront({api,slug,viewerKey,initialView:initial.current})
+ const [kind,setKind]=useState(()=>['novel','manga','chat_story'].includes(location.state?.shelfKind)?location.state.shelfKind:'all')
+ const [last,setLast]=useState(null)
+ const store=q.data?.store||last?.store||(owner?context.store:null)
  const earningsBack=owner&&fromEarnings(location.state,context?.accountId)?()=>navigate('/me/earnings',{replace:true}):undefined
  const close=useCallback(()=>setMenu(false),[])
  useEffect(()=>{if(!owner)setMenu(false)},[owner])
- useEffect(()=>{const meta=document.createElement('meta');meta.name='robots';meta.content='noindex, nofollow';document.head.appendChild(meta);return()=>meta.remove()},[])
- useEffect(()=>{if(restored.current||q.loading||!q.data)return;restored.current=true;const frame=requestAnimationFrame(()=>window.scrollTo({top:q.initialScrollY,behavior:'instant'}));return()=>cancelAnimationFrame(frame)},[q.loading,q.data,q.initialScrollY])
- // Save filters + loaded page count on the current history entry before opening
- // detail. Back can restore without reusing stale or age-restricted story data.
- function saveView(){const state=sellerStoreViewState(slug,{...q.filter,keyword:q.filter.keyword,page:q.page||1,scrollY:window.scrollY});navigate(location.pathname+location.search,{replace:true,state:{...location.state,...state}});return state}
+ useEffect(()=>{if(q.data)setLast(q.data)},[q.data])
+ useEffect(()=>{
+  if(restored.current||q.loading||!q.data)return
+  const frame=requestAnimationFrame(()=>{restored.current=true;window.scrollTo({top:q.initialScrollY,behavior:'instant'})})
+  return ()=>cancelAnimationFrame(frame)
+ },[q.loading,q.data,q.initialScrollY])
+ function saveView(){
+  const state={...location.state,...sellerStoreViewState(slug,{...q.filter,page:q.page||1,scrollY:window.scrollY}),shelfKind:kind}
+  navigate(location.pathname+location.search,{replace:true,state})
+  return state
+ }
  function openBook(book){const state=saveView();navigate(sellerBookPath(slug,book.storyId),{state})}
- function selectManagement(key){if(!owner||!Object.hasOwn(managementPaths,key))return;const state=saveView();navigate(managementPaths[key],{state})}
- const categories=[{id:'all',name:tr('all')},{id:'pdf',name:tr('pdf')},...(q.data?.categories??[])]
- const missingCategory=q.error==='SELLER_CATEGORY_NOT_FOUND'
- return <PageShell><SellerStoreHeader owner={owner} store={store} bookCount={q.data?.bookCount} keyword={q.keyword} onKeyword={q.setKeyword} language={q.filter.language} onLanguage={q.setLanguage} onMenu={()=>setMenu(true)} onSwitchProfile={onSwitchProfile} onExplore={()=>navigate('/')} onInstall={!installed?()=>navigate('/install'):undefined} onReport={onReport?()=>onReport(slug):undefined} shareUrl={window.location.origin+sellerStorePath(slug)} onBack={earningsBack} backLabel={t('sellerProfileView.back')}/>
- <SellerStoreMenu open={menu} owner={owner} store={store} onClose={close} onSwitchProfile={onSwitchProfile} onSelect={selectManagement}/>
- {owner && <SellerNotificationsPanel />}
-
-<main className="mx-auto max-w-[960px] px-4 pb-6">
- <nav aria-label={tr('categories')} className="flex gap-2 overflow-x-auto pb-3">{categories.map(c=><FilterChip key={c.id} selected={q.filter.category===c.id} onClick={()=>q.setCategory(c.id)} className="shrink-0 whitespace-nowrap" aria-pressed={q.filter.category===c.id}>{c.name}</FilterChip>)}</nav>
- {q.loading?<PageLoadingState label={tr('loading')}/>:q.error&&!q.data?<PageErrorState title={tr('failed')} actionLabel={tr('retry')} onAction={missingCategory?()=>q.setCategory('all'):q.retry}/>:<>
- {!q.items.length?<PageEmptyState title={tr('empty')}/>:<SellerBookGrid items={q.items} onOpen={openBook}/>}
- {q.error&&<p role="alert" className="app-danger mt-3 text-center text-sm">{tr('failed')}</p>}
- {q.hasNext&&<button type="button" onClick={q.loadMore} disabled={q.loadingMore} className="app-card app-title mt-5 w-full rounded-xl border p-3 text-sm font-bold disabled:opacity-60">{tr(q.loadingMore?'loading':q.error?'retry':'loadMore')}</button>}
- </>}
- </main></PageShell>
+ function selectManagement(key){
+  if(!owner||!Object.hasOwn(managementPaths,key))return
+  const state=saveView();navigate(managementPaths[key],{state})
+ }
+ function addBooks(){
+  if(!owner)return
+  const state=saveView()
+  navigate(sellerStorePath(slug)+'?view=add-books',{state:{...state,fromSellerShelf:slug}})
+ }
+ const active=q.filter.category==='pdf'?'pdf':kind
+ const items=kind==='all'||active==='pdf'?q.items:q.items.filter(b=>bookKind(b)===kind)
+ const categories=(q.data||last)?.categories||[]
+ const custom=categories.some(c=>c.id===q.filter.category)
+ // The public API accepts all, pdf or a custom category. Never send it a type.
+ // Load the next bounded page on demand when this type has no matches yet.
+ const filling=!items.length && q.hasNext && !q.error && kind!=='all'
+ useEffect(()=>{if(filling&&!q.loadingMore)void q.loadMore()},[filling,q.loadingMore,q.loadMore])
+ function choose(next){
+  setKind(next==='pdf'?'all':next)
+  const category=next==='pdf'?'pdf':'all'
+  if(q.filter.category!==category)q.setCategory(category)
+ }
+ return <PageShell className="app-page srs-page">
+  <SellerStoreHeader owner={owner} store={store} bookCount={q.data?.bookCount??last?.bookCount??context?.bookCount}
+   keyword={q.keyword} onKeyword={q.setKeyword} language={q.filter.language} onLanguage={q.setLanguage}
+   onMenu={()=>{setMenu(true);void context.refreshNotificationCount?.()}} onSwitchProfile={onSwitchProfile}
+   onExplore={()=>navigate('/')} onInstall={!installed?()=>navigate('/install'):undefined}
+   onReport={onReport?()=>onReport(slug):undefined} shareUrl={window.location.origin+sellerStorePath(slug)}
+   onBack={earningsBack} backLabel={t('sellerProfileView.back')}/>
+  <SellerStoreMenu open={menu} owner={owner} store={store} onClose={close} onSwitchProfile={onSwitchProfile} onSelect={selectManagement}/>
+  <main className="srs-main">
+   {owner&&<StoreActions key={context.store.id} request={request} context={context} onAdd={addBooks}
+    onManage={()=>selectManagement('books')} onSaved={q.retry}/>}
+   <div className="srs-row">
+    <h2>{owner?tx('mine'):tr('books')}</h2>
+    {!!categories.length&&<select aria-label={tr('categories')} className="app-input rounded-lg border p-1 text-xs"
+     value={custom?q.filter.category:'all'} onChange={e=>{setKind('all');q.setCategory(e.target.value)}}>
+     <option value="all">{tr('categories')}</option>
+     {categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+    </select>}
+   </div>
+   <BookTabs value={custom?'':active} onChange={choose}/>
+   {(q.loading||filling)&&<PageLoadingState label={tr('loading')}/>}
+   {q.error&&!q.data&&<PageErrorState title={tr('failed')} actionLabel={tr('retry')} onAction={q.error==='SELLER_CATEGORY_NOT_FOUND'?()=>choose('all'):q.retry}/>}
+   {q.data&&!filling&&<>
+    {!items.length&&!q.error&&<EmptyShelf empty={q.data.bookCount===0} onAdd={owner?addBooks:null}/>}
+    {!!items.length&&<div className="srs-shelf"><SellerBookGrid items={items} onOpen={openBook}/></div>}
+    {q.error&&<p role="alert" className="app-danger mt-3 text-center text-sm">{tr('failed')}</p>}
+    {q.hasNext&&<button type="button" onClick={q.loadMore} disabled={q.loadingMore} className="srs-more">{tr(q.loadingMore?'loading':q.error?'retry':'loadMore')}</button>}
+   </>}
+  </main>
+ </PageShell>
 }

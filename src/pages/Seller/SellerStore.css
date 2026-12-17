@@ -1,0 +1,93 @@
+.srs-page {
+  --shadow-bg-page:var(--shadow-bg-surface);
+  --srs-soft:#f6f2ff;
+  --srs-chip:#ebe0ff;
+  --srs-line:#d8d8e1;
+  --srs-violet:#8352dd;
+  background:var(--shadow-bg-surface);
+}
+html.dark .srs-page {--srs-soft:#252235;--srs-chip:#483563;--srs-line:#474956;--srs-violet:#bfa0ff}
+.srs-page>header>div,.srs-page>section,.srs-main {max-width:740px;margin-inline:auto}
+.srs-main {padding:0 14px 28px}
+.srs-page>section {padding-inline:16px}
+.srs-page>section>div>span:first-child {background:var(--srs-soft)}
+.srs-page .srs-notifications>section {margin:0;border:0;background:none;box-shadow:none;border-radius:0}
+.srs-notifications>section>button {padding-inline:0}
+.srs-notifications>section>button>i:first-child {width:2rem;text-align:center}
+.srs-notifications>section>button>i:last-child {display:none}
+.srs-actions,.srs-row,.srs-tabs,.srs-search,.srs-modes,.srs-arrows {display:flex;align-items:center}
+.srs-actions {display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:3px 0 18px}
+.srs-page .srs-yellow,.srs-page .srs-secondary,.srs-more {
+ display:inline-flex;justify-content:center;align-items:center;gap:8px;text-align:center;
+ min-height:42px;font-size:14px;font-weight:600;border:1px solid var(--srs-line);
+ border-radius:10px;padding:8px 12px;line-height:1.5;
+}
+.srs-actions button {height:100%;padding-inline:5px}
+.srs-page button.srs-yellow {color:#161616;background:#ffd500;border-color:#ffd500}
+.srs-main button:disabled {opacity:.55;cursor:default}
+.srs-main button:enabled:active {opacity:.74}
+.srs-main button:focus-visible {outline:2px solid var(--srs-violet);outline-offset:-2px}
+.srs-row {justify-content:space-between;gap:8px;margin-bottom:10px}
+.srs-row h2,.srs-sort {font-size:19px;font-weight:750;line-height:1.5;letter-spacing:-.025em}
+.srs-row select {max-width:62%;text-overflow:ellipsis;background-color:var(--shadow-bg-surface);color:var(--shadow-text-primary)}
+.srs-row select.srs-sort {max-width:calc(100% - 90px);padding:0 5px 0 0;border:0}
+.srs-discover {border-radius:16px;background:var(--srs-soft);padding:10px 10px 14px;margin:0 -4px 20px}
+.srs-discover .srs-row {padding-inline:4px;margin-bottom:8px}
+.srs-discover h2 {font-size:18px}
+.srs-discover h2 span {color:var(--srs-violet);font-size:22px;vertical-align:middle}
+.srs-discover .srs-row button {font-size:13px;font-weight:500;min-height:36px}
+.srs-discover .srs-row i {font-size:11px}
+.srs-rail,.srs-grid {display:grid;gap:16px 10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.srs-rail {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc((100% - 20px)/3);overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
+.srs-rail::-webkit-scrollbar,.srs-tabs::-webkit-scrollbar {display:none}
+.srs-arrows {justify-content:center;gap:10px;padding-top:5px}
+.srs-arrows button {width:36px;height:30px;font-size:12px;border-radius:18px;background:var(--shadow-bg-surface)}
+@media(pointer:coarse){.srs-arrows{display:none}}
+.srs-item {position:relative;min-width:0;scroll-snap-align:start}
+.srs-info {display:block;width:100%;text-align:left}
+.srs-cover {display:grid;place-items:center;aspect-ratio:9/16;background:var(--shadow-bg-soft);border-radius:10px;overflow:hidden;color:var(--shadow-text-secondary)}
+.srs-cover img {display:block;width:100%;height:100%;object-fit:cover;min-height:0}
+.srs-cover[data-chosen=true] {outline:3px solid var(--srs-violet);outline-offset:-3px}
+.srs-copy {display:block;min-width:0}
+.srs-copy strong {font-size:14px;font-weight:600;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-top:6px}
+.srs-details {display:grid;gap:3px;font-size:12px;opacity:.8;overflow-wrap:anywhere;margin-top:4px}
+.srs-page .srs-pick {position:absolute;top:0;right:0;display:grid;place-items:center;width:42px;height:42px}
+.srs-pick i {display:grid;place-items:center;background:#fff;border-radius:50%;width:28px;height:28px;color:#171721;box-shadow:0 1px 6px #15122922;font-size:14px}
+.srs-pick[aria-pressed=true] i {background:#8451de;color:white;outline:1.5px solid white}
+.srs-tabs {overflow-x:auto;gap:6px;scrollbar-width:none;margin-bottom:16px}
+.srs-page .srs-tabs button {flex:1 0 auto;padding:6px 9px;min-height:34px;background:transparent;white-space:nowrap;color:var(--shadow-text-primary);font-weight:500;border:1px solid var(--srs-line);font-size:13px}
+.srs-page .srs-tabs button[aria-pressed=true],.srs-modes button[aria-pressed=true] {background:var(--srs-chip);border-color:transparent}
+.srs-empty {display:grid;justify-items:center;gap:14px;padding:24px 0 30px;text-align:center}
+.srs-empty svg {color:var(--shadow-text-primary);opacity:.78}
+.srs-empty strong {font-size:18px}
+.srs-empty .srs-yellow {padding-inline:24px}
+.srs-shelf button>div:first-child {aspect-ratio:9/16}
+.srs-picker {padding-top:14px}
+.srs-search {border:1px solid var(--srs-line);border-radius:12px;padding-left:13px;gap:10px;margin-bottom:14px}
+.srs-search:focus-within {border-color:var(--srs-violet)}
+.srs-search input {flex:1;min-width:0;font-size:16px;color:inherit;background:transparent;outline:none;border:none;padding:9px 0}
+.srs-search button {width:42px;min-height:44px}
+.srs-search i {opacity:.72}
+.srs-modes {gap:3px}
+.srs-modes button {height:36px;width:36px;border-radius:9px}
+.srs-results-list {display:grid;gap:12px}
+.srs-list .srs-info {display:flex;align-items:center;gap:14px;padding-right:50px}
+.srs-list .srs-cover {width:68px;flex:none}
+.srs-list .srs-pick {top:50%;transform:translateY(-50%)}
+.srs-submit {position:sticky;bottom:0;padding:12px 0 max(12px,env(safe-area-inset-bottom));margin-top:14px;background:var(--shadow-bg-surface);z-index:2}
+.srs-submit .srs-yellow {width:100%;font-size:16px;min-height:46px}
+.srs-submit p {font-size:13px;margin-bottom:8px}
+.srs-more {width:100%;margin-top:16px}
+@media(max-width:380px){
+ .srs-main {padding-inline:10px}
+ .srs-tabs {gap:4px}
+ .srs-page .srs-tabs button {font-size:12px;padding-inline:6px}
+ .srs-actions button,.srs-copy strong {font-size:12px}
+ .srs-search input::placeholder {font-size:13px}
+ .srs-row h2,.srs-row select.srs-sort {font-size:17px}
+}
+
+.srs-notice {position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:150;
+ color:#fff;background:rgba(20,21,28,.95);border-radius:12px;padding:12px 18px;font-size:14px;
+ pointer-events:none;max-width:90%;text-align:center}
+.srs-notice i {margin-right:5px;color:#ffd500}
