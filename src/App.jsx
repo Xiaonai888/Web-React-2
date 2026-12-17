@@ -678,8 +678,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
   new URLSearchParams(location.search).get('source') === 'me'
 
   const shouldHideFooter =
-  location.pathname === '/seller/create' ||
-  /^\/seller\/store\/[^/]+\/?$/i.test(location.pathname) ||
+  /^\/seller(?:\/|$)/i.test(location.pathname) ||
   location.pathname === '/me/earnings' ||
   location.pathname.startsWith('/me/referral') ||
   hideFooterPaths.includes(location.pathname) ||
