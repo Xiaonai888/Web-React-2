@@ -8,7 +8,7 @@
 }
 html.dark .srs-page {--srs-soft:#252235;--srs-chip:#483563;--srs-line:#474956;--srs-violet:#bfa0ff}
 .srs-page>header>div,.srs-page>section,.srs-main {max-width:740px;margin-inline:auto}
-.srs-main {padding:0 14px 28px}
+.srs-main {padding:0 12px 28px}
 .srs-page>section {padding-inline:16px}
 .srs-page>section>div>span:first-child {background:var(--srs-soft)}
 .srs-page .srs-notifications>section {margin:0;border:0;background:none;box-shadow:none;border-radius:0}
@@ -31,18 +31,25 @@ html.dark .srs-page {--srs-soft:#252235;--srs-chip:#483563;--srs-line:#474956;--
 .srs-row h2,.srs-sort {font-size:19px;font-weight:750;line-height:1.5;letter-spacing:-.025em}
 .srs-row select {max-width:62%;text-overflow:ellipsis;background-color:var(--shadow-bg-surface);color:var(--shadow-text-primary)}
 .srs-row select.srs-sort {max-width:calc(100% - 90px);padding:0 5px 0 0;border:0}
-.srs-discover {border-radius:16px;background:var(--srs-soft);padding:10px 10px 14px;margin:0 -4px 20px}
-.srs-discover .srs-row {padding-inline:4px;margin-bottom:8px}
+.srs-discover {margin-bottom:24px}
+.srs-discover .srs-row {margin-bottom:10px}
 .srs-discover h2 {font-size:18px}
 .srs-discover h2 span {color:var(--srs-violet);font-size:22px;vertical-align:middle}
 .srs-discover .srs-row button {font-size:13px;font-weight:500;min-height:36px}
 .srs-discover .srs-row i {font-size:11px}
 .srs-rail,.srs-grid {display:grid;gap:16px 10px;grid-template-columns:repeat(3,minmax(0,1fr))}
-.srs-rail {grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:calc((100% - 20px)/3);overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
+.srs-rail {grid-template-columns:none;grid-auto-flow:column;column-gap:8px;grid-auto-columns:calc((100% - 16px)/3);overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x mandatory;scrollbar-width:none}
 .srs-rail::-webkit-scrollbar,.srs-tabs::-webkit-scrollbar {display:none}
 .srs-arrows {justify-content:center;gap:10px;padding-top:5px}
 .srs-arrows button {width:36px;height:30px;font-size:12px;border-radius:18px;background:var(--shadow-bg-surface)}
-@media(pointer:coarse){.srs-arrows{display:none}}
+@media(pointer:coarse),(min-width:768px){.srs-arrows{display:none}}
+@media(min-width:768px){
+ .srs-main {padding-inline:16px}
+ .srs-rail {column-gap:12px;grid-auto-columns:calc((100% - 60px)/6)}
+}
+.srs-rail .srs-cover {aspect-ratio:2/3;border-radius:8px}
+.srs-rail .srs-copy strong {display:block;margin-top:8px;white-space:nowrap;text-overflow:ellipsis}
+.srs-rail .srs-info[aria-expanded=true] strong {white-space:normal}
 .srs-item {position:relative;min-width:0;scroll-snap-align:start}
 .srs-info {display:block;width:100%;text-align:left}
 .srs-cover {display:grid;place-items:center;aspect-ratio:9/16;background:var(--shadow-bg-soft);border-radius:10px;overflow:hidden;color:var(--shadow-text-secondary)}
@@ -57,8 +64,10 @@ html.dark .srs-page {--srs-soft:#252235;--srs-chip:#483563;--srs-line:#474956;--
 .srs-tabs {overflow-x:auto;gap:6px;scrollbar-width:none;margin-bottom:16px}
 .srs-page .srs-tabs button {flex:1 0 auto;padding:6px 9px;min-height:34px;background:transparent;white-space:nowrap;color:var(--shadow-text-primary);font-weight:500;border:1px solid var(--srs-line);font-size:13px}
 .srs-page .srs-tabs button[aria-pressed=true],.srs-modes button[aria-pressed=true] {background:var(--srs-chip);border-color:transparent}
-.srs-empty {display:grid;justify-items:center;gap:14px;padding:24px 0 30px;text-align:center}
-.srs-empty svg {color:var(--shadow-text-primary);opacity:.78}
+.srs-empty {display:grid;justify-items:center;gap:12px;padding:16px 0 30px;text-align:center}
+.srs-page .srs-main:not(.srs-picker) .srs-tabs button[aria-pressed=true] {background:#ffd500;border-color:#ffd500;color:#161616}
+.srs-empty img {width:clamp(104px,32vw,128px);height:auto;object-fit:contain}
+.srs-switcher-layer {position:fixed;inset:0;z-index:240}
 .srs-empty strong {font-size:18px}
 .srs-empty .srs-yellow {padding-inline:24px}
 .srs-shelf button>div:first-child {aspect-ratio:9/16}
@@ -79,7 +88,6 @@ html.dark .srs-page {--srs-soft:#252235;--srs-chip:#483563;--srs-line:#474956;--
 .srs-submit p {font-size:13px;margin-bottom:8px}
 .srs-more {width:100%;margin-top:16px}
 @media(max-width:380px){
- .srs-main {padding-inline:10px}
  .srs-tabs {gap:4px}
  .srs-page .srs-tabs button {font-size:12px;padding-inline:6px}
  .srs-actions button,.srs-copy strong {font-size:12px}

@@ -35,6 +35,7 @@ function fromEarnings(state,accountId){
 function StoreSwitcher({accountId,close}) {
  const navigate=useNavigate()
  const {authorUnreadCount}=useAuthorPageNotifications()
+ const layer=useRef(null)
  const [reader,setReader]=useState(getActiveReaderUser)
  const [author,setAuthor]=useState(null)
  const [frame,setFrame]=useState('')
@@ -63,15 +64,39 @@ function StoreSwitcher({accountId,close}) {
   document.body.style.overflow='hidden'
   return ()=>{controller.abort();document.body.style.overflow=previous}
  },[accountId])
+ // The shared Me sheet is above the still-mounted Store menu.
+ useEffect(()=>{
+  const trigger=document.activeElement
+  const dialog=layer.current?.querySelector('[role="dialog"]')
+  const active=dialog?.querySelector('[aria-current="page"]')||dialog?.querySelector('button')
+  active?.focus({preventScroll:true})
+  return ()=>{if(trigger?.isConnected)trigger.focus({preventScroll:true})}
+ },[])
+ function showStoreLogoFallback(event){
+  const image=event.target
+  if(image.getAttribute('src')==='/assets/Icons/Logo Shadow 2.svg'){
+   image.src='/assets/Icons/Logo%20Shadow%202.webp'
+  }
+ }
+ function keepFocus(event){
+  if(event.key!=='Tab')return
+  const buttons=layer.current.querySelectorAll('[role="dialog"] button:not([disabled])')
+  const first=buttons[0],last=buttons[buttons.length-1]
+  if(!first)return
+  if(event.shiftKey && event.target===first){event.preventDefault();last.focus()}
+  if(!event.shiftKey && event.target===last){event.preventDefault();first.focus()}
+ }
  const go=path=>{close();navigate(path)}
- return <ProfileSwitcherSheet open activeProfile="seller" onClose={close}
+ return <div ref={layer} className="srs-switcher-layer" onKeyDown={keepFocus} onErrorCapture={showStoreLogoFallback}>
+  <ProfileSwitcherSheet open activeProfile="seller" onClose={close}
   displayName={reader?.name} avatarUrl={reader?.avatar_url||reader?.avatarUrl} frameUrl={frame}
   authorPage={author} showAuthorPage={!!author} authorNotificationCount={authorUnreadCount}
   onOwnAccount={()=>go('/me')} onAuthorPage={()=>go('/author/page')}
   onManageAccount={()=>go('/profile/settings?from=me-switcher')}/>
+ </div>
 }
 
-function ProfileOnlyStoreView({slug,context,onSwitchProfile}){
+function ProfileOnlyStoreView({slug,context,onSwitchProfile,switching}){
  const {t}=useDisplayTranslation(),tr=useSellerStoreText(),location=useLocation(),navigate=useNavigate()
  const [menu,setMenu]=useState(false)
  const close=useCallback(()=>setMenu(false),[])
@@ -94,7 +119,7 @@ function ProfileOnlyStoreView({slug,context,onSwitchProfile}){
      {store.bio&&<p className="app-title mt-3 whitespace-pre-wrap break-words text-sm">{store.bio}</p>}
      <p className="app-muted mt-4 border-t border-[var(--shadow-border)] pt-3 text-xs">{t('sellerProfileView.paused')}</p>
     </SurfaceCard>
-    <SellerStoreMenu open={menu} profileOnly owner store={store} onClose={close} onSwitchProfile={onSwitchProfile}/>
+    <SellerStoreMenu open={menu} switching={switching} profileOnly owner store={store} onClose={close} onSwitchProfile={onSwitchProfile}/>
    </>}
   </main>
  </PageShell>
@@ -120,7 +145,7 @@ export default function SellerStorePage({request,viewerKey,onReport,installed=fa
  const switchProfile=()=>{if(owner)setSwitching(true)}
  let page
  if(profileOnly){
-  page=<ProfileOnlyStoreView slug={slug} context={context} onSwitchProfile={switchProfile}/>
+  page=<ProfileOnlyStoreView slug={slug} context={context} onSwitchProfile={switchProfile} switching={switching}/>
  }else if(!slug||!api){
   page=<PageShell><PageErrorState title={tr('failed')}/></PageShell>
  }else if(picking&&context?.status==='loading'){
@@ -129,12 +154,12 @@ export default function SellerStorePage({request,viewerKey,onReport,installed=fa
   page=<StorePicker key={context.store.id} context={context} request={request}/>
  }else{
   page=<StoreView key={slug+':'+identity} slug={slug} api={api} request={request} viewerKey={identity} context={context}
-   owner={owner} onSwitchProfile={switchProfile} onReport={onReport} installed={installed}/>
+   owner={owner} onSwitchProfile={switchProfile} switching={switching} onReport={onReport} installed={installed}/>
  }
  return <>{page}{owner&&switching&&<StoreSwitcher accountId={context.accountId} close={()=>setSwitching(false)}/>}</>
 }
 
-function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,onReport,installed}){
+function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,switching,onReport,installed}){
  const tr=useSellerStoreText(),tx=usePickerText(),{t}=useDisplayTranslation()
  const location=useLocation(),navigate=useNavigate(),[menu,setMenu]=useState(false)
  const initial=useRef(readSellerStoreView(location.state,slug)),restored=useRef(false)
@@ -186,7 +211,7 @@ function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,onR
    onExplore={()=>navigate('/')} onInstall={!installed?()=>navigate('/install'):undefined}
    onReport={onReport?()=>onReport(slug):undefined} shareUrl={window.location.origin+sellerStorePath(slug)}
    onBack={earningsBack} backLabel={t('sellerProfileView.back')}/>
-  <SellerStoreMenu open={menu} owner={owner} store={store} onClose={close} onSwitchProfile={onSwitchProfile} onSelect={selectManagement}/>
+  <SellerStoreMenu open={menu} switching={switching} owner={owner} store={store} onClose={close} onSwitchProfile={onSwitchProfile} onSelect={selectManagement}/>
   <main className="srs-main">
    {owner&&<StoreActions key={context.store.id} request={request} context={context} onAdd={addBooks}
     onManage={()=>selectManagement('books')} onSaved={q.retry}/>}
