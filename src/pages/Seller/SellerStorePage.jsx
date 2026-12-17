@@ -3,6 +3,7 @@ import {useLocation,useNavigate,useParams} from 'react-router-dom'
 import {PageShell,PageHeader,SurfaceCard,PageLoadingState,PageErrorState} from '../../components/common/PagePrimitives'
 import SellerStoreHeader,{useSellerStoreText,SellerAvatar} from '../../components/seller/SellerStoreHeader.jsx'
 import SellerStoreMenu from '../../components/seller/SellerStoreMenu.jsx'
+import ReaderProfilePhotoSheet from '../../components/reader-profile/ReaderProfilePhotoSheet.jsx'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet.jsx'
 import {useAuthorPageNotifications} from '../../providers/AuthorPageNotificationProvider'
 import {API_BASE_URL,getAuthToken} from '../../config/api'
@@ -24,6 +25,136 @@ registerTranslationNamespace('sellerProfileView',{
  ja:{back:'戻る',store:'マイストア',paused:'ストアのプロフィールは準備できています。販売と作品管理はまだ利用できません。'},
  ko:{back:'뒤로',store:'내 스토어',paused:'스토어 프로필이 준비되었습니다. 판매 및 작품 관리는 아직 사용할 수 없습니다.'},
 })
+
+registerTranslationNamespace('sellerPhoto',{
+ en:{save:'Save',invalid:'Choose a JPEG, PNG or WebP image up to 5 MB.',failed:'Could not save the photo. Please try again.',off:'Store photo uploads are currently unavailable.',limit:'You can upload 10 photos in 24 hours.',saved:'Store photo updated'},
+ km:{save:'រក្សាទុក',invalid:'សូមជ្រើសរូប JPEG, PNG ឬ WebP ទំហំមិនលើសពី 5 MB។',failed:'រក្សាទុករូបមិនបាន។ សូមព្យាយាមម្ដងទៀត។',off:'ការបង្ហោះរូបហាងមិនទាន់អាចប្រើបានទេ។',limit:'អាចបង្ហោះរូបបាន ១០ ដងក្នុងរយៈពេល ២៤ ម៉ោង។',saved:'បានប្ដូររូបហាងរួចរាល់'},
+ zh:{save:'保存',invalid:'请选择不超过 5 MB 的 JPEG、PNG 或 WebP 图片。',failed:'保存失败，请重试。',off:'暂时无法上传店铺头像。',limit:'24 小时内最多上传 10 张照片。',saved:'店铺头像已更新'},
+ ja:{save:'保存',invalid:'5 MB 以下の JPEG、PNG、WebP 画像を選んでください。',failed:'保存できませんでした。もう一度お試しください。',off:'現在、店舗の写真はアップロードできません。',limit:'24 時間に 10 枚までアップロードできます。',saved:'店舗の写真を更新しました'},
+ ko:{save:'저장',invalid:'5 MB 이하의 JPEG, PNG 또는 WebP 이미지를 선택하세요.',failed:'사진을 저장하지 못했습니다. 다시 시도하세요.',off:'지금은 스토어 사진을 업로드할 수 없습니다.',limit:'24시간 동안 사진을 10장까지 업로드할 수 있습니다.',saved:'스토어 사진이 업데이트되었습니다'}
+})
+
+function photoUrl(value){
+ try{
+  if(typeof value!=='string'||value.length>2048)return ''
+  const url=new URL(value)
+  return url.protocol==='https:'&&!url.username&&!url.password&&!url.hash?url.href:''
+ }catch{return ''}
+}
+
+function StorePhoto({store,context,ready,onSaved}){
+ const {t}=useDisplayTranslation(),tr=useSellerStoreText()
+ const [sheet,setSheet]=useState(false),[view,setView]=useState('')
+ const [file,setFile]=useState(null),[preview,setPreview]=useState('')
+ const [busy,setBusy]=useState(false),[error,setError]=useState('')
+ const camera=useRef(null),album=useRef(null),dialog=useRef(null)
+ const pending=useRef(null),uploaded=useRef(null)
+ const src=photoUrl(store?.avatarUrl)
+ const title=t('readerProfilePhotoSheet.title')
+ const storeId=context.store.id
+ useEffect(()=>()=>pending.current?.abort(),[])
+ useEffect(()=>{
+  if(!file)return
+  const url=URL.createObjectURL(file)
+  setPreview(url)
+  return ()=>URL.revokeObjectURL(url)
+ },[file])
+ useEffect(()=>{
+  if(!view)return
+  const node=dialog.current,previous=document.body.style.overflow
+  node.showModal()
+  document.body.style.overflow='hidden'
+  return ()=>{node.close();document.body.style.overflow=previous}
+ },[view])
+ function close(){
+  if(pending.current)return
+  setView('');setFile(null);setPreview('');setError('');uploaded.current=null
+ }
+ function open(){
+  if(!ready&&!src){setView('off');return}
+  setSheet(true)
+ }
+ function select(action){
+  setSheet(false)
+  if(action==='view'&&src){setView('view');return}
+  if(!ready)return
+  if(action==='upload')camera.current?.click()
+  if(action==='choose')album.current?.click()
+ }
+ function choose(event){
+  const image=event.target.files?.[0]
+  event.target.value=''
+  if(!image||!ready)return
+  if(!['image/jpeg','image/png','image/webp'].includes(image.type)||image.size<16||image.size>5*1024*1024){
+   setView('invalid');return
+  }
+  setFile(image);setView('edit')
+ }
+ async function save(){
+  if(!ready||!file||pending.current)return
+  const controller=new AbortController(),signal=controller.signal
+  pending.current=controller
+  setBusy(true);setError('')
+  try{
+   if(!uploaded.current){
+    const {uploadSellerAvatar}=await import('../../services/sellerAvatarUpload.js')
+    if(signal.aborted)return
+    const url=await uploadSellerAvatar({file,signal,ready})
+    if(signal.aborted||!photoUrl(url))throw new Error('SELLER_INVALID_AVATAR')
+    uploaded.current=url
+   }
+   // The existing PUT requires all three fields. Re-read the owner profile
+   // to avoid replacing a name or bio edited since this screen was opened.
+   const latest=await context.api.overview(signal)
+   const current=latest?.store
+   if(signal.aborted||current?.status!=='active'||current.id!==storeId)throw new Error('SELLER_FORBIDDEN')
+   const updated=await context.api.updateStore(storeId,{
+    name:current.name,bio:current.bio??'',avatarUrl:uploaded.current
+   },signal)
+   if(signal.aborted||updated?.id!==storeId||updated.avatarUrl!==uploaded.current)throw new Error('SELLER_UPDATE_FAILED')
+   pending.current=null
+   close()
+   onSaved()
+  }catch(e){
+   if(!signal.aborted){
+    const code=e?.code||e?.message
+    setError(code==='SELLER_AVATAR_RATE_LIMIT'?'limit':code==='SELLER_INVALID_AVATAR'?'invalid':
+     ['DIRECT_UPLOAD_CATEGORY_DENIED','DIRECT_UPLOAD_NOT_ENABLED','SELLER_AVATAR_NOT_READY'].includes(code)?'off':'failed')
+   }
+  }finally{
+   if(pending.current===controller)pending.current=null
+   if(!signal.aborted)setBusy(false)
+  }
+ }
+ return <>
+  <button type="button" aria-label={title} aria-haspopup="dialog" className="srs-camera" onClick={open}>
+   <SellerAvatar store={store} size="h-16 w-16"/>
+   <span aria-hidden="true"><i className="fa-solid fa-camera"/></span>
+  </button>
+  <input type="file" hidden ref={camera} accept="image/jpeg,image/png,image/webp" capture="user" onChange={choose}/>
+  <input type="file" hidden ref={album} accept="image/jpeg,image/png,image/webp" onChange={choose}/>
+  <ReaderProfilePhotoSheet open={sheet} onClose={()=>setSheet(false)} onSelect={select}
+   enabledActions={[...(ready?['upload','choose']:[]),...(src?['view']:[])]}/>
+  {view&&<dialog ref={dialog} className="srs-photo-dialog" aria-label={title}
+   onCancel={event=>{event.preventDefault();close()}} onClick={event=>{if(event.target===dialog.current)close()}}>
+   <div>
+    <strong>{title}</strong>
+    {view==='view'&&src&&<img src={src} alt={store.name} onError={()=>setError('failed')}/>}
+    {view==='edit'&&preview&&<img className="srs-photo-preview" src={preview} alt={title}
+     onError={()=>setError('invalid')}/>}
+    {(view==='off'||view==='invalid')&&<p role="status">{t('sellerPhoto.'+view)}</p>}
+    {error&&<p role="alert" className="app-danger">{t('sellerPhoto.'+error)}</p>}
+    <div className="srs-photo-actions">
+     <button type="button" className="srs-secondary" disabled={busy} onClick={close}>{tr('close')}</button>
+     {view==='edit'&&<button type="button" className="srs-yellow"
+       disabled={!ready||!preview||busy||error==='invalid'||error==='limit'||error==='off'} onClick={save}>
+      {busy?tr('loading'):t('sellerPhoto.save')}
+     </button>}
+    </div>
+   </div>
+  </dialog>}
+ </>
+}
 
 // Router state is only a local navigation hint, never proof of ownership.
 function fromEarnings(state,accountId){
@@ -126,7 +257,7 @@ function ProfileOnlyStoreView({slug,context,onSwitchProfile,switching}){
 }
 
 const managementPaths={books:'/seller/manage/books',categories:'/seller/manage/categories',finance:'/seller/manage/finance',settings:'/seller/manage/settings'}
-export default function SellerStorePage({request,viewerKey,onReport,installed=false,enabled=false,profileOnly=false}={}){
+export default function SellerStorePage({request,viewerKey,onReport,avatarReady=false,installed=false,enabled=false,profileOnly=false}={}){
  const {slug:raw}=useParams(),context=useSellerStore(),tr=useSellerStoreText(),location=useLocation()
  const [switching,setSwitching]=useState(false)
  const publicApi=useMemo(()=>typeof request==='function'?createSellerApi(request):null,[request])
@@ -154,18 +285,29 @@ export default function SellerStorePage({request,viewerKey,onReport,installed=fa
   page=<StorePicker key={context.store.id} context={context} request={request}/>
  }else{
   page=<StoreView key={slug+':'+identity} slug={slug} api={api} request={request} viewerKey={identity} context={context}
-   owner={owner} onSwitchProfile={switchProfile} switching={switching} onReport={onReport} installed={installed}/>
+   owner={owner} onSwitchProfile={switchProfile} switching={switching} avatarReady={avatarReady===true} onReport={onReport} installed={installed}/>
  }
  return <>{page}{owner&&switching&&<StoreSwitcher accountId={context.accountId} close={()=>setSwitching(false)}/>}</>
 }
 
-function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,switching,onReport,installed}){
+function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,switching,avatarReady,onReport,installed}){
  const tr=useSellerStoreText(),tx=usePickerText(),{t}=useDisplayTranslation()
  const location=useLocation(),navigate=useNavigate(),[menu,setMenu]=useState(false)
  const initial=useRef(readSellerStoreView(location.state,slug)),restored=useRef(false)
  const q=useSellerStorefront({api,slug,viewerKey,initialView:initial.current})
  const [kind,setKind]=useState(()=>['novel','manga','chat_story'].includes(location.state?.shelfKind)?location.state.shelfKind:'all')
  const [last,setLast]=useState(null)
+ const [photoSaved,setPhotoSaved]=useState(false)
+ useEffect(()=>{
+  if(!photoSaved)return
+  const timer=setTimeout(()=>setPhotoSaved(false),2300)
+  return ()=>clearTimeout(timer)
+ },[photoSaved])
+ function refreshPhoto(){
+  setPhotoSaved(true)
+  q.retry()
+  void context.refresh()
+ }
  const store=q.data?.store||last?.store||(owner?context.store:null)
  const earningsBack=owner&&fromEarnings(location.state,context?.accountId)?()=>navigate('/me/earnings',{replace:true}):undefined
  const close=useCallback(()=>setMenu(false),[])
@@ -205,7 +347,9 @@ function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,swi
   if(q.filter.category!==category)q.setCategory(category)
  }
  return <PageShell className="app-page srs-page">
-  <SellerStoreHeader owner={owner} store={store} bookCount={q.data?.bookCount??last?.bookCount??context?.bookCount}
+  {photoSaved&&<div role="status" className="srs-notice">{t('sellerPhoto.saved')}</div>}
+  <SellerStoreHeader photo={owner&&<StorePhoto key={context.store.id} store={store} context={context} ready={avatarReady} onSaved={refreshPhoto}/>}
+   owner={owner} store={store} bookCount={q.data?.bookCount??last?.bookCount??context?.bookCount}
    keyword={q.keyword} onKeyword={q.setKeyword} language={q.filter.language} onLanguage={q.setLanguage}
    onMenu={()=>{setMenu(true);void context.refreshNotificationCount?.()}} onSwitchProfile={onSwitchProfile}
    onExplore={()=>navigate('/')} onInstall={!installed?()=>navigate('/install'):undefined}
