@@ -3,6 +3,7 @@ import {
   CircleMinus,
   CirclePlus,
   Link2,
+  Repeat2,
   Share2,
   TriangleAlert,
   VolumeX,
@@ -1990,13 +1991,20 @@ const storyTextLayers = Array.isArray(rawTextStyle?.layers)
                           media_url: story.media_url,
                           expires_at: story.expires_at,
                           text_overlay: story.text_overlay || story.caption || '',
+                          text_overlay_style: story.text_overlay_style || null,
+                          alt_text: story.alt_text || '',
+                          mention_username: story.mention_username || '',
+                          mention_target_type: story.mention_target_type || null,
+                          mention_target_id: story.mention_target_id || null,
+                          link_url: story.link_url || '',
                           creator_name: creator.name || 'Shadow creator',
+                          creator_username: creator.username || '',
                         },
                       },
                     })}
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3a3a3c] text-white/95 transition active:scale-95"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#3a3a3c] text-white/95 transition active:scale-95"
                   >
-                    <i className="fa-solid fa-retweet text-[18px]" aria-hidden="true" />
+                    <Repeat2 size={19} strokeWidth={2} aria-hidden="true" />
                   </button>
 
                   {story.allow_messages !== false ? (
