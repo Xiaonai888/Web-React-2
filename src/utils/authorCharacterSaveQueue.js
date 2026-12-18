@@ -3,6 +3,7 @@ import { getReaderSessionIdentity, isActiveReaderSession } from './readerActiveA
 import { subscribeReaderAccountChanges } from './readerAccountSessionManager'
 import { CHARACTER_FIELDS, CHARACTER_POLICY } from './authorCharacterRules'
 import { consentFields } from './authorCharacterSeoConsent.mjs'
+import { profileRelationshipDraftFields } from './authorCharacterProfileRelationships.mjs'
 import { uploadCharacterImage } from './authorCharacterMedia'
 import { requestUploadStoragePersistence } from './uploadQueueDB'
 import { saveAuthorCharacter } from '../services/authorCharacter.service'
@@ -74,14 +75,14 @@ function all(owner) {
   return tx(['jobs'], 'readonly', (t, set) => { const r = t.objectStore('jobs').index('owner').getAll(owner); r.onsuccess = () => set(r.result || []) })
 }
 const draftId = (owner, target) => `${owner}:${target || 'new'}`
-function cleanFields(value) {
-  return { ...Object.fromEntries(Object.keys(CHARACTER_FIELDS).map(k => [k, String(value?.[k] ?? '')])), visibility: value?.visibility === 'public' ? 'public' : 'private', ...consentFields(value), ...(value?.related_story_id === null || typeof value?.related_story_id === 'string' ? { related_story_id: value.related_story_id } : {}) }
+function cleanFields(value, target) {
+  return { ...Object.fromEntries(Object.keys(CHARACTER_FIELDS).map(k => [k, String(value?.[k] ?? '')])), visibility: value?.visibility === 'public' ? 'public' : 'private', ...consentFields(value), ...profileRelationshipDraftFields(value,{sourceId:target}), ...(value?.related_story_id === null || typeof value?.related_story_id === 'string' ? { related_story_id: value.related_story_id } : {}) }
 }
 function cleanImage(item) {
   return { url: item?.file ? '' : stableRef(item?.url), file: item?.file || null, prepared: Boolean(item?.file && item.prepared), uploadedRef: '', uploadedAt: 0 }
 }
-function snapshot(value, profile, gallery) {
-  return { fields: cleanFields(value), images: [cleanImage(profile), ...gallery.slice(0, CHARACTER_POLICY.galleryLimit).map(cleanImage)] }
+function snapshot(value, profile, gallery, target) {
+  return { fields: cleanFields(value,target), images: [cleanImage(profile), ...gallery.slice(0, CHARACTER_POLICY.galleryLimit).map(cleanImage)] }
 }
 export async function readCharacterDraft(token, target) {
   const owner = activeOwner(token)
@@ -91,7 +92,7 @@ export async function readCharacterDraft(token, target) {
 }
 export async function writeCharacterDraft(token, target, value, profile, gallery) {
   const owner = activeOwner(token)
-  const record = { id: draftId(owner, target), owner, ...snapshot(value, profile, gallery), updatedAt: Date.now() }
+  const record = { id: draftId(owner, target), owner, ...snapshot(value, profile, gallery,target), updatedAt: Date.now() }
   await tx(['drafts'], 'readwrite', t => t.objectStore('drafts').put(record))
 }
 export async function discardCharacterDraft(token, target) {
@@ -100,7 +101,7 @@ export async function discardCharacterDraft(token, target) {
 }
 function makeJob(token, target, value, profile, gallery, id) {
   const owner = activeOwner(token)
-  const job = { id: id || crypto.randomUUID(), owner, target: target || null, ...snapshot(value, profile, gallery), status: 'queued', retryAt: 0, attempts: 0, createdAt: Date.now(), leaseId: '', leaseUntil: 0, saveAttempted: false, refreshedMedia: false }
+  const job = { id: id || crypto.randomUUID(), owner, target: target || null, ...snapshot(value, profile, gallery,target), status: 'queued', retryAt: 0, attempts: 0, createdAt: Date.now(), leaseId: '', leaseUntil: 0, saveAttempted: false, refreshedMedia: false }
   if (!job.fields.name.trim() || (!job.images[0].file && !job.images[0].url)) throw errorWith('CHARACTER_INVALID_DRAFT', 400)
   return job
 }
