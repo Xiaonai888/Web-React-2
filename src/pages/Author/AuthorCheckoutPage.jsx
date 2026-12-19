@@ -6,6 +6,7 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { invalidatePurchasedPdfCache } from '../../utils/purchasedPdfProtectionCache.js'
 import PaymentProfileModal from '../../components/Wallet/PaymentProfileModal'
 import { AuthorAbaPaymentPopup, useAuthorAbaPayment, prepareAbaOrder, reserveAbaTab, closeAbaTab, isAbaOrder } from '../../components/Shop/AuthorAbaPayment'
+import { isAbaPopupDismissed } from '../../components/Shop/authorAbaPaymentSession'
 import DiscoverPromotionExpiryNotice, { discoverPromotionExpiryMessage, hasExpiredDiscoverPromotion, isExpiredDiscoverPromotion, useDiscoverPromotionExpiry } from '../../components/discover/DiscoverPromotionExpiryNotice'
 
 registerTranslationNamespace('authorCheckout', {
@@ -1090,6 +1091,9 @@ useEffect(() => {
       const orderId = String(saved?.order?.order_id || '').trim()
       if (resumeAuthorPaymentId && orderId !== resumeAuthorPaymentId) return
       if (verifiedOrderId === orderId) return
+      // Dismissed ABA orders stay saved for explicit status checks and server callbacks,
+      // without continuing the checkout's automatic polling or opening the popup.
+      if (!manual && isAbaOrder(saved?.order) && isAbaPopupDismissed(orderId)) return
       const createdAt = Date.parse(saved?.created_at || '')
       const token = getReaderToken()
       if (!orderId || !token || !Number.isFinite(createdAt)) return
@@ -1134,6 +1138,10 @@ if (
         if (!hasBook && !confirmedPdfPurchase) return
         if (getReaderToken() !== token) return
         aba.sync({ ...order, items: orderItems }, saved)
+        // A status request already in flight can finish. Do not start a new
+        // unpaid recovery request after the customer has dismissed the popup.
+        if (!manual && isAbaOrder(saved.order) && isAbaPopupDismissed(orderId) &&
+          String(order.payment_status || '').toLowerCase() !== 'paid' && !order.paid_at) return
 
         if (
           confirmedPdfPurchase &&
@@ -2194,3 +2202,4 @@ window.dispatchEvent(
     </div>
   )
 }
+
