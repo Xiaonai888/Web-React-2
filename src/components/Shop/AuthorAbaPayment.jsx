@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import { getDisplayLanguageId } from '../../utils/displayLanguage'
+import { getAbaPopupDeadline as deadline, isAbaPopupDismissed, setAbaPopupDismissed, isAbaPopupExpired } from './authorAbaPaymentSession'
 
 const KEY = 'shadow_author_current_order_payment'
 const SEEN = 'shadow_author_checkout_success_seen_v1'
-const WINDOW_MS = 15 * 60 * 1000
 const METHOD = new Set([
   'aba',
   'aba_payway',
@@ -22,7 +22,17 @@ const COPY = {
   ko: { title: '결제 확인', help: '결제 후 여기로 돌아오세요. 중복 결제하지 마세요.', waiting: '결제 대기 중', checking: '결제 확인 중', expired: '결제 시간이 종료되었습니다. 기존 결제를 먼저 확인하세요.', product: '책 제목', pdf: 'PDF 도서', book: '종이책', time: '남은 시간', amount: '금액', delivery: '배송비', method: '결제 방법', resume: '결제 계속하기', check: '상태 확인', close: '닫기', confirm: '아직 결제하지 않은 경우에만 계속하세요. ABA로 이동할까요?', unavailable: '주문을 확인할 수 없습니다. 결제 상태를 먼저 확인하세요.', blocked: 'ABA를 열 수 없습니다. 미결제 상태에서 계속하기를 선택하세요.', status: '결제 상태', author: '작가', order: '주문 번호' },
   ja: { title: '支払い確認', help: '支払い完了後にここへ戻ってください。二重払いしないでください。', waiting: 'お支払い待ち', checking: 'お支払い確認中', expired: '支払い期限が終了しました。以前の支払いをご確認ください。', product: '書籍名', pdf: 'PDF 書籍', book: '紙の書籍', time: '残り時間', amount: '金額', delivery: '配送料', method: '支払い方法', resume: '支払いを続ける', check: '状況を確認', close: '閉じる', confirm: '未払いの場合のみ続けてください。ABAに進みますか？', unavailable: '注文を確認できません。支払い状況をご確認ください。', blocked: 'ABAを開けませんでした。未払いの場合は支払いを続けてください。', status: '支払い状況', author: '著者', order: '注文番号' },
 }
-const labels = () => COPY[getDisplayLanguageId()] || COPY.en
+const DISMISS_COPY = {
+  en: { cancel: 'Cancel Payment', cancelTitle: 'Cancel this payment session?', cancelHelp: 'Only cancel if you have not paid. This closes the payment window; any payment already sent will still need verification.', keep: 'Keep Payment', cancelled: 'Payment window closed.', timedOut: 'Payment session expired.' },
+  km: { cancel: 'បោះបង់ការទូទាត់', cancelTitle: 'បោះបង់ការទូទាត់នេះ?', cancelHelp: 'សូមបោះបង់តែបើមិនទាន់បង់ប្រាក់។ ប្រសិនបើបានបង់រួច ប្រព័ន្ធនៅតែត្រូវផ្ទៀងផ្ទាត់ប្រាក់នោះ។', keep: 'បន្តការទូទាត់', cancelled: 'បានបិទផ្ទាំងទូទាត់។', timedOut: 'ផុតពេលទូទាត់។' },
+  zh: { cancel: '取消付款', cancelTitle: '取消本次付款窗口？', cancelHelp: '仅在尚未付款时取消。窗口将关闭，已发送的付款仍需核实。', keep: '继续付款', cancelled: '付款窗口已关闭。', timedOut: '付款时间已结束。' },
+  ko: { cancel: '결제 취소', cancelTitle: '이번 결제 창을 닫을까요?', cancelHelp: '아직 결제하지 않은 경우에만 취소하세요. 이미 보낸 결제는 계속 확인해야 합니다.', keep: '결제 유지', cancelled: '결제 창이 닫혔습니다.', timedOut: '결제 시간이 종료되었습니다.' },
+  ja: { cancel: '支払いをキャンセル', cancelTitle: '今回の支払い画面を閉じますか？', cancelHelp: '未払いの場合のみキャンセルしてください。送金済みの支払いは引き続き確認が必要です。', keep: '支払いを続ける', cancelled: '支払い画面を閉じました。', timedOut: '支払い期限が終了しました。' },
+}
+const labels = () => {
+  const language = getDisplayLanguageId()
+  return { ...(COPY[language] || COPY.en), ...(DISMISS_COPY[language] || DISMISS_COPY.en) }
+}
 const idOf = o => String(o?.order_id || '')
 const typeOf = i => String(i?.product_type || i?.type || '').toLowerCase()
 const isPdf = o => Array.isArray(o?.items) && o.items.length > 0 && o.items.every(i => typeOf(i) === 'pdf')
@@ -36,11 +46,6 @@ function readRecord() {
 }
 function unseen(o) {
   return idOf(o) && localStorage.getItem(SEEN) !== idOf(o)
-}
-function deadline(o) {
-  const a = Date.parse(o?.created_at || '')
-  const b = Date.parse(o?.expires_at || '')
-  return Math.min(Number.isFinite(a) ? a + WINDOW_MS : Infinity, Number.isFinite(b) ? b : Infinity)
 }
 function canPay(o, now = Date.now()) {
   const end = deadline(o)
@@ -102,8 +107,12 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
   const [blocked, setBlocked] = useState(() => Boolean(resume?.orderId || (isAbaOrder(readRecord()?.order) && unseen(readRecord()?.order))))
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [expiredStatusView, setExpiredStatusView] = useState('')
   const ref = useRef(null)
   const dismissed = useRef('')
+  const restoringOrder = useRef('')
+  const sessionGeneration = useRef(0)
   const retired = useRef(new Set())
   const paymentTab = useRef(null)
   const inFlight = useRef(false)
@@ -113,6 +122,12 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
   const resumeId = String(resume?.orderId || '')
   const resumeProductId = String(resume?.productId || '')
   const copy = labels()
+  const isDismissed = id => Boolean(id && (dismissed.current === id || isAbaPopupDismissed(id)))
+  useEffect(() => {
+    if (!notice) return undefined
+    const timer = window.setTimeout(() => setNotice(''), 2500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   function requestCheck() {
     if (!ref.current) {
       const saved = readRecord()
@@ -129,6 +144,9 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
     const target = String(id || '')
     if (idOf(ref.current) && idOf(ref.current) !== target) return
     if (target) retired.current.add(target)
+    sessionGeneration.current += 1
+    setExpiredStatusView('')
+    setNotice('')
     ref.current = null
     paymentTab.current = null
     setOrder(null)
@@ -168,16 +186,18 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
     ref.current = next
     setOrder(next)
     setBlocked(true)
-    if (dismissed.current !== id) setOpen(true)
+    if (!isDismissed(id)) setOpen(true)
     localStorage.setItem(KEY, JSON.stringify({ ...current, order: next }))
   }
 
   async function restoreOrder(id, productId = '', method = '') {
     const token = getToken()
-    if (!id || !token) { setOpen(true); setMessage(copy.unavailable); return }
+    if (!id || !token) { if (!isDismissed(String(id || ''))) setOpen(true); setMessage(copy.unavailable); return }
     if (restoring.current || retired.current.has(String(id))) return
     restoring.current = true
-    tokenRef.current = token; setBlocked(true); setOpen(true); setMessage('')
+    restoringOrder.current = String(id)
+    tokenRef.current = token; setBlocked(true); setMessage('')
+    if (!isDismissed(String(id))) setOpen(true)
     try {
       const response = await fetch(`${apiUrl}/api/author-store/orders/status/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
       const data = await response.json().catch(() => ({}))
@@ -190,16 +210,17 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
       if (!unseen(next)) { finish(id); if (resumeId === String(id)) navigate('/store', { replace: true }); return }
       // Restore from the authenticated backend, not from unverified route state.
       localStorage.setItem(KEY, JSON.stringify({ ...(idOf(prior?.order) === String(id) ? prior : {}), order: next, created_at: next.created_at || (idOf(prior?.order) === String(id) ? prior.created_at : null) || new Date().toISOString(), return_path: (idOf(prior?.order) === String(id) ? prior.return_path : null) || '/store', checkout_items: next.items.map(i => ({ id: i.product_id || i.id, quantity: i.quantity || 1 })) }))
-      dismissed.current = ''; sync(next, readRecord());
-      if (!retired.current.has(String(id))) requestCheck()
+      sync(next, readRecord())
+      if (!retired.current.has(String(id)) && !isDismissed(String(id))) requestCheck()
     } catch (error) { if (alive.current) setMessage(error.message || copy.unavailable) }
-    finally { restoring.current = false }
+    finally { restoring.current = false; restoringOrder.current = '' }
   }
   useEffect(() => {
     alive.current = true
     const saved = readRecord()
-    if (resumeId) void restoreOrder(resumeId, resumeProductId, resume?.paymentMethod || '')
-    else if (saved?.order && unseen(saved.order) && (isAbaOrder(saved.order) || !saved.order.payment_method)) {
+    if (resumeId) {
+      if (!isDismissed(resumeId)) void restoreOrder(resumeId, resumeProductId, resume?.paymentMethod || '')
+    } else if (saved?.order && unseen(saved.order) && !isDismissed(idOf(saved.order)) && (isAbaOrder(saved.order) || !saved.order.payment_method)) {
       // Restore only from authenticated backend status, including legacy orders.
       void restoreOrder(idOf(saved.order))
     }
@@ -208,19 +229,57 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
 
   function showCreated(next, tab) {
     tokenRef.current = getToken(); dismissed.current = ''; ref.current = next
+    sessionGeneration.current += 1
+    setAbaPopupDismissed(idOf(next), false)
+    setExpiredStatusView('')
+    setNotice('')
     retired.current.delete(idOf(next))
     setOrder(next); setOpen(true); setBlocked(true); setMessage('')
     const url = safeLink(next)
     if (!tab || !url || !canPay(next)) { setMessage(copy.blocked); return false }
     try { tab.location.replace(url); paymentTab.current = tab; return true } catch { setMessage(copy.blocked); return false }
   }
-  function show() { dismissed.current = ''; setOpen(true); setMessage(''); requestCheck() }
-  function close() { dismissed.current = idOf(ref.current); setOpen(false) }
+  function show() {
+    const saved = readRecord()?.order
+    const target = idOf(ref.current) || resumeId || idOf(saved)
+    // A deliberate status request can reopen an expired order, without enabling payment.
+    const known = idOf(ref.current) === target ? ref.current : idOf(saved) === target ? saved : null
+    setExpiredStatusView(isAbaPopupExpired(known) ? target : '')
+    dismissed.current = ''
+    setAbaPopupDismissed(target, false)
+    setNotice('')
+    setOpen(true); setMessage(''); requestCheck()
+  }
+  function close(reason = 'close') {
+    const target = idOf(ref.current) || restoringOrder.current || resumeId || idOf(readRecord()?.order)
+    dismissed.current = target
+    setAbaPopupDismissed(target, true)
+    sessionGeneration.current += 1
+    setOpen(false)
+    setExpiredStatusView('')
+    setMessage('')
+    if (reason === 'expired') setNotice(copy.timedOut)
+    if (reason === 'cancel') {
+      // The shared ABA link and backend order are not cancelled here.
+      // Keep the order recoverable if the customer already sent money.
+      closeAbaTab(paymentTab.current)
+      paymentTab.current = null
+      setNotice(copy.cancelled)
+    }
+  }
+  function cancel() { close('cancel') }
+  function expire(expectedId) {
+    const target = idOf(ref.current) || restoringOrder.current || resumeId || idOf(readRecord()?.order)
+    if (target === expectedId && !isDismissed(target)) close('expired')
+  }
   async function continuePayment() {
     const previous = ref.current
     if (inFlight.current || !canPay(previous) || !window.confirm(copy.confirm)) return
     const token = getToken(); const id = idOf(previous)
     if (!token || token !== tokenRef.current) return
+    const generation = sessionGeneration.current
+    const stillOpen = () => alive.current && sessionGeneration.current === generation &&
+      !isDismissed(id) && idOf(ref.current) === id
     inFlight.current = true; setBusy(true); setMessage('')
     const existingTab = paymentTab.current
     const tab = existingTab && !existingTab.closed ? existingTab : reserveAbaTab()
@@ -228,25 +287,27 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
     try {
       const res = await fetch(`${apiUrl}/api/author-store/orders/status/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok || data.ok === false || idOf(data.order) !== id || getToken() !== token || !alive.current) throw new Error(copy.unavailable)
+      if (!res.ok || data.ok === false || idOf(data.order) !== id || getToken() !== token || !stillOpen()) throw new Error(copy.unavailable)
       const next = { ...previous, ...data.order, payment_method: data.order.payment_method || previous.payment_method }
       if (!PENDING.has(statusOf(data.order))) throw new Error(copy.unavailable)
       // A previously paid or ambiguous order must never open the shared link.
       if (!canPay(next) || !Array.isArray(next.items) || !next.items.length) throw new Error(copy.unavailable)
       const pdf = isPdf(next)
       const rules = await loadCountrySettings({ force: true })
+      if (!stillOpen()) return
       const bookAllowed = rules?.country === 'KH' || (rules?.countryPolicyEnabled === true && rules?.hasException === true && getCountryFeature(rules, 'physicalBooks', false) === true)
       if (rules?.countryVerified !== true || (pdf ? getCountryFeature(rules, 'pdfPayway', false) !== true : !bookAllowed || (rules.countryPolicyEnabled === true && getCountryFeature(rules, 'payway', false) !== true))) throw new Error(copy.unavailable)
       if (pdf) {
         const check = await fetch(`${apiUrl}/api/author-store/orders/${encodeURIComponent(id)}/recheck-pdf-payment`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
         const result = await check.json().catch(() => ({}))
+        if (!stillOpen()) return
         if (!check.ok || result.state !== 'checking_payment') throw new Error(copy.unavailable)
       }
       // Fetch again after country/recovery checks to reduce stale-status races.
       const finalResponse = await fetch(`${apiUrl}/api/author-store/orders/status/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' })
       const finalData = await finalResponse.json().catch(() => ({}))
       const verified = finalData.order
-      if (!finalResponse.ok || finalData.ok === false || idOf(verified) !== id || !canPay(verified) || !canPay(ref.current) || idOf(ref.current) !== id || idOf(readRecord()?.order) !== id || getToken() !== token || !alive.current) throw new Error(copy.unavailable)
+      if (!finalResponse.ok || finalData.ok === false || idOf(verified) !== id || !canPay(verified) || !canPay(ref.current) || idOf(ref.current) !== id || idOf(readRecord()?.order) !== id || getToken() !== token || !stillOpen()) throw new Error(copy.unavailable)
       const url = safeLink(verified)
       if (!tab || !url) throw new Error(copy.blocked)
       // Reuse an existing ABA tab instead of opening a second payment tab.
@@ -254,14 +315,39 @@ export function useAuthorAbaPayment({ apiUrl, getToken, resume }) {
       else tab.location.replace(url)
       paymentTab.current = tab
       opened = true
-    } catch (error) { if (alive.current) { setMessage(error.message || copy.unavailable); requestCheck() } }
+    } catch (error) { if (stillOpen()) { setMessage(error.message || copy.unavailable); requestCheck() } }
     finally { if (!opened && tab !== existingTab) closeAbaTab(tab); inFlight.current = false; if (alive.current) setBusy(false) }
   }
-  return { order, open, blocked, busy, message, copy, sync, finish, restoreOrder, showCreated, show, close, continuePayment, requestCheck }
+  // During a slow restore, the saved deadline can still close the UI. It is
+  // never used as payment proof or to enable the ABA link.
+  const savedOrder = open ? readRecord()?.order : null
+  const popupOrderId = idOf(order) || restoringOrder.current || resumeId || idOf(savedOrder)
+  const popupDeadline = deadline(order || (idOf(savedOrder) === popupOrderId ? savedOrder : null))
+  return { order, open, blocked, busy, message, notice, expiredStatusView, popupOrderId, popupDeadline, copy, sync, finish, restoreOrder, showCreated, show, close, cancel, expire, continuePayment, requestCheck }
 }
 
 export function AuthorAbaPaymentPopup({ payment, checking = false, checkMessage = '' }) {
   const [now, setNow] = useState(Date.now())
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const id = payment.popupOrderId
+  const end = payment.popupDeadline
+  // Use the real clock, not a countdown that can pause in background tabs.
+  useEffect(() => {
+    if (!payment.open || !id || !Number.isFinite(end) || payment.expiredStatusView === id) return undefined
+    const checkExpiry = () => { if (Date.now() >= end) payment.expire(id) }
+    checkExpiry()
+    const timer = window.setTimeout(checkExpiry, Math.min(2147483647, Math.max(0, end - Date.now())))
+    window.addEventListener('focus', checkExpiry)
+    window.addEventListener('pageshow', checkExpiry)
+    document.addEventListener('visibilitychange', checkExpiry)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', checkExpiry)
+      window.removeEventListener('pageshow', checkExpiry)
+      document.removeEventListener('visibilitychange', checkExpiry)
+    }
+  }, [payment.open, id, end, payment.expiredStatusView])
+  useEffect(() => { setConfirmCancel(false) }, [payment.open, id])
   useEffect(() => {
     if (!payment.open) return undefined
     setNow(Date.now())
@@ -270,18 +356,22 @@ export function AuthorAbaPaymentPopup({ payment, checking = false, checkMessage 
     document.body.style.overflow = 'hidden'
     return () => { window.clearInterval(timer); document.body.style.overflow = before }
   }, [payment.open])
-  if (!payment.open) return null
+  if (!payment.open) return payment.notice ? createPortal(
+    <div role="status" className="pointer-events-none fixed inset-0 z-[1000000] flex items-center justify-center px-6">
+      <div className="rounded-2xl bg-[var(--shadow-text-primary)] px-5 py-3 text-center text-sm font-bold text-[var(--shadow-bg-surface)] shadow-xl">{payment.notice}</div>
+    </div>, document.body) : null
   const o = payment.order
   const c = payment.copy
-  const active = canPay(o, now)
-  const remaining = deadline(o) - now
+  const active = canPay(o, Math.max(now, Date.now()))
+  const canCancel = Boolean(o && PENDING.has(statusOf(o)) && !o.paid_at && !terminalUnpaid(o) && orderStatusOf(o) === 'waiting_payment')
+  const remaining = deadline(o) - Math.max(now, Date.now())
   const amount = o?.total_usd ?? o?.total_amount ?? o?.total ?? o?.amount_usd
   const delivery = o?.delivery_fee_usd ?? o?.delivery_fee
   const disabled = checking || payment.busy
   return createPortal(
     <div className="fixed inset-0 z-[1000000] flex items-end justify-center bg-black/60 px-4 pb-4 sm:items-center sm:pb-0" role="dialog" aria-modal="true" aria-labelledby="author-aba-payment-title">
       <div className="max-h-[92vh] w-full max-w-[460px] overflow-y-auto rounded-[28px] bg-[var(--shadow-bg-surface)] p-5 text-[var(--shadow-text-primary)] shadow-2xl">
-        <div className="flex items-start justify-between gap-3"><div><h2 id="author-aba-payment-title" className="text-[20px] font-black">{c.title}</h2><p className="mt-1 text-[12px] text-[var(--shadow-text-secondary)]">{c.help}</p></div><button type="button" aria-label={c.close} disabled={payment.busy} onClick={payment.close} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--shadow-bg-soft)]"><i className="fa-solid fa-xmark" aria-hidden="true"/></button></div>
+        <div className="flex items-start justify-between gap-3"><div><h2 id="author-aba-payment-title" className="text-[20px] font-black">{c.title}</h2><p className="mt-1 text-[12px] text-[var(--shadow-text-secondary)]">{c.help}</p></div><button type="button" aria-label={c.close} onClick={() => payment.close()} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--shadow-bg-soft)]"><i className="fa-solid fa-xmark" aria-hidden="true"/></button></div>
         {o ? <div className="mt-4 rounded-[22px] border border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] p-4">
           <div className="flex items-start justify-between gap-2"><div><p className="text-[11px] font-bold text-[var(--shadow-text-secondary)]">{c.amount}</p><p className="text-[27px] font-black text-[#e5484d]">{money(amount)}</p></div><span className="rounded-full bg-amber-100 px-3 py-1.5 text-right text-[11px] font-bold text-amber-900">{active ? c.waiting : c.checking}</span></div>
           <div className="mt-3 border-t border-[var(--shadow-border)] pt-3"><p className="text-[11px] font-bold text-[var(--shadow-text-secondary)]">{c.product}</p>{(o.items || []).map((item, i) => <div key={`${item.product_id || item.id || i}-${i}`} className="mt-2"><p className="text-[14px] font-black">{item.product_title || item.title || '—'}</p><p className="text-[11px] text-[var(--shadow-text-secondary)]">{typeOf(item) === 'pdf' ? c.pdf : c.book} · ×{item.quantity || 1}</p></div>)}{o.author_page_name ? <p className="mt-2 text-[12px] text-[var(--shadow-text-secondary)]">{c.author}: {o.author_page_name}</p> : null}</div>
@@ -291,7 +381,15 @@ export function AuthorAbaPaymentPopup({ payment, checking = false, checkMessage 
         </div> : <p className="mt-4 text-[13px] font-bold">{c.checking}</p>}
         {o && remaining <= 0 ? <p className="mt-3 rounded-xl bg-amber-50 p-3 text-[12px] text-amber-900">{c.expired}</p> : null}
         {payment.message || checkMessage ? <p role="status" className="mt-3 rounded-xl bg-[var(--shadow-bg-soft)] p-3 text-[12px]">{payment.message || checkMessage}</p> : null}
-        <div className="mt-4 flex flex-col gap-2">{active ? <button type="button" disabled={disabled} onClick={payment.continuePayment} className="h-12 rounded-full bg-[var(--shadow-text-primary)] text-[13px] font-bold text-[var(--shadow-bg-surface)] disabled:opacity-50">{payment.busy ? c.checking : c.resume} <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"/></button> : null}<button type="button" disabled={disabled} onClick={payment.requestCheck} className="h-12 rounded-full border border-[var(--shadow-border)] text-[13px] font-bold disabled:opacity-50">{checking ? c.checking : c.check}</button><button type="button" disabled={payment.busy} onClick={payment.close} className="h-10 rounded-full text-[12px] font-bold text-[var(--shadow-text-secondary)]">{c.close}</button></div>
+        {confirmCancel && canCancel ? <div className="mt-4 rounded-2xl border border-[var(--shadow-border)] p-4">
+          <p className="text-sm font-black">{c.cancelTitle}</p>
+          <p className="mt-2 text-xs text-[var(--shadow-text-secondary)]">{c.cancelHelp}</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={() => setConfirmCancel(false)} className="min-h-11 rounded-full border border-[var(--shadow-border)] px-2 text-xs font-bold">{c.keep}</button>
+            <button type="button" onClick={payment.cancel} className="min-h-11 rounded-full bg-[#e5484d] px-2 text-xs font-bold text-white">{c.cancel}</button>
+          </div>
+        </div> : <div className="mt-4 flex flex-col gap-2">{active ? <button type="button" disabled={disabled} onClick={payment.continuePayment} className="h-12 rounded-full bg-[var(--shadow-text-primary)] text-[13px] font-bold text-[var(--shadow-bg-surface)] disabled:opacity-50">{payment.busy ? c.checking : c.resume} <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"/></button> : null}<button type="button" disabled={disabled} onClick={payment.requestCheck} className="h-12 rounded-full border border-[var(--shadow-border)] text-[13px] font-bold disabled:opacity-50">{checking ? c.checking : c.check}</button>{canCancel ? <button type="button" onClick={() => setConfirmCancel(true)} className="h-12 rounded-full border border-[#e5484d] text-[13px] font-bold text-[#e5484d]">{c.cancel}</button> : null}<button type="button" onClick={() => payment.close()} className="h-10 rounded-full text-[12px] font-bold text-[var(--shadow-text-secondary)]">{c.close}</button></div>}
       </div>
     </div>, document.body)
 }
+
