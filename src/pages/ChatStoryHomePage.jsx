@@ -657,7 +657,7 @@ const savedScrollRef = useRef({
 
         const response = await fetch(
           addStoryLanguageParam(
-            `${API_BASE_URL}/api/public/stories?story_type=chat_story&sort=updated&limit=40`
+            `${API_BASE_URL}/api/public/stories?story_type=chat_story&sort=updated&limit=40&view=chat_story_home`
           ),
           {
             signal: controller.signal,
