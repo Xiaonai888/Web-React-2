@@ -42,136 +42,421 @@ function photoUrl(value){
  }catch{return ''}
 }
 
+
 function StorePhoto({store,context,ready,onSaved}){
  const {t}=useDisplayTranslation(),tr=useSellerStoreText()
- const [sheet,setSheet]=useState(false),[view,setView]=useState('')
- const [file,setFile]=useState(null),[preview,setPreview]=useState('')
- const [busy,setBusy]=useState(false),[error,setError]=useState('')
- const camera=useRef(null),album=useRef(null),dialog=useRef(null)
- const pending=useRef(null),uploaded=useRef(null)
- const src = photoUrl(store?.avatarUrl)
-const safePreview =
-  typeof preview === 'string' &&
-  preview.startsWith('blob:')
-    ? preview
-    : ''
+
+ const [sheet,setSheet]=useState(false)
+ const [view,setView]=useState('')
+ const [file,setFile]=useState(null)
+ const [previewReady,setPreviewReady]=useState(false)
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState('')
+
+ const camera=useRef(null)
+ const album=useRef(null)
+ const dialog=useRef(null)
+ const previewCanvas=useRef(null)
+ const pending=useRef(null)
+ const uploaded=useRef(null)
+
+ const src=photoUrl(store?.avatarUrl)
  const title=t('readerProfilePhotoSheet.title')
  const storeId=context.store.id
+
  useEffect(()=>()=>pending.current?.abort(),[])
+
+ // Decode the selected image directly into canvas.
+ // No user-controlled URL is passed to JSX.
  useEffect(()=>{
-  if(!file)return
-  const url = URL.createObjectURL(file)
-if (!url.startsWith('blob:')) {
-  URL.revokeObjectURL(url)
-  setPreview('')
-  setError('invalid')
-  return
-}
-setPreview(url)
-return () => URL.revokeObjectURL(url)
- },[file])
+  if(!file||view!=='edit')return
+
+  let cancelled=false
+  const canvas=previewCanvas.current
+
+  setPreviewReady(false)
+
+  async function renderPreview(){
+   let bitmap=null
+
+   try{
+    if(!canvas)throw new Error('PREVIEW_UNAVAILABLE')
+
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){
+     throw new Error('INVALID_IMAGE_TYPE')
+    }
+
+    if(file.size<16||file.size>5*1024*1024){
+     throw new Error('INVALID_IMAGE_SIZE')
+    }
+
+    bitmap=await createImageBitmap(file)
+
+    if(cancelled)return
+
+    if(!bitmap.width||!bitmap.height){
+     throw new Error('INVALID_IMAGE_DIMENSIONS')
+    }
+
+    const maxSize=1024
+    const scale=Math.min(
+     1,
+     maxSize/Math.max(bitmap.width,bitmap.height)
+    )
+
+    canvas.width=Math.max(
+     1,
+     Math.round(bitmap.width*scale)
+    )
+
+    canvas.height=Math.max(
+     1,
+     Math.round(bitmap.height*scale)
+    )
+
+    const ctx=canvas.getContext('2d')
+
+    if(!ctx)throw new Error('CANVAS_UNAVAILABLE')
+
+    ctx.clearRect(0,0,canvas.width,canvas.height)
+
+    ctx.drawImage(
+     bitmap,
+     0,
+     0,
+     canvas.width,
+     canvas.height
+    )
+
+    setPreviewReady(true)
+
+   }catch{
+    if(!cancelled){
+     setPreviewReady(false)
+     setError('invalid')
+    }
+   }finally{
+    bitmap?.close()
+   }
+  }
+
+  void renderPreview()
+
+  return ()=>{
+   cancelled=true
+
+   if(canvas){
+    canvas.width=1
+    canvas.height=1
+   }
+  }
+ },[file,view])
+
  useEffect(()=>{
   if(!view)return
-  const node=dialog.current,previous=document.body.style.overflow
+
+  const node=dialog.current
+  const previous=document.body.style.overflow
+
   node.showModal()
   document.body.style.overflow='hidden'
-  return ()=>{node.close();document.body.style.overflow=previous}
+
+  return ()=>{
+   node.close()
+   document.body.style.overflow=previous
+  }
  },[view])
+
  function close(){
   if(pending.current)return
-  setView('');setFile(null);setPreview('');setError('');uploaded.current=null
+
+  setView('')
+  setFile(null)
+  setPreviewReady(false)
+  setError('')
+  uploaded.current=null
  }
+
  function open(){
-  if(!ready&&!src){setView('off');return}
+  if(!ready&&!src){
+   setView('off')
+   return
+  }
+
   setSheet(true)
  }
+
  function select(action){
   setSheet(false)
-  if(action==='view'&&src){setView('view');return}
+
+  if(action==='view'&&src){
+   setView('view')
+   return
+  }
+
   if(!ready)return
+
   if(action==='upload')camera.current?.click()
   if(action==='choose')album.current?.click()
  }
+
  function choose(event){
   const image=event.target.files?.[0]
   event.target.value=''
+
   if(!image||!ready)return
-  if(!['image/jpeg','image/png','image/webp'].includes(image.type)||image.size<16||image.size>5*1024*1024){
-   setView('invalid');return
+
+  setPreviewReady(false)
+  setError('')
+  uploaded.current=null
+
+  if(
+   !['image/jpeg','image/png','image/webp'].includes(image.type)||
+   image.size<16||
+   image.size>5*1024*1024
+  ){
+   setFile(null)
+   setView('invalid')
+   return
   }
-  setFile(image);setView('edit')
+
+  setFile(image)
+  setView('edit')
  }
+
  async function save(){
-  if(!ready||!file||pending.current)return
-  const controller=new AbortController(),signal=controller.signal
+  if(
+   !ready||
+   !file||
+   !previewReady||
+   pending.current
+  )return
+
+  const controller=new AbortController()
+  const signal=controller.signal
+
   pending.current=controller
-  setBusy(true);setError('')
+
+  setBusy(true)
+  setError('')
+
   try{
    if(!uploaded.current){
-    const {uploadSellerAvatar}=await import('../../services/sellerAvatarUpload.js')
+    const {uploadSellerAvatar}=await import(
+     '../../services/sellerAvatarUpload.js'
+    )
+
     if(signal.aborted)return
-    const url=await uploadSellerAvatar({file,signal,ready})
-    if(signal.aborted||!photoUrl(url))throw new Error('SELLER_INVALID_AVATAR')
+
+    const url=await uploadSellerAvatar({
+     file,
+     signal,
+     ready
+    })
+
+    if(signal.aborted||!photoUrl(url)){
+     throw new Error('SELLER_INVALID_AVATAR')
+    }
+
     uploaded.current=url
    }
-   // The existing PUT requires all three fields. Re-read the owner profile
-   // to avoid replacing a name or bio edited since this screen was opened.
+
+   // Preserve the latest store name and bio.
    const latest=await context.api.overview(signal)
    const current=latest?.store
-   if(signal.aborted||current?.status!=='active'||current.id!==storeId)throw new Error('SELLER_FORBIDDEN')
-   const updated=await context.api.updateStore(storeId,{
-    name:current.name,bio:current.bio??'',avatarUrl:uploaded.current
-   },signal)
-   if(signal.aborted||updated?.id!==storeId||updated.avatarUrl!==uploaded.current)throw new Error('SELLER_UPDATE_FAILED')
+
+   if(
+    signal.aborted||
+    current?.status!=='active'||
+    current.id!==storeId
+   ){
+    throw new Error('SELLER_FORBIDDEN')
+   }
+
+   const updated=await context.api.updateStore(
+    storeId,
+    {
+     name:current.name,
+     bio:current.bio??'',
+     avatarUrl:uploaded.current
+    },
+    signal
+   )
+
+   if(
+    signal.aborted||
+    updated?.id!==storeId||
+    updated.avatarUrl!==uploaded.current
+   ){
+    throw new Error('SELLER_UPDATE_FAILED')
+   }
+
    pending.current=null
+
    close()
    onSaved()
+
   }catch(e){
    if(!signal.aborted){
     const code=e?.code||e?.message
-    setError(code==='SELLER_AVATAR_RATE_LIMIT'?'limit':code==='SELLER_INVALID_AVATAR'?'invalid':
-     ['DIRECT_UPLOAD_CATEGORY_DENIED','DIRECT_UPLOAD_NOT_ENABLED','SELLER_AVATAR_NOT_READY'].includes(code)?'off':'failed')
+
+    setError(
+     code==='SELLER_AVATAR_RATE_LIMIT'
+      ?'limit'
+      :code==='SELLER_INVALID_AVATAR'
+       ?'invalid'
+       :[
+         'DIRECT_UPLOAD_CATEGORY_DENIED',
+         'DIRECT_UPLOAD_NOT_ENABLED',
+         'SELLER_AVATAR_NOT_READY'
+        ].includes(code)
+        ?'off'
+        :'failed'
+    )
    }
   }finally{
-   if(pending.current===controller)pending.current=null
+   if(pending.current===controller){
+    pending.current=null
+   }
+
    if(!signal.aborted)setBusy(false)
   }
  }
+
  return <>
-  <button type="button" aria-label={title} aria-haspopup="dialog" className="srs-camera" onClick={open}>
+  <button
+   type="button"
+   aria-label={title}
+   aria-haspopup="dialog"
+   className="srs-camera"
+   onClick={open}
+  >
    <SellerAvatar store={store} size="h-16 w-16"/>
-   <span aria-hidden="true"><i className="fa-solid fa-camera"/></span>
+
+   <span aria-hidden="true">
+    <i className="fa-solid fa-camera"/>
+   </span>
   </button>
-  <input type="file" hidden ref={camera} accept="image/jpeg,image/png,image/webp" capture="user" onChange={choose}/>
-  <input type="file" hidden ref={album} accept="image/jpeg,image/png,image/webp" onChange={choose}/>
-  <ReaderProfilePhotoSheet open={sheet} onClose={()=>setSheet(false)} onSelect={select}
-   enabledActions={[...(ready?['upload','choose']:[]),...(src?['view']:[])]}/>
-  {view&&<dialog ref={dialog} className="srs-photo-dialog" aria-label={title}
-   onCancel={event=>{event.preventDefault();close()}} onClick={event=>{if(event.target===dialog.current)close()}}>
-   <div>
-    <strong>{title}</strong>
-    {view==='view'&&src&&<img src={src} alt={store.name} onError={()=>setError('failed')}/>}
-    {view === 'edit' && safePreview && (
-  <img
-    className="srs-photo-preview"
-    src={safePreview}
-    alt={title}
-    onError={() => setError('invalid')}
+
+  <input
+   type="file"
+   hidden
+   ref={camera}
+   accept="image/jpeg,image/png,image/webp"
+   capture="user"
+   onChange={choose}
   />
-)}
-    {(view==='off'||view==='invalid')&&<p role="status">{t('sellerPhoto.'+view)}</p>}
-    {error&&<p role="alert" className="app-danger">{t('sellerPhoto.'+error)}</p>}
-    <div className="srs-photo-actions">
-     <button type="button" className="srs-secondary" disabled={busy} onClick={close}>{tr('close')}</button>
-     {view==='edit'&&<button type="button" className="srs-yellow"
-       disabled={!ready||!preview||busy||error==='invalid'||error==='limit'||error==='off'} onClick={save}>
-      {busy?tr('loading'):t('sellerPhoto.save')}
-     </button>}
+
+  <input
+   type="file"
+   hidden
+   ref={album}
+   accept="image/jpeg,image/png,image/webp"
+   onChange={choose}
+  />
+
+  <ReaderProfilePhotoSheet
+   open={sheet}
+   onClose={()=>setSheet(false)}
+   onSelect={select}
+   enabledActions={[
+    ...(ready?['upload','choose']:[]),
+    ...(src?['view']:[])
+   ]}
+  />
+
+  {view&&(
+   <dialog
+    ref={dialog}
+    className="srs-photo-dialog"
+    aria-label={title}
+    onCancel={event=>{
+     event.preventDefault()
+     close()
+    }}
+    onClick={event=>{
+     if(event.target===dialog.current)close()
+    }}
+   >
+    <div>
+     <strong>{title}</strong>
+
+     {view==='view'&&src&&(
+      <img
+       src={src}
+       alt={store?.name||title}
+       onError={()=>setError('failed')}
+      />
+     )}
+
+     {view==='edit'&&file&&(
+      <canvas
+       ref={previewCanvas}
+       className="srs-photo-preview"
+       role="img"
+       aria-label={title}
+       hidden={!previewReady}
+       style={{
+        display:previewReady?'block':'none',
+        maxWidth:'100%',
+        height:'auto',
+        margin:'0 auto'
+       }}
+      />
+     )}
+
+     {view==='edit'&&!previewReady&&!error&&(
+      <p role="status">
+       {tr('loading')}
+      </p>
+     )}
+
+     {(view==='off'||view==='invalid')&&(
+      <p role="status">
+       {t('sellerPhoto.'+view)}
+      </p>
+     )}
+
+     {error&&(
+      <p role="alert" className="app-danger">
+       {t('sellerPhoto.'+error)}
+      </p>
+     )}
+
+     <div className="srs-photo-actions">
+      <button
+       type="button"
+       className="srs-secondary"
+       disabled={busy}
+       onClick={close}
+      >
+       {tr('close')}
+      </button>
+
+      {view==='edit'&&(
+       <button
+        type="button"
+        className="srs-yellow"
+        disabled={
+         !ready||
+         !previewReady||
+         busy||
+         error==='invalid'||
+         error==='limit'||
+         error==='off'
+        }
+        onClick={save}
+       >
+        {busy?tr('loading'):t('sellerPhoto.save')}
+       </button>
+      )}
+     </div>
     </div>
-   </div>
-  </dialog>}
+   </dialog>
+  )}
  </>
 }
+
 
 // Router state is only a local navigation hint, never proof of ownership.
 function fromEarnings(state,accountId){
