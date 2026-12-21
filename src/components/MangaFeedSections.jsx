@@ -306,7 +306,7 @@ export default function MangaFeedSections({ genre = 'today' }) {
         setError('')
 
         const endpoint = addStoryLanguageParam(
-          `${API_BASE_URL}/api/public/stories?limit=100&sort=latest&story_type=manga`
+          `${API_BASE_URL}/api/public/stories?limit=100&sort=latest&story_type=manga&view=manga_feed`
         )
 
         const response = await fetch(endpoint, {
