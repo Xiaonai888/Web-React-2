@@ -49,15 +49,26 @@ function StorePhoto({store,context,ready,onSaved}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('')
  const camera=useRef(null),album=useRef(null),dialog=useRef(null)
  const pending=useRef(null),uploaded=useRef(null)
- const src=photoUrl(store?.avatarUrl)
+ const src = photoUrl(store?.avatarUrl)
+const safePreview =
+  typeof preview === 'string' &&
+  preview.startsWith('blob:')
+    ? preview
+    : ''
  const title=t('readerProfilePhotoSheet.title')
  const storeId=context.store.id
  useEffect(()=>()=>pending.current?.abort(),[])
  useEffect(()=>{
   if(!file)return
-  const url=URL.createObjectURL(file)
-  setPreview(url)
-  return ()=>URL.revokeObjectURL(url)
+  const url = URL.createObjectURL(file)
+if (!url.startsWith('blob:')) {
+  URL.revokeObjectURL(url)
+  setPreview('')
+  setError('invalid')
+  return
+}
+setPreview(url)
+return () => URL.revokeObjectURL(url)
  },[file])
  useEffect(()=>{
   if(!view)return
@@ -140,8 +151,14 @@ function StorePhoto({store,context,ready,onSaved}){
    <div>
     <strong>{title}</strong>
     {view==='view'&&src&&<img src={src} alt={store.name} onError={()=>setError('failed')}/>}
-    {view==='edit'&&preview&&<img className="srs-photo-preview" src={preview} alt={title}
-     onError={()=>setError('invalid')}/>}
+    {view === 'edit' && safePreview && (
+  <img
+    className="srs-photo-preview"
+    src={safePreview}
+    alt={title}
+    onError={() => setError('invalid')}
+  />
+)}
     {(view==='off'||view==='invalid')&&<p role="status">{t('sellerPhoto.'+view)}</p>}
     {error&&<p role="alert" className="app-danger">{t('sellerPhoto.'+error)}</p>}
     <div className="srs-photo-actions">
