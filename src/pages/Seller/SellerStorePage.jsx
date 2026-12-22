@@ -196,7 +196,7 @@ function StorePhoto({store,context,ready,onSaved}){
 
   if(!ready)return
 
-  if(action==='upload')camera.current?.click()
+  if(action==='upload')album.current?.click()
   if(action==='choose')album.current?.click()
  }
 
@@ -324,19 +324,35 @@ function StorePhoto({store,context,ready,onSaved}){
  }
 
  return <>
-  <button
-   type="button"
-   aria-label={title}
-   aria-haspopup="dialog"
-   className="srs-camera"
-   onClick={open}
-  >
-   <SellerAvatar store={store} size="h-16 w-16"/>
+  <div className="relative h-[92px] w-[92px] shrink-0 rounded-full sm:h-[112px] sm:w-[112px]">
 
-   <span aria-hidden="true">
-    <i className="fa-solid fa-camera"/>
-   </span>
-  </button>
+   <button
+    type="button"
+    aria-label={title}
+    aria-haspopup="dialog"
+    className="block h-full w-full rounded-full"
+    onClick={open}
+   >
+    <SellerAvatar store={store} size="h-full w-full"/>
+   </button>
+
+   <button
+    type="button"
+    aria-label={t('readerProfilePhotoSheet.upload')}
+    className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-[3px] border-white bg-[#111827] text-white shadow-sm active:scale-95 sm:h-8 sm:w-8"
+    onClick={()=>{
+     if(!ready){
+      setView('off')
+      return
+     }
+
+     album.current?.click()
+    }}
+   >
+    <i className="fa-solid fa-camera text-[11px]" aria-hidden="true"/>
+   </button>
+
+  </div>
 
   <input
    type="file"
