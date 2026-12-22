@@ -4,6 +4,8 @@ import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { SELLER_CREATE_PATH, sellerStorePath } from '../../utils/sellerNavigation.js'
 import { SellerAvatar } from './SellerStoreHeader.jsx'
+import {getActiveReaderToken,getReaderSessionIdentity} from '../../utils/readerActiveAccount.js'
+import {readProfileSwitcherCache} from '../../services/profileSwitcherCache.js'
 
 registerTranslationNamespace('sellerProfileEntry', {
   en: { create: 'Create Store', store: 'Store', check: 'Check availability', loading: 'Loading…', notification: '{{count}} notification', notifications: '{{count}} notifications' },
@@ -17,35 +19,33 @@ export default function SellerProfileEntry({ mode = 'switcher', activeProfile = 
   const context = useSellerStore()
   const { t } = useDisplayTranslation()
 
-const refreshCount =
-  context?.refreshNotificationCount
+  const refreshCount = context?.refreshNotificationCount
+  const verified = context?.enabled === true && context?.status === 'ready'
+  useEffect(() => {
+    if (mode !== 'switcher' || !verified) return
+    const refresh = () => {
+      if(document.visibilityState!=='hidden')void refreshCount?.()
+    }
+    refresh()
+    window.addEventListener('focus',refresh)
+    window.addEventListener('online',refresh)
+    return ()=>{
+      window.removeEventListener('focus',refresh)
+      window.removeEventListener('online',refresh)
+    }
+  }, [mode, verified, refreshCount])
 
-const activeStoreId =
-  context?.status === 'ready' &&
-  context?.store?.status === 'active'
-    ? context.store.id
-    : null
-
-useEffect(() => {
-  if (
-    mode !== 'switcher' ||
-    activeProfile === 'seller' ||
-    !activeStoreId
-  ) return
-
-  void refreshCount?.()
-}, [
-  mode,
-  activeProfile,
-  activeStoreId,
-  refreshCount,
-])
-
-if (!context || typeof onNavigate !== 'function') return null
-
-  const known = context.enabled === true && context.status === 'ready'
-  const store = known ? context.store : null
+  if (!context || typeof onNavigate !== 'function') return null
   const isSettings = mode === 'settings'
+  const token=getActiveReaderToken()
+  const sameAccount=getReaderSessionIdentity(token)?.userId?.toLowerCase()===context.accountId
+  // Cached identity is a UI hint only while the real provider loads.
+  // Never restore a Store after verified absence, denial, or feature disable.
+  const cached=!isSettings&&sameAccount&&context.enabled===true&&context.status==='loading'
+    ? readProfileSwitcherCache(token)
+    : {}
+  const known=verified
+  const store=known?context.store:cached.store||null
   // Preserve existing eligibility and verified store availability checks.
   if (isSettings && store) return null
   if (!store && !allowCreate) return null
@@ -57,7 +57,7 @@ if (!context || typeof onNavigate !== 'function') return null
   const title = store ? store.name || t('sellerProfileEntry.store') : t(known ? 'sellerProfileEntry.create' : 'sellerProfileEntry.store')
   // Optional future authoritative field from the existing owner overview.
   // Do not substitute reader/author counts or turn an unknown value into zero.
-  const rawCount = known && store ? context.storeNotificationCount : null
+  const rawCount = known && store ? context.storeNotificationCount : store ? cached.storeCount : null
   const count = Number.isSafeInteger(rawCount) && rawCount >= 0 ? rawCount : null
 
   return (
