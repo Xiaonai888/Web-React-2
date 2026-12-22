@@ -13,6 +13,8 @@ import {
   sellerId,
 } from '../services/sellerApi.js'
 
+import {rememberSwitcherStore,forgetSwitcherStore} from '../services/profileSwitcherCache.js'
+
 const SellerContext = createContext(null)
 
 const NOTIFICATION_TTL = 60_000
@@ -117,13 +119,10 @@ export function SellerStoreProvider({
         ? result.storeNotificationCount
         : null
 
-      if (count !== null) {
-        lastCount.current = {
-          account,
-          api,
-          at: Date.now(),
-        }
-      }
+      // Also record a verified negative Store lookup. Reopening the popup
+      // must not repeatedly call the API for readers who have no Store.
+      lastCount.current = { account, api, at: Date.now() }
+      rememberSwitcherStore(account,result)
 
       setEntry({
         account,
@@ -140,6 +139,9 @@ export function SellerStoreProvider({
       return result
     } catch (e) {
       if (!controller.signal.aborted) {
+        if (['SELLER_UNAUTHORIZED','SELLER_FORBIDDEN','SELLER_STORE_NOT_AVAILABLE'].includes(e?.code||e?.message)) {
+          forgetSwitcherStore(account)
+        }
         setEntry({
           account,
           api,
@@ -185,6 +187,7 @@ export function SellerStoreProvider({
 
       const controller = new AbortController()
       countRequest.current = controller
+      lastCount.current = {account,api,at:Date.now()}
 
       try {
         const result = await api.overview(
@@ -195,44 +198,35 @@ export function SellerStoreProvider({
           return null
         }
 
-        const count =
-          result?.storeNotificationCount
+        if (!result || !Object.hasOwn(result,'store')) return null
+        const count = validCount(result.storeNotificationCount) ? result.storeNotificationCount : null
+        lastCount.current = { account, api, at: Date.now() }
+        rememberSwitcherStore(account,result)
 
-        if (
-          result?.store?.status !== 'active' ||
-          !validCount(count)
-        ) {
-          return null
-        }
-
-        lastCount.current = {
-          account,
-          api,
-          at: Date.now(),
-        }
-
+        // The existing overview contains the latest Store identity as well as
+        // its count. Reconcile creation, suspension, name/avatar and counts
+        // together without putting the verified provider back into loading.
         setEntry(previous => {
-          if (
-            previous.account !== account ||
-            previous.api !== api ||
-            previous.value.status !== 'ready' ||
-            previous.value.store?.id !==
-              result.store.id
-          ) {
-            return previous
-          }
-
+          if (previous.account !== account || previous.api !== api || previous.value.status !== 'ready') return previous
           return {
             ...previous,
             value: {
               ...previous.value,
+              ...result,
+              status:'ready',
+              error:null,
               storeNotificationCount: count,
             },
           }
         })
-
         return count
-      } catch {
+      } catch (e) {
+        if (!controller.signal.aborted && ['SELLER_UNAUTHORIZED','SELLER_FORBIDDEN','SELLER_STORE_NOT_AVAILABLE'].includes(e?.code||e?.message)) {
+          forgetSwitcherStore(account)
+          setEntry(previous => previous.account===account && previous.api===api
+            ? {account,api,value:{...EMPTY,status:'error',error:e?.code||e?.message}}
+            : previous)
+        }
         return null
       } finally {
         if (
