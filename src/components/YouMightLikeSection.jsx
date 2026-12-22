@@ -11,6 +11,7 @@ import {
   loadHomeCache,
   saveHomeCache,
 } from '../utils/homeDataCache'
+import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
 
 registerTranslationNamespace('youMightLikeSection', {
   en: {
@@ -403,19 +404,12 @@ export default function YouMightLikeSection({
           ? `&story_type=${encodeURIComponent(normalizedStoryType)}`
           : ''
 
-        const response = await fetch(
-          addStoryLanguageParam(
-            `${API_BASE_URL}/api/public/stories?limit=${YOU_MIGHT_LIKE_POOL_SIZE}&sort=updated${storyTypeQuery}`
-          )
-        )
-
-        const data = await response.json().catch(() => ({}))
-
-        if (!response.ok || data.ok === false) {
-          throw new Error(
-            data.message || 'Failed to load You Might Like'
-          )
-        }
+       const data = {
+  stories: await fetchDistributionPool({
+    storyType: normalizedStoryType,
+    limit: YOU_MIGHT_LIKE_POOL_SIZE,
+  }),
+}
 
         const nextBooks = (data.stories || [])
           .filter(
