@@ -4,6 +4,7 @@ import { addStoryLanguageParam, getStoryLanguageId } from '../utils/storyLanguag
 import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../utils/homeDataCache'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
+import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
 
 registerTranslationNamespace('youMightLikePage', {
   en: {
@@ -196,20 +197,16 @@ export default function YouMightLikePage() {
 
       setMessage('')
 
-      const response = await fetch(
-        addStoryLanguageParam(
-          `${API_BASE_URL}/api/public/stories?limit=48&sort=popular&view=tile`
-        ),
-        { signal }
-      )
+      const data = {
+  stories: await fetchDistributionPool({
+    storyType: '',
+    limit: 72,
+  }),
+}
 
-      const data = await response.json().catch(() => ({}))
+if (signal?.aborted) return
 
-      if (!response.ok || data.ok === false) {
-        throw new Error(
-          data.message || t('youMightLikePage.loadFailed')
-        )
-      }
+data.stories = data.stories.slice(0, 48)
 
       const nextBooks = (
         Array.isArray(data.stories) ? data.stories : []
