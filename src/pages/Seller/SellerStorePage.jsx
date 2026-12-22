@@ -1,4 +1,5 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react'
+import Cropper from 'react-easy-crop'
 import {useLocation,useNavigate,useParams} from 'react-router-dom'
 import {PageShell,PageHeader,SurfaceCard,PageLoadingState,PageErrorState} from '../../components/common/PagePrimitives'
 import SellerStoreHeader,{useSellerStoreText,SellerAvatar} from '../../components/seller/SellerStoreHeader.jsx'
@@ -34,6 +35,14 @@ registerTranslationNamespace('sellerPhoto',{
  ko:{save:'저장',invalid:'5 MB 이하의 JPEG, PNG 또는 WebP 이미지를 선택하세요.',failed:'사진을 저장하지 못했습니다. 다시 시도하세요.',off:'지금은 스토어 사진을 업로드할 수 없습니다.',limit:'24시간 동안 사진을 10장까지 업로드할 수 있습니다.',saved:'스토어 사진이 업데이트되었습니다'}
 })
 
+registerTranslationNamespace('sellerPhotoLibrary',{
+ en:{empty:'No saved profile pictures yet.',current:'Current picture',choose:'Choose this picture',crop:'Crop Profile Photo',help:'Drag and zoom to fit your profile photo.',zoom:'Zoom'},
+ km:{empty:'មិនទាន់មានរូបប្រវត្តិរូបដែលបានរក្សាទុកទេ។',current:'រូបបច្ចុប្បន្ន',choose:'ជ្រើសរូបនេះ',crop:'កាត់រូប Profile',help:'អូស និងពង្រីក ដើម្បីកំណត់រូបប្រវត្តិរូប។',zoom:'ពង្រីក'},
+ zh:{empty:'尚无保存的头像。',current:'当前头像',choose:'选择这张照片',crop:'裁剪头像',help:'拖动并缩放以调整头像。',zoom:'缩放'},
+ ja:{empty:'保存済みのプロフィール写真はありません。',current:'現在の写真',choose:'この写真を選択',crop:'プロフィール写真を切り抜く',help:'ドラッグとズームで写真を調整します。',zoom:'ズーム'},
+ ko:{empty:'저장된 프로필 사진이 없습니다.',current:'현재 사진',choose:'이 사진 선택',crop:'프로필 사진 자르기',help:'드래그하고 확대하여 사진을 조정하세요.',zoom:'확대'}
+})
+
 function photoUrl(value){
  try{
   if(typeof value!=='string'||value.length>2048)return ''
@@ -43,13 +52,17 @@ function photoUrl(value){
 }
 
 
-function StorePhoto({store,context,ready,onSaved}){
+function StorePhoto({store,context,ready,onSaved,onLibrary}){
  const {t}=useDisplayTranslation(),tr=useSellerStoreText()
 
  const [sheet,setSheet]=useState(false)
  const [view,setView]=useState('')
  const [file,setFile]=useState(null)
  const [previewReady,setPreviewReady]=useState(false)
+ const [previewUrl,setPreviewUrl]=useState('')
+ const [crop,setCrop]=useState({x:0,y:0})
+ const [zoom,setZoom]=useState(1)
+ const [pixels,setPixels]=useState(null)
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
 
@@ -66,89 +79,57 @@ function StorePhoto({store,context,ready,onSaved}){
 
  useEffect(()=>()=>pending.current?.abort(),[])
 
- // Decode the selected image directly into canvas.
- // No user-controlled URL is passed to JSX.
+ // Decode and re-encode locally before passing a generated blob URL to Cropper.
  useEffect(()=>{
   if(!file||view!=='edit')return
-
-  let cancelled=false
-  const canvas=previewCanvas.current
-
+  let cancelled=false,localUrl='',bitmap=null
   setPreviewReady(false)
-
+  setPreviewUrl('')
+  setPixels(null)
+  setCrop({x:0,y:0})
+  setZoom(1)
   async function renderPreview(){
-   let bitmap=null
-
    try{
-    if(!canvas)throw new Error('PREVIEW_UNAVAILABLE')
-
-    if(!['image/jpeg','image/png','image/webp'].includes(file.type)){
-     throw new Error('INVALID_IMAGE_TYPE')
+    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size<16||file.size>5*1024*1024)
+     throw new Error('INVALID_IMAGE')
+    if(typeof createImageBitmap==='function'){
+     bitmap=await createImageBitmap(file)
+    }else{
+     const rawUrl=URL.createObjectURL(file)
+     try{
+      bitmap=await new Promise((resolve,reject)=>{
+       const image=new Image()
+       image.onload=()=>resolve(image)
+       image.onerror=reject
+       image.src=rawUrl
+      })
+     }finally{URL.revokeObjectURL(rawUrl)}
     }
-
-    if(file.size<16||file.size>5*1024*1024){
-     throw new Error('INVALID_IMAGE_SIZE')
-    }
-
-    bitmap=await createImageBitmap(file)
-
     if(cancelled)return
-
-    if(!bitmap.width||!bitmap.height){
-     throw new Error('INVALID_IMAGE_DIMENSIONS')
-    }
-
-    const maxSize=1024
-    const scale=Math.min(
-     1,
-     maxSize/Math.max(bitmap.width,bitmap.height)
-    )
-
-    canvas.width=Math.max(
-     1,
-     Math.round(bitmap.width*scale)
-    )
-
-    canvas.height=Math.max(
-     1,
-     Math.round(bitmap.height*scale)
-    )
-
+    if(!bitmap.width||!bitmap.height)throw new Error('INVALID_IMAGE')
+    const canvas=document.createElement('canvas')
+    const scale=Math.min(1,1024/Math.max(bitmap.width,bitmap.height))
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale))
     const ctx=canvas.getContext('2d')
-
     if(!ctx)throw new Error('CANVAS_UNAVAILABLE')
-
-    ctx.clearRect(0,0,canvas.width,canvas.height)
-
-    ctx.drawImage(
-     bitmap,
-     0,
-     0,
-     canvas.width,
-     canvas.height
-    )
-
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+    if(cancelled)return
+    if(!blob)throw new Error('INVALID_IMAGE')
+    localUrl=URL.createObjectURL(blob)
+    previewCanvas.current=canvas
+    setPreviewUrl(localUrl)
     setPreviewReady(true)
-
    }catch{
-    if(!cancelled){
-     setPreviewReady(false)
-     setError('invalid')
-    }
-   }finally{
-    bitmap?.close()
-   }
+    if(!cancelled){setPreviewReady(false);setError('invalid')}
+   }finally{bitmap?.close?.()}
   }
-
   void renderPreview()
-
   return ()=>{
    cancelled=true
-
-   if(canvas){
-    canvas.width=1
-    canvas.height=1
-   }
+   if(localUrl)URL.revokeObjectURL(localUrl)
+   previewCanvas.current=null
   }
  },[file,view])
 
@@ -197,7 +178,7 @@ function StorePhoto({store,context,ready,onSaved}){
   if(!ready)return
 
   if(action==='upload')album.current?.click()
-  if(action==='choose')album.current?.click()
+  if(action==='choose')onLibrary?.()
  }
 
  function choose(event){
@@ -229,6 +210,7 @@ function StorePhoto({store,context,ready,onSaved}){
    !ready||
    !file||
    !previewReady||
+   !pixels||
    pending.current
   )return
 
@@ -248,8 +230,19 @@ function StorePhoto({store,context,ready,onSaved}){
 
     if(signal.aborted)return
 
+    const source=previewCanvas.current
+    if(!source||!pixels||pixels.width<=0||pixels.height<=0)throw new Error('SELLER_INVALID_AVATAR')
+    const output=document.createElement('canvas')
+    output.width=output.height=Math.min(512,pixels.width,pixels.height)
+    const ctx=output.getContext('2d')
+    if(!ctx)throw new Error('SELLER_INVALID_AVATAR')
+    ctx.drawImage(source,pixels.x,pixels.y,pixels.width,pixels.height,0,0,output.width,output.height)
+    const blob=await new Promise(resolve=>output.toBlob(resolve,'image/png'))
+    if(signal.aborted)return
+    if(!blob)throw new Error('SELLER_INVALID_AVATAR')
+    const croppedFile=new File([blob],'store-avatar.png',{type:'image/png'})
     const url=await uploadSellerAvatar({
-     file,
+     file:croppedFile,
      signal,
      ready
     })
@@ -395,7 +388,7 @@ function StorePhoto({store,context,ready,onSaved}){
     }}
    >
     <div>
-     <strong>{title}</strong>
+     <strong>{view==='edit'?t('sellerPhotoLibrary.crop'):title}</strong>
 
      {view==='view'&&src&&(
       <img
@@ -405,21 +398,21 @@ function StorePhoto({store,context,ready,onSaved}){
       />
      )}
 
-     {view==='edit'&&file&&(
-      <canvas
-       ref={previewCanvas}
-       className="srs-photo-preview"
-       role="img"
-       aria-label={title}
-       hidden={!previewReady}
-       style={{
-        display:previewReady?'block':'none',
-        maxWidth:'100%',
-        height:'auto',
-        margin:'0 auto'
-       }}
-      />
-     )}
+     {view==='edit'&&previewReady&&previewUrl&&<>
+      <p className="app-muted text-xs">{t('sellerPhotoLibrary.help')}</p>
+      <div className="relative w-full overflow-hidden rounded-[22px] bg-[#111827]" style={{height:'min(72vw,32dvh,320px)',minHeight:160,pointerEvents:busy?'none':undefined}}>
+       <Cropper image={previewUrl} crop={crop} zoom={zoom} aspect={1}
+        cropShape="round" showGrid={false} objectFit="contain" restrictPosition
+        maxZoom={3} onCropChange={setCrop} onZoomChange={setZoom}
+        onCropComplete={(_,area)=>{if(!pending.current){setPixels(area);uploaded.current=null}}}
+        style={{mediaStyle:{maxHeight:'100%',maxWidth:'100%',borderRadius:0}}}/>
+      </div>
+      <label className="w-full text-left text-xs app-muted">
+       {t('sellerPhotoLibrary.zoom')} <span className="float-right">{zoom.toFixed(1)}x</span>
+       <input type="range" min="1" max="3" step="0.1" value={zoom} disabled={busy}
+        onChange={event=>setZoom(Number(event.target.value))} className="w-full accent-[#111827]"/>
+      </label>
+     </>}
 
      {view==='edit'&&!previewReady&&!error&&(
       <p role="status">
@@ -456,6 +449,7 @@ function StorePhoto({store,context,ready,onSaved}){
         disabled={
          !ready||
          !previewReady||
+         !pixels||
          busy||
          error==='invalid'||
          error==='limit'||
@@ -473,6 +467,86 @@ function StorePhoto({store,context,ready,onSaved}){
  </>
 }
 
+
+// Store-only library. Never fetch or mutate Reader/Author photo collections.
+function StorePhotoLibrary({context,back,onSaved}){
+ const {t}=useDisplayTranslation(),tr=useSellerStoreText()
+ const [photos,setPhotos]=useState([]),[total,setTotal]=useState(0)
+ const [current,setCurrent]=useState(''),[hasNext,setHasNext]=useState(true)
+ const [loading,setLoading]=useState(true),[error,setError]=useState('')
+ const [choosing,setChoosing]=useState('')
+ const page=useRef(0),request=useRef(null),sentinel=useRef(null)
+ const storeId=context.store.id,api=context.api
+ const load=useCallback(async()=>{
+  if(request.current||page.current>=12)return
+  const controller=new AbortController()
+  request.current=controller
+  setLoading(true);setError('')
+  try{
+   const result=await api.avatarLibrary(storeId,page.current+1,controller.signal)
+   if(controller.signal.aborted)return
+   if(result?.page!==page.current+1||!Array.isArray(result.items)||result.items.length>9||
+    !Number.isInteger(result.total)||Math.abs(result.total)!==result.total||result.total>100||
+    typeof result.hasNext!=='boolean'||result.items.some(item=>typeof item?.id!=='string'||!photoUrl(item.imageUrl)))throw new Error('SELLER_INVALID_RESPONSE')
+   page.current=result.page
+   setPhotos(previous=>[...new Map([...previous,...result.items].map(photo=>[photo.id,photo])).values()].slice(0,100))
+   setTotal(result.total);setCurrent(result.currentAvatarUrl||'')
+   setHasNext(result.hasNext&&page.current!==12&&Boolean(result.items.length))
+  }catch{if(!controller.signal.aborted)setError('load')}
+  finally{
+   if(request.current===controller)request.current=null
+   if(!controller.signal.aborted)setLoading(false)
+  }
+ },[api,storeId])
+ useEffect(()=>{
+  void load()
+  return ()=>{request.current?.abort();request.current=null}
+ },[load])
+ useEffect(()=>{
+  if(!hasNext||loading||error||choosing||page.current>=3||!sentinel.current||typeof IntersectionObserver==='undefined')return
+  const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))void load()},{rootMargin:'100px'})
+  observer.observe(sentinel.current)
+  return ()=>observer.disconnect()
+ },[load,hasNext,loading,error,choosing,photos.length])
+ async function choose(photo){
+  if(request.current||choosing)return
+  if(photo.imageUrl===current){back();return}
+  const controller=new AbortController(),signal=controller.signal
+  request.current=controller;setChoosing(photo.id);setError('')
+  try{
+   const latest=await api.overview(signal),store=latest?.store
+   if(signal.aborted)return
+   if(store?.id!==storeId||store.status!=='active')throw new Error('SELLER_FORBIDDEN')
+   const updated=await api.updateStore(storeId,{name:store.name,bio:store.bio??'',avatarUrl:photo.imageUrl},signal)
+   if(signal.aborted)return
+   if(updated?.id!==storeId||updated.avatarUrl!==photo.imageUrl)throw new Error('SELLER_UPDATE_FAILED')
+   onSaved()
+  }catch{if(!signal.aborted)setError('save')}
+  finally{
+   if(request.current===controller)request.current=null
+   if(!signal.aborted)setChoosing('')
+  }
+ }
+ return <PageShell className="app-page srs-page">
+  <PageHeader title={t('readerProfilePhotoSheet.choose')} onBack={choosing?undefined:back} backLabel={tr('close')}
+   right={<span className="app-muted text-xs">{total}/100</span>}/>
+  <main className="mx-auto max-w-[650px] px-3 pt-4 pb-6">
+   <div className="grid grid-cols-3 gap-2">
+    {photos.map(photo=><div key={photo.id} className="relative aspect-square overflow-hidden rounded-xl bg-[var(--shadow-bg-elevated)]">
+     <button type="button" disabled={!!choosing||loading} onClick={()=>void choose(photo)} aria-label={t('sellerPhotoLibrary.choose')} className="h-full w-full disabled:opacity-60">
+      <img src={photoUrl(photo.imageUrl)} alt="" loading="lazy" className="h-full w-full object-cover"/>
+     </button>
+     {photo.imageUrl===current&&<span className="pointer-events-none absolute bottom-1 left-1 rounded-md bg-black/65 px-1.5 py-1 text-[9px] font-semibold text-white">{t('sellerPhotoLibrary.current')}</span>}
+    </div>)}
+   </div>
+   {!loading&&!error&&!photos.length&&<p className="app-muted py-16 text-center text-sm">{t('sellerPhotoLibrary.empty')}</p>}
+   <div ref={sentinel} className="h-2"/>
+   {(loading||choosing)&&<p role="status" className="app-muted py-5 text-center text-sm">{tr('loading')}</p>}
+   {error&&<p role="alert" className="app-danger py-4 text-center text-sm">{error==='save'?t('sellerPhoto.failed'):tr('failed')}</p>}
+   {hasNext&&!loading&&!choosing&&<button type="button" className="srs-more" onClick={()=>void load()}>{tr(error==='load'?'retry':'loadMore')}</button>}
+  </main>
+ </PageShell>
+}
 
 // Router state is only a local navigation hint, never proof of ownership.
 function fromEarnings(state,accountId){
@@ -578,13 +652,15 @@ const managementPaths={books:'/seller/manage/books',categories:'/seller/manage/c
 export default function SellerStorePage({request,viewerKey,onReport,avatarReady=false,installed=false,enabled=false,profileOnly=false}={}){
  const {slug:raw}=useParams(),context=useSellerStore(),tr=useSellerStoreText(),location=useLocation()
  const [switching,setSwitching]=useState(false)
+ const navigate=useNavigate()
  const publicApi=useMemo(()=>typeof request==='function'?createSellerApi(request):null,[request])
  let slug=null
  try{slug=sellerSlug(raw)}catch{}
  const api=enabled===true?(publicApi||context?.api):null
  const identity=viewerKey??context?.accountId??'guest'
  const owner=!!slug&&context?.status==='ready'&&context.store?.status==='active'&&context.store.slug===slug
- const picking=new URLSearchParams(location.search).get('view')==='add-books'
+ const requestedView=new URLSearchParams(location.search).get('view')
+ const picking=requestedView==='add-books',library=requestedView==='photo-library'
  useEffect(()=>{
   const meta=document.createElement('meta')
   meta.name='robots';meta.content='noindex, nofollow';document.head.appendChild(meta)
@@ -597,8 +673,12 @@ export default function SellerStorePage({request,viewerKey,onReport,avatarReady=
   page=<ProfileOnlyStoreView slug={slug} context={context} onSwitchProfile={switchProfile} switching={switching}/>
  }else if(!slug||!api){
   page=<PageShell><PageErrorState title={tr('failed')}/></PageShell>
- }else if(picking&&context?.status==='loading'){
+ }else if((picking||library)&&context?.status==='loading'){
   page=<PageShell className="srs-page"><PageLoadingState label={tr('loading')}/></PageShell>
+ }else if(library&&owner&&avatarReady){
+  const back=()=>navigate(sellerStorePath(slug),{replace:true,state:location.state})
+  page=<StorePhotoLibrary key={context.store.id+':'+identity} context={context} back={back}
+   onSaved={()=>{back();void context.refresh()}}/>
  }else if(picking&&owner){
   page=<StorePicker key={context.store.id} context={context} request={request}/>
  }else{
@@ -666,7 +746,7 @@ function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,swi
  }
  return <PageShell className="app-page srs-page">
   {photoSaved&&<div role="status" className="srs-notice">{t('sellerPhoto.saved')}</div>}
-  <SellerStoreHeader photo={owner&&<StorePhoto key={context.store.id} store={store} context={context} ready={avatarReady} onSaved={refreshPhoto}/>}
+  <SellerStoreHeader photo={owner&&<StorePhoto key={context.store.id} store={store} context={context} ready={avatarReady} onSaved={refreshPhoto} onLibrary={()=>{const state=saveView();navigate(sellerStorePath(slug)+'?view=photo-library',{state})}}/>}
    owner={owner} store={store} bookCount={q.data?.bookCount??last?.bookCount??context?.bookCount}
    keyword={q.keyword} onKeyword={q.setKeyword} language={q.filter.language} onLanguage={q.setLanguage}
    onMenu={()=>{setMenu(true);void context.refreshNotificationCount?.()}} onSwitchProfile={onSwitchProfile}
@@ -697,3 +777,4 @@ function StoreView({slug,api,request,viewerKey,context,owner,onSwitchProfile,swi
   </main>
  </PageShell>
 }
+
