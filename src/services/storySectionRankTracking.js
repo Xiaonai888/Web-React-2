@@ -1,3 +1,7 @@
+import {
+  trackDistributionAcceptedRead,
+} from './smartDistribution/distributionTrackingAdapter.js'
+
 const API_URL =
   import.meta.env.VITE_API_URL ||
   (window.location.hostname === 'localhost' ||
@@ -179,8 +183,13 @@ function rememberConfirmedEvent(day, key) {
     return
   }
 }
+async function sendEvent(
+  sectionKey,
+  storyId,
+  action,
+  story = null
+) {
 
-async function sendEvent(sectionKey, storyId, action) {
   if (!VALID_SECTIONS.has(sectionKey) || !storyId) return false
 
   const visitorId = getVisitorId()
@@ -218,7 +227,30 @@ async function sendEvent(sectionKey, storyId, action) {
       if (data.ok === false) return false
 
       rememberConfirmedEvent(day, eventKey)
-      return true
+
+if (
+  action === 'read' &&
+  data.newlyAccepted === true &&
+  story &&
+  String(story.id) === String(storyId)
+) {
+  try {
+    trackDistributionAcceptedRead({
+      story,
+      eventId: JSON.stringify([
+        data.event_date || day,
+        storyId,
+        'read',
+      ]),
+      newlyAccepted: true,
+      section: sectionKey,
+    })
+  } catch {
+    // Reader Memory must not interrupt existing tracking.
+  }
+}
+
+return true
     } catch {
       return false
     }
@@ -252,7 +284,10 @@ export function trackSectionQualifiedView(sectionKey, storyId) {
   )
 }
 
-export function trackSectionQualifiedRead(storyId) {
+export function trackSectionQualifiedRead(
+  storyId,
+  story = null
+) {
   const normalizedStoryId = String(storyId || '').trim()
   if (!normalizedStoryId) return Promise.resolve(false)
 
@@ -262,6 +297,7 @@ export function trackSectionQualifiedRead(storyId) {
   return sendEvent(
     context.sectionKey,
     normalizedStoryId,
-    'read'
+    'read',
+    story
   )
 }
