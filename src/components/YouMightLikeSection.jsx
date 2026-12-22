@@ -12,6 +12,7 @@ import {
   saveHomeCache,
 } from '../utils/homeDataCache'
 import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
+import { rankDistributionPool } from '../services/smartDistribution/rankDistributionPool.js'
 
 registerTranslationNamespace('youMightLikeSection', {
   en: {
@@ -411,7 +412,9 @@ export default function YouMightLikeSection({
   }),
 }
 
-        const nextBooks = (data.stories || [])
+        const nextBooks = rankDistributionPool(data.stories, {
+  limit: 48,
+})
           .filter(
             (story) =>
               !normalizedStoryType ||
