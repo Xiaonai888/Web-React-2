@@ -1,0 +1,10 @@
+import {readFile,writeFile} from 'node:fs/promises'
+const path='src/pages/ReaderPage.jsx';const original=await readFile(path,'utf8');let s=original.replace(/\r\n/g,'\n')
+const edits=[
+["import { createEpisodeViewEventId, attachEpisodeViewEventId } from '../utils/episodeViewIntegrity'", "import { createEpisodeViewEventId, attachEpisodeViewEventId } from '../utils/episodeViewIntegrity'\nimport { deliveryScope, rememberDelivery, pendingDelivery, acknowledgeDelivery } from '../utils/episodeViewDelivery'"],
+["      const startedAt = Date.now()\n      const response = await readerFetch(\n        `${API_BASE_URL}/api/public/stories/${storyId}/episodes/${episodeId}/view`,", "      const scope = deliveryScope(token)\n      const pending = pendingDelivery(scope, storyId, episodeId)\n      const startedAt = Date.now()\n      let response\n      try {\n      response = await readerFetch(\n        `${API_BASE_URL}/api/public/stories/${storyId}/episodes/${episodeId}/view`,"],
+["body: JSON.stringify(attachEpisodeViewEventId(viewBody, eventId)),", "body: JSON.stringify({ ...attachEpisodeViewEventId(viewBody, eventId), ...(pending ? { recovery_evidence: { event_id: pending.eventId, mode: pending.mode } } : {}) }),"],
+["      const data = await response.json().catch(() => ({}))\n      viewDiagnostic('POST_RESULT',", "      } catch (error) {\n        rememberDelivery(scope, storyId, episodeId, mode, eventId)\n        throw error\n      }\n      const data = await response.json().catch(() => ({}))\n      if (pending && data.recovery_evidence_ack === pending.eventId) acknowledgeDelivery(scope, pending.eventId)\n      if (response.status >= 500 || (response.ok && typeof data?.view?.counted !== 'boolean')) rememberDelivery(scope, storyId, episodeId, mode, eventId)\n      viewDiagnostic('POST_RESULT',"]]
+if(s.includes('import { deliveryScope,')) {console.log('Already applied');process.exit(0)}
+for(const [a,b] of edits){if(s.split(a).length!==2)throw Error('Anchor mismatch: '+a);s=s.replace(a,b)}
+await writeFile(path,original.includes('\r\n')?s.replace(/\n/g,'\r\n'):s)
