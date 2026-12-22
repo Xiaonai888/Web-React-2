@@ -151,7 +151,14 @@ export default function CharacterHint({ field, label, km, activeHint, setActiveH
         </div>
         <p className="m-0 text-sm leading-[1.75] text-gray-700">{body}</p>
         <div className="mt-3 border-t border-gray-100 pt-3">
-          <p className="mb-2 text-xs font-semibold text-gray-500">{km ? 'ឧទាហរណ៍' : 'Examples'}</p>
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#e5484d]">
+  <img
+    src="/assets/Icons/Hint.svg"
+    alt=""
+    className="h-[16px] w-[16px] shrink-0 object-contain"
+  />
+  {km ? 'ឧទាហរណ៍' : 'Examples'}
+</p>
           {Array.isArray(examples) ? <dl className="m-0 space-y-2.5">
             {examples.map(([term, explanation]) => <div key={term} className="space-y-0.5">
               <dt className="text-xs font-semibold leading-relaxed">{term}</dt>
