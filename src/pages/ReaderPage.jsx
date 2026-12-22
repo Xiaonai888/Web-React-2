@@ -49,6 +49,7 @@ import RichEpisodeContent, {
 } from '../components/reader/RichEpisodeContent'
 import { trackSectionQualifiedRead } from '../services/storySectionRankTracking'
 import { createEpisodeViewEventId, attachEpisodeViewEventId } from '../utils/episodeViewIntegrity'
+import { deliveryScope, rememberDelivery, pendingDelivery, acknowledgeDelivery } from '../utils/episodeViewDelivery'
 import GoogleAdBanner from '../components/ads/GoogleAdBanner'
 import {
   isRewardedEpisodeUnlockReady,
@@ -7636,8 +7637,12 @@ if (!episodesResponse.ok || episodesData.ok === false) {
           viewBody = { mode }
         }
       }
+      const scope = deliveryScope(token)
+      const pending = pendingDelivery(scope, storyId, episodeId)
       const startedAt = Date.now()
-      const response = await readerFetch(
+      let response
+      try {
+      response = await readerFetch(
         `${API_BASE_URL}/api/public/stories/${storyId}/episodes/${episodeId}/view`,
         {
           method: 'POST',
@@ -7645,11 +7650,17 @@ if (!episodesResponse.ok || episodesData.ok === false) {
             ...readerAuthHeaders(),
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(attachEpisodeViewEventId(viewBody, eventId)),
+          body: JSON.stringify({ ...attachEpisodeViewEventId(viewBody, eventId), ...(pending ? { recovery_evidence: { event_id: pending.eventId, mode: pending.mode } } : {}) }),
         }
       )
 
+      } catch (error) {
+        rememberDelivery(scope, storyId, episodeId, mode, eventId)
+        throw error
+      }
       const data = await response.json().catch(() => ({}))
+      if (pending && data.recovery_evidence_ack === pending.eventId) acknowledgeDelivery(scope, pending.eventId)
+      if (response.status >= 500 || (response.ok && typeof data?.view?.counted !== 'boolean')) rememberDelivery(scope, storyId, episodeId, mode, eventId)
       viewDiagnostic('POST_RESULT', {
         mode,
         status: response.status,
