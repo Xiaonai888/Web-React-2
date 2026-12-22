@@ -384,6 +384,7 @@ export default function YouMightLikeSection({
   const [realBooks, setRealBooks] = useState([])
   const [loading, setLoading] = useState(true)
   const [rotationSlot, setRotationSlot] = useState(getRotationSlot)
+  const [scope] = useState(getDistributionScope)
 
   const normalizedStoryType = String(storyType || '')
     .trim()
@@ -411,7 +412,7 @@ export default function YouMightLikeSection({
           sort: 'updated',
           limit: YOU_MIGHT_LIKE_POOL_SIZE,
           story_type: normalizedStoryType || 'all',
-          schema: 4,
+          schema: 5,
         },
       })
 
@@ -461,7 +462,6 @@ export default function YouMightLikeSection({
               !normalizedStoryType ||
               Boolean(String(story?.cover_url || '').trim())
           )
-          .map(normalizeStory)
 
         if (ignore) return
 
@@ -494,18 +494,24 @@ export default function YouMightLikeSection({
   }, [normalizedStoryType])
 
   const books = useMemo(() => {
-    const sourceBooks = realBooks.length
-      ? realBooks
-      : normalizedStoryType
-        ? []
-        : fallbackBooks
+    if (!realBooks.length) return []
 
-    return buildHourlySelection(
-      sourceBooks,
-      rotationSlot,
-      normalizedStoryType
-    )
+    // Rank the raw pool once; retain the old selector for ranking failures.
+    try {
+      return rankDistributionPool(realBooks, {
+        scope,
+        limit: YOU_MIGHT_LIKE_DISPLAY_SIZE,
+      }).map(normalizeStory)
+    } catch (error) {
+      console.error('YouMightLikeSection ranking error:', error)
+      return buildHourlySelection(
+        realBooks.map(normalizeStory),
+        rotationSlot,
+        normalizedStoryType
+      )
+    }
   }, [
+    scope,
     normalizedStoryType,
     realBooks,
     rotationSlot,
@@ -548,6 +554,8 @@ export default function YouMightLikeSection({
               key={book.id}
               book={book}
               t={t}
+              scope={scope}
+              cycleId={String(rotationSlot)}
             />
           ))}
         </div>
