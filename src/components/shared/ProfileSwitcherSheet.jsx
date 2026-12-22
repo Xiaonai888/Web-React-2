@@ -5,6 +5,7 @@ import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { API_BASE_URL, getAuthToken } from '../../config/api'
 import { getReaderNotificationUnreadCount } from '../../services/readerNotificationUnreadCount'
+import {readProfileSwitcherCache,rememberSwitcherAuthor,rememberSwitcherReaderCount} from '../../services/profileSwitcherCache.js'
 
 registerTranslationNamespace('sharedProfileSwitcher', {
   en: { close: 'Close profile switcher', reader: 'Reader', authorPage: 'Author Page', notification: '{{count}} notification', notifications: '{{count}} notifications', manage: 'Manage Account' },
@@ -63,7 +64,7 @@ function NotificationLine({ count, selected, t }) {
 export default function ProfileSwitcherSheet({
   open, onClose, displayName, avatarUrl, avatarLetter, frameUrl, authorPage,
   authorNotificationCount = 0, readerNotificationCount, activeProfile = 'reader',
-  showAuthorPage = true, onOwnAccount, onAuthorPage, onManageAccount,
+  showAuthorPage = true, cacheResolvedAccount = false, onOwnAccount, onAuthorPage, onManageAccount,
 }) {
   const { t } = useDisplayTranslation()
   const navigate = useNavigate()
@@ -77,14 +78,35 @@ export default function ProfileSwitcherSheet({
   const closeRef = useRef(onClose)
   useEffect(() => { closeRef.current = onClose }, [onClose])
 
+  // The live Mine/Author popup can seed a display hint for the Store popup.
+  // Never re-seed data that was itself read from the cached Store popup.
+  useEffect(() => {
+    if (open && !cacheResolvedAccount && showAuthorPage && authorPage?.page_username && token) {
+      rememberSwitcherAuthor(token, authorPage)
+    }
+  }, [open, cacheResolvedAccount, showAuthorPage, authorPage, token])
+
   // Reuse the existing per-token cache; no polling or mark-as-read action.
   useEffect(() => {
     if (!open || activeProfile === 'reader' || readerNotificationCount != null || !token) return undefined
     let current = true
-    getReaderNotificationUnreadCount(API_BASE_URL, token).then(count => {
-      if (current && getAuthToken() === token) setReaderSnapshot({ token, count })
-    }).catch(() => {})
-    return () => { current = false }
+    const refresh = () => {
+      if (!current || getAuthToken() !== token || document.visibilityState === 'hidden') return
+      getReaderNotificationUnreadCount(API_BASE_URL, token).then(count => {
+        if (current && getAuthToken() === token) {
+          rememberSwitcherReaderCount(token,count)
+          setReaderSnapshot({ token, count, at: Date.now() })
+        }
+      }).catch(() => {})
+    }
+    refresh()
+    window.addEventListener('focus',refresh)
+    window.addEventListener('online',refresh)
+    return () => {
+      current = false
+      window.removeEventListener('focus',refresh)
+      window.removeEventListener('online',refresh)
+    }
   }, [open, activeProfile, readerNotificationCount, token])
 
   useEffect(() => {
@@ -135,7 +157,7 @@ export default function ProfileSwitcherSheet({
   const authorAvatar = authorPage?.avatar_url || authorPage?.profile_image_url || ''
   const selectedReader = activeProfile === 'reader'
   const selectedAuthor = activeProfile === 'author'
-  const readerCount = readerNotificationCount ?? (readerSnapshot?.token === token ? readerSnapshot.count : null)
+  const readerCount = readerNotificationCount ?? (readerSnapshot?.token === token && Date.now()-readerSnapshot.at < 20000 ? readerSnapshot.count : readProfileSwitcherCache(token).readerCount ?? null)
   const rowClass = 'flex w-full items-center justify-between gap-3 px-4 py-4 text-left active:scale-[0.99]'
 
   return (
