@@ -48,6 +48,7 @@ import RichEpisodeContent, {
   episodeContentToPlainText,
 } from '../components/reader/RichEpisodeContent'
 import { trackSectionQualifiedRead } from '../services/storySectionRankTracking'
+import { createEpisodeViewEventId, attachEpisodeViewEventId } from '../utils/episodeViewIntegrity'
 import GoogleAdBanner from '../components/ads/GoogleAdBanner'
 import {
   isRewardedEpisodeUnlockReady,
@@ -7618,6 +7619,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
     let finished = false
 
     async function requestView(mode) {
+      const eventId = createEpisodeViewEventId()
       let viewBody = { mode }
       const tracking = sellerTrackingRef.current
       if (tracking?.token === token && getSellerAuthToken() === token) {
@@ -7643,7 +7645,7 @@ if (!episodesResponse.ok || episodesData.ok === false) {
             ...readerAuthHeaders(),
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(viewBody),
+          body: JSON.stringify(attachEpisodeViewEventId(viewBody, eventId)),
         }
       )
 
