@@ -5,7 +5,7 @@ import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../utils/homeData
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
-import { rankDistributionPool } from '../services/smartDistribution/rankDistributionPool.js'.
+import { rankDistributionPool } from '../services/smartDistribution/rankDistributionPool.js'
 
 registerTranslationNamespace('youMightLikePage', {
   en: {
@@ -165,7 +165,7 @@ export default function YouMightLikePage() {
         page: 'you-might-like',
         sort: 'popular',
         limit: 48,
-        schema: 1,
+        schema: 3,
       },
     })
 
