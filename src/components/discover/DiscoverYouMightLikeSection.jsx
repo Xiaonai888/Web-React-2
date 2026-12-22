@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addStoryLanguageParam, getStoryLanguageId } from '../../utils/storyLanguage'
 import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../../utils/homeDataCache'
+import { fetchDistributionPool } from '../../services/smartDistribution/distributionApi.js'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
@@ -93,22 +94,14 @@ export default function DiscoverYouMightLikeSection() {
         setLoading(true)
       }
 
-      const response = await fetch(
-        addStoryLanguageParam(
-          `${API_BASE_URL}/api/public/stories?limit=10&sort=popular`
-        ),
-        {
-          signal: controller.signal,
-        }
-      )
+      const data = {
+  stories: await fetchDistributionPool({
+    storyType: '',
+    limit: 72,
+  }),
+}
 
-      const data = await response.json().catch(() => ({}))
-
-      if (!response.ok || data.ok === false) {
-        throw new Error(
-          data.message || 'Failed to load recommendations'
-        )
-      }
+if (!alive || controller.signal.aborted) return
 
       const nextStories = (
         Array.isArray(data.stories) ? data.stories : []
