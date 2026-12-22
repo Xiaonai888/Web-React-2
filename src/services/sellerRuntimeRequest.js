@@ -40,7 +40,7 @@ const routes = [
 )],
   ['POST', /^\/api\/seller\/me\/store$/],
   ['PUT', new RegExp(`^/api/seller/me/store/${UUID}$`,'i')],
-  ['GET', new RegExp(`^/api/seller/me/store/${UUID}/(?:books|categories|search)$`,'i')],
+  ['GET', new RegExp(`^/api/seller/me/store/${UUID}/(?:books|categories|search|avatar-library)$`,'i')],
   ['PUT', new RegExp(`^/api/seller/me/store/${UUID}/(?:books|categories)$`,'i')],
   ['DELETE', new RegExp(`^/api/seller/me/store/${UUID}/(?:books|categories)/${UUID}$`,'i')],
   ['GET', new RegExp(`^/api/seller/stores/${SLUG}(?:/books/${UUID})?$`,'i')],
@@ -148,3 +148,4 @@ if(ttl && revision===epoch && cacheablePage(url,result.data)){
 return result
   }
 }
+

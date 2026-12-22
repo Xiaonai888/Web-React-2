@@ -41,6 +41,7 @@ markNotificationRead:(id,signal)=>write(
 ),
   createStore:(input,signal)=>write('/me/store','POST',{slug:sellerSlug(input.slug),name:text(input.name,50).trim(),bio:text(input.bio??'',250),avatarUrl:input.avatarUrl??null},signal),
   updateStore:(id,input,signal)=>write(store(id),'PUT',{name:text(input.name,50).trim(),bio:text(input.bio,250),avatarUrl:input.avatarUrl??null},signal),
+  avatarLibrary:(id,n=1,signal)=>{if(page(n)>12)throw new Error('SELLER_INVALID_PAGE');return call(store(id)+'/avatar-library'+query({page:n}),{signal})},
   listBooks:(id,{page:n=1,categoryId=null}={},signal)=>call(store(id)+'/books'+query({page:page(n),categoryId:categoryId===null?null:sellerId(categoryId)}),{signal}),
   listCategories:(id,signal)=>call(store(id)+'/categories',{signal}),
   searchBooks:(id,{keyword='',language='all'}={},signal)=>call(store(id)+'/search'+query({keyword:text(keyword,120),language:lang(language)}),{signal}),
@@ -57,3 +58,4 @@ markNotificationRead:(id,signal)=>write(
   history:(n=1,signal)=>call('/me/finance/history'+query({page:page(n)}),{signal}),
  })
 }
+
