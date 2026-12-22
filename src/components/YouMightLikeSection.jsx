@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { bindStoryExposure } from '../services/smartDistribution/exposureBinding.js'
 import { Link } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
@@ -255,8 +256,40 @@ function buildHourlySelection(pool, rotationSlot, storyType = '') {
     `${rotationSlot}-${storyType}-final`
   )
 }
+let temporaryDistributionScope = ''
 
-function BookCard({ book, t }) {
+function getDistributionScope() {
+  try {
+    const key = 'shadow_anonymous_visitor_id'
+    let id = localStorage.getItem(key)
+
+    if (!id) {
+      id = `visitor-${globalThis.crypto?.randomUUID?.() ||
+        `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
+
+      localStorage.setItem(key, id)
+    }
+
+    return id
+  } catch {
+    if (!temporaryDistributionScope) {
+      temporaryDistributionScope = `visitor-${Date.now()}-${Math.random()}`
+    }
+
+    return temporaryDistributionScope
+  }
+}
+
+function BookCard({ book, t, scope, cycleId }) {
+  const exposureRef = useRef(null)
+
+  useEffect(() => {
+    return bindStoryExposure(exposureRef.current, {
+      scope,
+      storyId: book.id,
+      cycleId,
+    })
+  }, [scope, book.id, cycleId])
   const displayTitle =
     book.title ||
     t(
@@ -275,7 +308,10 @@ function BookCard({ book, t }) {
   state={{ sectionRank: 'you_might_like' }}
   className="group block min-w-0"
 >
-      <div className="overflow-hidden rounded-[8px] bg-[var(--shadow-bg-soft)] shadow-sm">
+      <div
+  ref={exposureRef}
+  className="overflow-hidden rounded-[8px] bg-[var(--shadow-bg-soft)] shadow-sm"
+>
         <div className="relative aspect-[2/3] overflow-hidden rounded-[8px]">
           <img
             src={book.cover}
@@ -412,9 +448,7 @@ export default function YouMightLikeSection({
   }),
 }
 
-        const nextBooks = rankDistributionPool(data.stories, {
-  limit: 48,
-})
+        const nextBooks = (data.stories || [])
           .filter(
             (story) =>
               !normalizedStoryType ||
