@@ -284,6 +284,7 @@ function normalizeProduct(product) {
     old_price: salePrice && originalPrice && salePrice !== originalPrice ? formatMoney(originalPrice) : '',
     stock_label: product.pre_order ? 'PRE-ORDER' : stockQuantity > 0 || type === 'PDF' ? 'IN STOCK' : 'OUT OF STOCK',
     stock_quantity: stockQuantity,
+    sold_count: Number(product.sold_count || 0),
     condition: product.book_condition || 'New',
     conditionFallback: !product.book_condition,
     pre_order: Boolean(product.pre_order),
@@ -292,7 +293,7 @@ function normalizeProduct(product) {
 }
 
 async function fetchPublicAuthorStoreProducts(pageUsername) {
-  const response = await fetch(`${API_BASE_URL}/api/author-store/page/${encodeURIComponent(pageUsername)}/products`)
+  const response = await fetch(`${API_BASE_URL}/api/author-store/page/${encodeURIComponent(pageUsername)}/products?include_sold=1`)
   const data = await response.json().catch(() => ({}))
 
   if (!response.ok || data.ok === false) {
@@ -398,9 +399,19 @@ function AuthorStoreProductCard({ item, onOpen, onAddToCart, t, pdfState, pdfBus
             {displayTitle}
           </h3>
 
-          <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-[var(--shadow-text-tertiary)]">
-            {displayCategory}
-          </p>
+          <div className="relative">
+  <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-[var(--shadow-text-tertiary)]">
+    {displayCategory}
+  </p>
+
+  {isPdf && item.sold_count >= 10 ? (
+    <p className="absolute left-0 top-full whitespace-nowrap text-[11px] font-semibold text-[var(--shadow-text-tertiary)]">
+      {item.sold_count >= 1000
+        ? '1K+ Sold'
+        : `${item.sold_count}+ Sold`}
+    </p>
+  ) : null}
+</div>
         </button>
 
         <div className="mt-3 flex items-end justify-between gap-2">
