@@ -8,46 +8,23 @@ export function consentFields(value) {
   if (!value.seo_profile_consent || value.visibility !== 'public') return { seo_profile_consent: false }
   return { seo_profile_consent: true, ...(validConsentTimestamp(value.seo_profile_expected_updated_at) ? {seo_profile_expected_updated_at: value.seo_profile_expected_updated_at} : {}) }
 }
+// Report only safe reason codes: never expose the private object reference or timestamps.
 export function profileConsentEligibility(draft, profile, character) {
   const reasons = []
-
-  if (draft?.visibility !== 'public') {
-    reasons.push('PUBLIC_VISIBILITY_REQUIRED')
+  if (draft?.visibility !== 'public') reasons.push('PUBLIC_VISIBILITY_REQUIRED')
+  if (!profile?.file) {
+    if (!profile?.url) reasons.push('PROFILE_PHOTO_MISSING')
+    else if (!PRIVATE_PROFILE.test(profile.url)) reasons.push('PROFILE_REFERENCE_UNSUPPORTED')
   }
-
-  if (!profile?.file && !profile?.url) {
-    reasons.push('PROFILE_PHOTO_MISSING')
-  } else if (
-    !profile?.file &&
-    !PRIVATE_PROFILE.test(profile?.url || '')
-  ) {
-    reasons.push('PROFILE_REFERENCE_UNSUPPORTED')
-  }
-
   if (character?.id) {
-    if (typeof character.seo_profile_enabled !== 'boolean') {
-      reasons.push('CHARACTER_SEO_METADATA_MISSING')
-    }
-
-    if (!validConsentTimestamp(character.updated_at)) {
-      reasons.push('CHARACTER_TIMESTAMP_INVALID')
-    }
+    if (typeof character.seo_profile_enabled !== 'boolean') reasons.push('CHARACTER_SEO_METADATA_MISSING')
+    if (!validConsentTimestamp(character.updated_at)) reasons.push('CHARACTER_TIMESTAMP_INVALID')
   }
-
-  return {
-    canEnable: reasons.length === 0,
-    reasons
-  }
+  return { canEnable: reasons.length === 0, reasons }
 }
-
 export function canEnableProfileConsent(draft, profile, character) {
-  return profileConsentEligibility(
-    draft,
-    profile,
-    character
-  ).canEnable
+  return profileConsentEligibility(draft, profile, character).canEnable
 }
-
 export function profileConsentChecked(draft, profile, character) {
   if (draft?.visibility !== 'public' || (!profile?.file && !profile?.url)) return false
   if (typeof draft.seo_profile_consent === 'boolean') return draft.seo_profile_consent
