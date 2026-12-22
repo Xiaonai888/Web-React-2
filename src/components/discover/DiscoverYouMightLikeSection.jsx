@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { addStoryLanguageParam, getStoryLanguageId } from '../../utils/storyLanguage'
 import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../../utils/homeDataCache'
 import { fetchDistributionPool } from '../../services/smartDistribution/distributionApi.js'
+import { rankDistributionPool } from '../../services/smartDistribution/rankDistributionPool.js'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
@@ -103,12 +104,11 @@ export default function DiscoverYouMightLikeSection() {
 
 if (!alive || controller.signal.aborted) return
 
-      const nextStories = (
-        Array.isArray(data.stories) ? data.stories : []
-      )
-        .map(normalizeStory)
-        .filter((story) => story.id)
-        .slice(0, 10)
+      const nextStories = rankDistributionPool(data.stories, {
+  limit: 10,
+})
+  .map(normalizeStory)
+  .filter((story) => story.id)
 
       if (!alive) return
 
