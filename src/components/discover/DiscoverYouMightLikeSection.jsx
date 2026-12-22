@@ -70,7 +70,7 @@ export default function DiscoverYouMightLikeSection() {
         discover_section: 'you-might-like',
         sort: 'popular',
         limit: 10,
-        schema: 1,
+        schema: 3,
       },
     })
 
