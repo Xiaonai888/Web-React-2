@@ -9,6 +9,7 @@ import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet.j
 import {useAuthorPageNotifications} from '../../providers/AuthorPageNotificationProvider'
 import {API_BASE_URL,getAuthToken} from '../../config/api'
 import {getActiveReaderUser} from '../../utils/readerActiveAccount'
+import {readProfileSwitcherCache,refreshSwitcherSummary,refreshSwitcherFrame} from '../../services/profileSwitcherCache.js'
 import {BookTabs,EmptyShelf,StoreActions,StorePicker,bookKind,usePickerText} from '../../components/seller/SellerBookPicker.jsx'
 import './SellerStore.css'
 import SellerBookGrid from '../../components/seller/SellerBookGrid.jsx'
@@ -559,34 +560,36 @@ function StoreSwitcher({accountId,close}) {
  const navigate=useNavigate()
  const {authorUnreadCount}=useAuthorPageNotifications()
  const layer=useRef(null)
- const [reader,setReader]=useState(getActiveReaderUser)
- const [author,setAuthor]=useState(null)
- const [frame,setFrame]=useState('')
+ const token=getAuthToken()
+ const [snapshot,setSnapshot]=useState(()=>({token,value:readProfileSwitcherCache(token)}))
+ const cached=snapshot.token===token?snapshot.value:readProfileSwitcherCache(token)
+ const reader=cached.summary?.reader||getActiveReaderUser()
+ const author=cached.summary?.author||null
+ const frame=cached.frameUrl||''
  useEffect(()=>{
-  const controller=new AbortController(),token=getAuthToken()
-  if(!token)return
-  const load=async(path,accept)=>{
-   try {
-    const response=await fetch(API_BASE_URL+path,{
-     signal:controller.signal,cache:'no-store',headers:{Authorization:'Bearer '+token}
-    })
-    if(!response.ok)return
-    const data=await response.json()
-    if(!controller.signal.aborted && getAuthToken()===token && data?.ok!==false)accept(data)
-   } catch { /* The saved reader and the current Store remain available. */ }
+  let active=true
+  const update=()=>{
+   if(active&&getAuthToken()===token)setSnapshot({token,value:readProfileSwitcherCache(token)})
   }
-  void load('/api/users/me/summary',data=>{
-   if(data.user?.id!==accountId)return
-   setReader(data.user)
-   setAuthor(data.has_author_page && data.author_page?.page_username ? data.author_page : null)
-  })
-  void load('/api/profile-frames/selection',data=>{
-   if(data.frame?.image_url?.startsWith('https://'))setFrame(data.frame.image_url)
-  })
+  const refresh=()=>{
+   if(!active||!token||document.visibilityState==='hidden')return
+   void refreshSwitcherSummary(API_BASE_URL,token).then(update)
+   void refreshSwitcherFrame(API_BASE_URL,token).then(update)
+  }
+  refresh()
+  window.addEventListener('focus',refresh)
+  window.addEventListener('online',refresh)
+  window.addEventListener('storage',update)
   const previous=document.body.style.overflow
   document.body.style.overflow='hidden'
-  return ()=>{controller.abort();document.body.style.overflow=previous}
- },[accountId])
+  return ()=>{
+   active=false
+   window.removeEventListener('focus',refresh)
+   window.removeEventListener('online',refresh)
+   window.removeEventListener('storage',update)
+   document.body.style.overflow=previous
+  }
+ },[token,accountId])
  // The shared Me sheet is above the still-mounted Store menu.
  useEffect(()=>{
   const trigger=document.activeElement
@@ -611,7 +614,7 @@ function StoreSwitcher({accountId,close}) {
  }
  const go=path=>{close();navigate(path)}
  return <div ref={layer} className="srs-switcher-layer" onKeyDown={keepFocus} onErrorCapture={showStoreLogoFallback}>
-  <ProfileSwitcherSheet open activeProfile="seller" onClose={close}
+  <ProfileSwitcherSheet open activeProfile="seller" onClose={close} cacheResolvedAccount
   displayName={reader?.name} avatarUrl={reader?.avatar_url||reader?.avatarUrl} frameUrl={frame}
   authorPage={author} showAuthorPage={!!author} authorNotificationCount={authorUnreadCount}
   onOwnAccount={()=>go('/me')} onAuthorPage={()=>go('/author/page')}
