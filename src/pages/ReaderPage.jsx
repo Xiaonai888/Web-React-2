@@ -6370,8 +6370,18 @@ useEffect(() => {
     !adultAccepted
   ) return
 
-  void trackSectionQualifiedRead(storyId)
-}, [adultAccepted, episode, loading, lockedEpisode, offlineMode, storyId])
+  if (!story || String(story.id) !== String(storyId)) return
+
+  void trackSectionQualifiedRead(storyId, story)
+}, [
+  adultAccepted,
+  episode,
+  loading,
+  lockedEpisode,
+  offlineMode,
+  storyId,
+  story,
+])
 
   useEffect(() => {
     let ignore = false
