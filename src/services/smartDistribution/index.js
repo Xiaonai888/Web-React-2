@@ -5,3 +5,7 @@ export { allocateSections, excludeUnavailable } from './allocation.js';
 export { observeExposure } from './exposureObserver.js';
 export { loadSeen } from './seenList.js';
 export { advanceStory } from './storyLifecycle.js';
+export { fetchDistributionPool } from './distributionApi.js';
+export { getRecommendationSession, clearRecommendationSessions, filterSessionStories } from './recommendationSession.js';
+export { bindStoryExposure } from './exposureBinding.js';
+export { acceptQualifiedInterest } from './qualifiedInterestBridge.js';
