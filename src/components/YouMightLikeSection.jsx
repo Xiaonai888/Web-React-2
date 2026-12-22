@@ -385,6 +385,8 @@ export default function YouMightLikeSection({
   const [loading, setLoading] = useState(true)
   const [rotationSlot, setRotationSlot] = useState(getRotationSlot)
   const [scope] = useState(getDistributionScope)
+  const [language, setLanguage] = useState(getStoryLanguageId)
+  const [loadedScope, setLoadedScope] = useState(null)
 
   const normalizedStoryType = String(storyType || '')
     .trim()
@@ -401,12 +403,22 @@ export default function YouMightLikeSection({
   }, [])
 
   useEffect(() => {
+    const updateLanguage = () => setLanguage(getStoryLanguageId())
+    window.addEventListener('shadow:story-language-initialized', updateLanguage)
+    return () => window.removeEventListener('shadow:story-language-initialized', updateLanguage)
+  }, [])
+
+  const poolScope = JSON.stringify([language, normalizedStoryType])
+
+  useEffect(() => {
     let ignore = false
+    setRealBooks([])
+    setLoading(true)
 
     async function loadYouMightLike() {
       const cacheKey = getHomeCacheKey({
         section: 'stories',
-        language: getStoryLanguageId(),
+        language,
         params: {
           home_section: 'you-might-like',
           sort: 'updated',
@@ -426,6 +438,7 @@ export default function YouMightLikeSection({
 
       if (hasCachedBooks && !ignore) {
         setRealBooks(cached.data)
+        setLoadedScope(poolScope)
         setLoading(false)
       }
 
@@ -466,6 +479,7 @@ export default function YouMightLikeSection({
         if (ignore) return
 
         setRealBooks(nextBooks)
+        setLoadedScope(poolScope)
 
         await saveHomeCache(cacheKey, nextBooks, {
           maxAgeMs: YOU_MIGHT_LIKE_CACHE_MAX_AGE_MS,
@@ -491,10 +505,10 @@ export default function YouMightLikeSection({
     return () => {
       ignore = true
     }
-  }, [normalizedStoryType])
+  }, [normalizedStoryType, language, poolScope])
 
   const books = useMemo(() => {
-    if (!realBooks.length) return []
+    if (loadedScope !== poolScope || !realBooks.length) return []
 
     // Rank the raw pool once; retain the old selector for ranking failures.
     try {
@@ -512,12 +526,14 @@ export default function YouMightLikeSection({
     }
   }, [
     scope,
+    loadedScope,
+    poolScope,
     normalizedStoryType,
     realBooks,
     rotationSlot,
   ])
 
-  if (loading) {
+  if (loading || (realBooks.length > 0 && loadedScope !== poolScope)) {
     return <LoadingGrid t={t} />
   }
 
