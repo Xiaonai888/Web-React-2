@@ -375,7 +375,7 @@ export default function YouMightLikeSection({
           sort: 'updated',
           limit: YOU_MIGHT_LIKE_POOL_SIZE,
           story_type: normalizedStoryType || 'all',
-          schema: 2,
+          schema: 4,
         },
       })
 
