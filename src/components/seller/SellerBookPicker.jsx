@@ -246,82 +246,402 @@ export function StoreActions({request,context,onAdd,onManage,onSaved}){
  </>
 }
 
+
 export function StorePicker({context,request}){
  const tx=usePickerText(),tr=useSellerStoreText(),{t}=useDisplayTranslation()
  const navigate=useNavigate(),location=useLocation()
- const {id,slug}=context.store,limit=Math.min(100,context.bookLimit??100)
- const [input,setInput]=useState(''),[query,setQuery]=useState('')
- const [kind,setKind]=useState('all'),[mode,setMode]=useState('weekly')
- const [list,setList]=useState(false),[selection,setSelection]=useState([])
- useEffect(()=>{window.scrollTo(0,0)},[])
+ const {id,slug}=context.store
+ const limit=Math.min(100,context.bookLimit??100)
+
+ const searchPage=new URLSearchParams(location.search).get('search')==='1'
+
+ const [input,setInput]=useState('')
+ const [query,setQuery]=useState('')
+ const [kind,setKind]=useState('all')
+ const [mode,setMode]=useState('weekly')
+ const [list,setList]=useState(false)
+ const [selection,setSelection]=useState([])
+ const [sortOpen,setSortOpen]=useState(false)
+
+ const sortRef=useRef(null)
+ const browseScroll=useRef(0)
+
+ useEffect(()=>{
+  window.scrollTo(0,0)
+ },[])
+
  useEffect(()=>{
   const timer=setTimeout(()=>setQuery(input.trim()),350)
   return ()=>clearTimeout(timer)
  },[input])
+
+ useEffect(()=>{
+  if(!sortOpen)return
+
+  function closeOutside(event){
+   if(!sortRef.current?.contains(event.target)){
+    setSortOpen(false)
+   }
+  }
+
+  function closeEscape(event){
+   if(event.key==='Escape')setSortOpen(false)
+  }
+
+  document.addEventListener('pointerdown',closeOutside)
+  document.addEventListener('keydown',closeEscape)
+
+  return ()=>{
+   document.removeEventListener('pointerdown',closeOutside)
+   document.removeEventListener('keydown',closeEscape)
+  }
+ },[sortOpen])
+
+ useEffect(()=>{
+  setSortOpen(false)
+  const frame=requestAnimationFrame(()=>{
+   window.scrollTo(0,searchPage?0:browseScroll.current)
+  })
+  return ()=>cancelAnimationFrame(frame)
+ },[searchPage])
+
  const terms=parseStoryInput(query,window.location.origin)
- const data=useCatalogue(request,id,terms&&{mode:query?'search':mode,kind,...terms})
- const back=()=>{
-  if(location.state?.fromSellerShelf===slug)navigate(-1)
-  else navigate(sellerStorePath(slug),{replace:true})
+
+ // Preserve the existing browse catalogue when opening Search.
+ const browseData=useCatalogue(request,id,{mode,kind})
+
+ const searchData=useCatalogue(
+  request,
+  id,
+  searchPage&&query&&terms
+   ?{mode:'search',kind,...terms}
+   :null
+ )
+
+ const data=searchPage?searchData:browseData
+
+ function openSearch(){
+  browseScroll.current=window.scrollY
+  const params=new URLSearchParams(location.search)
+  params.set('search','1')
+
+  navigate({
+   pathname:location.pathname,
+   search:'?'+params.toString()
+  },{
+   state:{
+    ...location.state,
+    fromSellerPickerSearch:true
+   }
+  })
  }
- const write=useAdd(request,id,back)
+
+ function closeSearch(){
+  setSortOpen(false)
+
+  if(location.state?.fromSellerPickerSearch){
+   navigate(-1)
+   return
+  }
+
+  const params=new URLSearchParams(location.search)
+  params.delete('search')
+
+  navigate({
+   pathname:location.pathname,
+   search:params.toString()?'?'+params.toString():''
+  },{
+   replace:true,
+   state:location.state
+  })
+ }
+
+ function back(){
+  if(searchPage){
+   closeSearch()
+   return
+  }
+
+  if(location.state?.fromSellerShelf===slug){
+   navigate(-1)
+  }else{
+   navigate(sellerStorePath(slug),{replace:true})
+  }
+ }
+
+ const write=useAdd(request,id,()=>{
+  navigate(sellerStorePath(slug),{replace:true})
+ })
+
  const lastCount=useRef(context.bookCount??0)
- useEffect(()=>{if(data.count!=null)lastCount.current=data.count},[data.count])
+
+ useEffect(()=>{
+  if(data.count!=null)lastCount.current=data.count
+ },[data.count])
+
  const count=data.count??lastCount.current
  const full=count>=limit
  const overLimit=selection.length+count>limit
- const waiting=input.trim()!==query||data.loading
+ const waiting=data.loading||
+  (searchPage&&input.trim()!==query)
+
+ const ready=!searchPage||Boolean(query&&terms)
+
  function toggle(storyId){
   setSelection(ids=>{
-   if(ids.includes(storyId))return ids.filter(x=>{return x!==storyId})
-   return ids.length+count<limit?[...ids,storyId]:ids
+   if(ids.includes(storyId)){
+    return ids.filter(x=>x!==storyId)
+   }
+
+   return ids.length+count<limit
+    ?[...ids,storyId]
+    :ids
   })
  }
+
  function reset(){
-  setSelection([]);write.clear();data.retry()
+  setSelection([])
+  write.clear()
+  browseData.retry()
+  if(searchPage)searchData.retry()
  }
+
  return <PageShell className="app-page srs-page">
-  <PageHeader title={tx('add')} onBack={back} backLabel={t('sellerProfileView.back')}
-   right={<span className="text-sm" aria-live="polite">{count+selection.length}/{limit}</span>}/>
-  <main className="srs-main srs-picker">
-   <form role="search" className="srs-search" onSubmit={e=>{e.preventDefault();setQuery(input.trim())}}>
-    <i className="fa-solid fa-magnifying-glass" aria-hidden="true"/>
-    <input aria-label={tx('search')} type="search" value={input} maxLength={2048} placeholder={tx('search')} onChange={e=>setInput(e.target.value)}/>
-    <button type="submit" aria-label={tr('search')}><i className="fa-solid fa-link" aria-hidden="true"/></button>
-   </form>
-   <BookTabs value={kind} onChange={setKind}/>
-   <div className="srs-row">
-    {query&&<h2>{tx('results')}</h2>}
-    {!query&&<select className="srs-sort" aria-label={tx('browse')} value={mode} onChange={e=>setMode(e.target.value)}>
-     {['weekly','new','completed'].map(k=><option key={k} value={k}>{tx(k)}</option>)}
-    </select>}
-    <div className="srs-modes">{['grid','list'].map(k=>
-     <button type="button" key={k} aria-label={tx(k)} aria-pressed={list===(k==='list')} onClick={()=>setList(k==='list')}>
-      <i aria-hidden="true" className={k==='grid'?'fa-solid fa-table-cells-large':'fa-solid fa-list'}/>
-     </button>)}</div>
-   </div>
-   {waiting&&<PageLoadingState label={tr('loading')}/>}
-   {!waiting&&!terms&&<p role="alert">{tx('badLink')}</p>}
-   {!waiting&&terms&&data.error&&!data.items.length&&<PageErrorState title={tx('failed')} actionLabel={tr('retry')} onAction={data.retry}/>}
-   {!waiting&&terms&&!data.error&&full&&<p role="status">{tx('limit')}</p>}
-   {!waiting&&terms&&!data.error&&!full&&!data.items.length&&<EmptyShelf/>}
-   {!waiting&&terms&&!full&&!!data.items.length&&<>
-    <div className={list?'srs-results-list':'srs-grid'}>
-     {data.items.map(book=>{
-      const selected=selection.includes(book.storyId)
-      return <Candidate key={book.storyId} book={book} list={list} selected={selected}
-       disabled={write.busy||(!selected&&selection.length+count>=limit)}
-       onSelect={()=>toggle(book.storyId)}/>
-     })}
+
+  <header className="srs-picker-header">
+   <div className="srs-picker-header-inner">
+
+    <div className="srs-picker-header-row">
+
+     <button
+      type="button"
+      className="srs-header-icon"
+      onClick={back}
+      aria-label={t('sellerProfileView.back')}
+     >
+      <i className="fa-solid fa-chevron-left" aria-hidden="true"/>
+     </button>
+
+     {searchPage?(
+      <form
+       role="search"
+       className="srs-search srs-own-search"
+       onSubmit={e=>{
+        e.preventDefault()
+        setQuery(input.trim())
+       }}
+      >
+       <i className="fa-solid fa-magnifying-glass" aria-hidden="true"/>
+
+       <input
+        autoFocus
+        type="search"
+        value={input}
+        maxLength={2048}
+        aria-label={tx('search')}
+        placeholder={tx('search')}
+        onChange={e=>setInput(e.target.value)}
+       />
+      </form>
+     ):(
+      <>
+       <h1>{tx('add')}</h1>
+
+       <button
+        type="button"
+        className="srs-header-icon"
+        aria-label={tr('search')}
+        onClick={openSearch}
+       >
+        <i className="fa-solid fa-magnifying-glass" aria-hidden="true"/>
+       </button>
+      </>
+     )}
+
     </div>
-    {data.hasNext&&<MoreBooks data={data}/>}
-   </>}
-   {!!selection.length&&<div className="srs-submit">
-    {!write.error&&overLimit&&<p role="alert">{tx('limit')} <button type="button" onClick={reset}>{tx('again')}</button></p>}
-    {write.error&&<p className="app-danger" role="alert">{tx(write.error)} <button type="button" onClick={reset}>{tx('again')}</button></p>}
-    <button type="button" className="srs-yellow" disabled={write.busy||waiting||overLimit}
-     onClick={()=>write.save(selection)}>{write.busy?tr('loading'):selection.length===1?tx('single'):tx('confirm',{count:selection.length})}</button>
-   </div>}
+
+    <div className="srs-picker-count" aria-live="polite">
+     {count+selection.length}/{limit}
+    </div>
+
+   </div>
+  </header>
+
+  <main className="srs-main srs-picker">
+
+   <BookTabs value={kind} onChange={setKind}/>
+
+   <div className="srs-row srs-picker-toolbar">
+
+    <span className="srs-sort-label">
+     {tx(searchPage?'results':mode)}
+    </span>
+
+    <div className="srs-picker-tools">
+
+     {!searchPage&&(
+      <div className="srs-sort-anchor" ref={sortRef}>
+
+       <button
+        type="button"
+        className="srs-tool-icon"
+        aria-label={tx('browse')}
+        aria-expanded={sortOpen}
+        onClick={()=>setSortOpen(value=>!value)}
+       >
+        <svg viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" strokeWidth="1.7"
+         strokeLinecap="round">
+         <path d="M4 6h16M7 12h10M10 18h4"/>
+        </svg>
+       </button>
+
+       {sortOpen&&(
+        <div className="srs-sort-popup">
+
+         {['weekly','new','completed'].map(k=>(
+          <button
+           type="button"
+           key={k}
+           aria-pressed={mode===k}
+           onClick={()=>{
+            setMode(k)
+            setSortOpen(false)
+           }}
+          >
+           <span>{tx(k)}</span>
+
+           {mode===k&&(
+            <i className="fa-solid fa-check" aria-hidden="true"/>
+           )}
+          </button>
+         ))}
+
+        </div>
+       )}
+
+      </div>
+     )}
+
+     <button
+      type="button"
+      className="srs-tool-icon"
+      aria-label={tx(list?'grid':'list')}
+      onClick={()=>setList(value=>!value)}
+     >
+      {list?(
+       <svg viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.7"
+        strokeLinecap="round">
+        <path d="M9 5h11M9 12h11M9 19h11"/>
+        <circle cx="4" cy="5" r="1"/>
+        <circle cx="4" cy="12" r="1"/>
+        <circle cx="4" cy="19" r="1"/>
+       </svg>
+      ):(
+       <svg viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.7">
+        <rect x="3" y="3" width="7.5" height="7.5" rx="1.7"/>
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.7"/>
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.7"/>
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.7"/>
+       </svg>
+      )}
+     </button>
+
+    </div>
+   </div>
+
+   {searchPage&&!input.trim()&&(
+    <div className="srs-search-empty">
+     <i className="fa-solid fa-magnifying-glass" aria-hidden="true"/>
+     <span>{tx('search')}</span>
+    </div>
+   )}
+
+   {waiting&&<PageLoadingState label={tr('loading')}/>}
+
+   {!waiting&&searchPage&&query&&!terms&&(
+    <p role="alert">{tx('badLink')}</p>
+   )}
+
+   {!waiting&&ready&&data.error&&!data.items.length&&(
+    <PageErrorState
+     title={tx('failed')}
+     actionLabel={tr('retry')}
+     onAction={data.retry}
+    />
+   )}
+
+   {!waiting&&ready&&!data.error&&full&&(
+    <p role="status">{tx('limit')}</p>
+   )}
+
+   {!waiting&&ready&&!data.error&&!full&&!data.items.length&&(
+    <EmptyShelf/>
+   )}
+
+   {!waiting&&ready&&!full&&!!data.items.length&&(
+    <>
+     <div className={list?'srs-results-list':'srs-grid'}>
+      {data.items.map(book=>{
+       const selected=selection.includes(book.storyId)
+
+       return <Candidate
+        key={book.storyId}
+        book={book}
+        list={list}
+        selected={selected}
+        disabled={
+         write.busy||
+         (!selected&&selection.length+count>=limit)
+        }
+        onSelect={()=>toggle(book.storyId)}
+       />
+      })}
+     </div>
+
+     {data.hasNext&&<MoreBooks data={data}/>}
+    </>
+   )}
+
+   {!!selection.length&&(
+    <div className="srs-submit">
+
+     {!write.error&&overLimit&&(
+      <p role="alert">
+       {tx('limit')}
+       <button type="button" onClick={reset}>
+        {tx('again')}
+       </button>
+      </p>
+     )}
+
+     {write.error&&(
+      <p className="app-danger" role="alert">
+       {tx(write.error)}
+       <button type="button" onClick={reset}>
+        {tx('again')}
+       </button>
+      </p>
+     )}
+
+     <button
+      type="button"
+      className="srs-yellow"
+      disabled={write.busy||waiting||overLimit}
+      onClick={()=>write.save(selection)}
+     >
+      {write.busy
+       ?tr('loading')
+       :selection.length===1
+        ?tx('single')
+        :tx('confirm',{count:selection.length})}
+     </button>
+
+    </div>
+   )}
+
   </main>
  </PageShell>
 }
