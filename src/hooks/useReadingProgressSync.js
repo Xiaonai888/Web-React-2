@@ -173,7 +173,7 @@ export default function useReadingProgressSync({
       )
 
       const data = await response.json().catch(() => ({}))
-      if (!response.ok || data.ok === false) {
+      if (!response.ok || data.ok !== true) {
         if (!retryByStoryRef.current.has(storyKey)) {
           console.warn('READING_PROGRESS_HTTP_ERROR', {
             status: response.status,
