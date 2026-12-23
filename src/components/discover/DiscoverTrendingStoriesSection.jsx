@@ -194,6 +194,7 @@ onPointerMove={(e) => { if (e.pointerType !== 'mouse' || e.buttons !== 1) return
               return (
                 <button
                   key={story.id}
+data-story-id={story.id}
                   type="button"
                   onClick={() => navigate(`/story/${story.id}`)}
                   className="w-[106px] shrink-0 text-left active:scale-[0.98] sm:w-[112px]"
