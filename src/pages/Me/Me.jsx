@@ -254,6 +254,35 @@ function clearReaderSession() {
 
 function isReaderAuthFailure(response, data) {
   const code = String(data?.code || '')
+
+  if (
+    import.meta.env.DEV &&
+    [401, 403].includes(response.status)
+  ) {
+    const localToken = localStorage.getItem('shadow_reader_token')
+    const sessionToken = sessionStorage.getItem('shadow_reader_token')
+    const activeToken = getReaderToken()
+
+    console.error('SHADOW_MINE_AUTH_ERROR', {
+      time: new Date().toISOString(),
+      endpoint: response.url.split('?')[0],
+      status: response.status,
+      code: code || 'UNKNOWN_AUTH_ERROR',
+      localTokenExists: Boolean(localToken),
+      sessionTokenExists: Boolean(sessionToken),
+      activeTokenExists: Boolean(activeToken),
+      tokensMatch: Boolean(
+        localToken && sessionToken &&
+        localToken === sessionToken
+      ),
+      activeMatchesLocal: Boolean(
+        activeToken && activeToken === localToken
+      ),
+      activeMatchesSession: Boolean(
+        activeToken && activeToken === sessionToken
+      ),
+    })
+  }
   return (
     (response.status === 401 &&
       ['TOKEN_REQUIRED', 'TOKEN_EXPIRED', 'TOKEN_INVALID'].includes(code)) ||
