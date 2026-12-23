@@ -3517,6 +3517,100 @@ export default function DiscoverPage() {
     ? location.state.backgroundLocation.key || location.key
     : location.key
   const [barsHidden, setBarsHidden] = useState(false)
+  const distributionRootRef = useRef(null)
+const [reservedStoryIds, setReservedStoryIds] = useState([])
+
+useEffect(() => {
+  const root = distributionRootRef.current
+  if (!root) return
+
+  let timer = null
+
+  function collectStoryIds() {
+    const ids = new Set()
+
+    for (const card of root.querySelectorAll(
+      '[data-story-id], a[href]'
+    )) {
+      if (
+        card.closest('[data-distribution-exclude]')
+      ) continue
+
+      const directId = card.getAttribute('data-story-id')
+
+      if (directId) {
+        ids.add(directId)
+      } else if (card.tagName === 'A') {
+        try {
+          const url = new URL(
+            card.href,
+            window.location.origin
+          )
+
+          if (
+            url.origin !== window.location.origin
+          ) continue
+
+          const match = url.pathname.match(
+            /^\/story\/([^/]+)\/?$/
+          )
+
+          if (match?.[1]) {
+            ids.add(decodeURIComponent(match[1]))
+          }
+        } catch {}
+      }
+
+      if (ids.size >= 1000) break
+    }
+
+    const next = [...ids].sort()
+
+    setReservedStoryIds((previous) =>
+      previous.length === next.length &&
+      previous.every((id, index) => id === next[index])
+        ? previous
+        : next
+    )
+  }
+
+  const observer = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const element =
+        record.target instanceof Element
+          ? record.target
+          : record.target.parentElement
+
+      return !element?.closest(
+        '[data-distribution-exclude]'
+      )
+    })
+
+    if (!relevant || timer !== null) return
+
+    timer = window.setTimeout(() => {
+      timer = null
+      collectStoryIds()
+    }, 300)
+  })
+
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['href', 'data-story-id'],
+  })
+
+  collectStoryIds()
+
+  return () => {
+    observer.disconnect()
+
+    if (timer !== null) {
+      window.clearTimeout(timer)
+    }
+  }
+}, [])
   const lastScrollYRef = useRef(0)
   const discoverScrollYRef = useRef(0)
   const discoverRestoringScrollRef = useRef(false)
@@ -5859,7 +5953,10 @@ authorFollowOverridesRef.current.set(
 
       <Header hidden={barsHidden} />
 
-      <main className="pt-[58px]">
+      <main
+  ref={distributionRootRef}
+  className="pt-[58px]"
+>
         <div className="mx-auto w-full max-w-[620px]">
           <div className="sm:px-3 sm:pt-1.5">
             <ReaderPostComposer
@@ -5902,7 +5999,14 @@ authorFollowOverridesRef.current.set(
   <DiscoverAuthorStorePromotionSection />
 
   <DeferredDiscoverSection>
-  <DiscoverYouMightLikeSection />
+  <div
+  data-distribution-exclude="true"
+  style={{ display: 'contents' }}
+>
+  <DiscoverYouMightLikeSection
+    reservedStoryIds={reservedStoryIds}
+  />
+</div>
 </DeferredDiscoverSection>
 
   {discoverAdControl?.mode === 'manual'
@@ -6034,7 +6138,14 @@ entry.timelineIndex === firstReaderPostIndex ? (
 
                 {entry.timelineIndex === 3 ? (
   <DeferredDiscoverSection>
-    <DiscoverYouMightLikeSection />
+    <div
+  data-distribution-exclude="true"
+  style={{ display: 'contents' }}
+>
+  <DiscoverYouMightLikeSection
+    reservedStoryIds={reservedStoryIds}
+  />
+</div>
   </DeferredDiscoverSection>
 ) : null}
 
@@ -6054,7 +6165,14 @@ entry.timelineIndex === firstReaderPostIndex ? (
             discoverTimeline.length < 3 ? (
   <>
    <DeferredDiscoverSection>
-  <DiscoverYouMightLikeSection />
+  <div
+  data-distribution-exclude="true"
+  style={{ display: 'contents' }}
+>
+  <DiscoverYouMightLikeSection
+    reservedStoryIds={reservedStoryIds}
+  />
+</div>
 </DeferredDiscoverSection>
 
     {!realPostsHasMore &&
