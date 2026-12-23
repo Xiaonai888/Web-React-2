@@ -27,6 +27,17 @@ function safeImageUrl(value) {
   return ''
 }
 
+// Warm images for reused profiles. Browser cache handles repeat requests.
+const warmedImages=new Map()
+function warmSwitcherImage(raw){
+  const url=safeImageUrl(raw)
+  if(!url.startsWith('https://')||warmedImages.has(url)||typeof Image==='undefined')return
+  const image=new Image()
+  image.decoding='async'
+  warmedImages.set(url,image)
+  while(warmedImages.size>12)warmedImages.delete(warmedImages.keys().next().value)
+  image.src=url
+}
 function SwitcherAvatar({ url, name, letter, frameUrl, isAuthor = false }) {
   const image = safeImageUrl(url)
   const frame = safeImageUrl(frameUrl)
@@ -34,7 +45,8 @@ function SwitcherAvatar({ url, name, letter, frameUrl, isAuthor = false }) {
   return (
     <span className="relative block h-12 w-12 shrink-0">
       <span className={`absolute ${frame ? 'inset-[17%]' : 'inset-0'} flex items-center justify-center overflow-hidden rounded-full ${isAuthor ? 'bg-white text-[#111827] ring-1 ring-black/10 dark:bg-white/10 dark:text-white dark:ring-white/10' : 'bg-[#202638] text-white'}`}>
-        {image ? <img src={image} alt={name || ''} className="h-full w-full object-cover" /> : <span className="text-[18px] font-extrabold">{fallback}</span>}
+        <span className="text-[18px] font-extrabold">{fallback}</span>
+        {image ? <img src={image} alt={name || ''} loading="eager" decoding="async" className="absolute inset-0 h-full w-full object-cover" /> : null}
       </span>
       {frame ? <img src={frame} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-contain" /> : null}
     </span>
@@ -69,6 +81,10 @@ export default function ProfileSwitcherSheet({
   const { t } = useDisplayTranslation()
   const navigate = useNavigate()
   const token = getAuthToken()
+  useEffect(() => {
+    if(!token)return
+    ;[avatarUrl,frameUrl,showAuthorPage ? (authorPage?.avatar_url || authorPage?.profile_image_url || '') : ''].forEach(warmSwitcherImage)
+  },[token,avatarUrl,frameUrl,showAuthorPage,authorPage?.avatar_url,authorPage?.profile_image_url])
   const [readerSnapshot, setReaderSnapshot] = useState(null)
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
