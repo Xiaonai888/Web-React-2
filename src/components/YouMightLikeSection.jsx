@@ -29,6 +29,8 @@ registerTranslationNamespace('youMightLikeSection', {
     untitledStory: 'Untitled Story',
     nameBook: 'Name Book',
     recommended: 'Recommended',
+    loadMore: 'Load More',
+    empty: 'No recommendations available right now.',
   },
   km: {
     title: 'រឿងដែលអ្នកអាចចូលចិត្ត',
@@ -36,6 +38,8 @@ registerTranslationNamespace('youMightLikeSection', {
     untitledStory: 'រឿងគ្មានចំណងជើង',
     nameBook: 'សៀវភៅគ្មានឈ្មោះ',
     recommended: 'ណែនាំសម្រាប់អ្នក',
+    loadMore: 'បង្ហាញបន្ថែម',
+    empty: 'មិនទាន់មានរឿងណែនាំនៅឡើយទេ។',
   },
   zh: {
     title: '猜你喜欢',
@@ -43,6 +47,8 @@ registerTranslationNamespace('youMightLikeSection', {
     untitledStory: '无标题故事',
     nameBook: '未命名书籍',
     recommended: '推荐',
+    loadMore: '加载更多',
+    empty: '暂无推荐作品。',
   },
   ja: {
     title: 'あなたへのおすすめ',
@@ -50,6 +56,8 @@ registerTranslationNamespace('youMightLikeSection', {
     untitledStory: '無題のストーリー',
     nameBook: '無題の本',
     recommended: 'おすすめ',
+    loadMore: 'もっと見る',
+    empty: '現在おすすめ作品はありません。',
   },
   ko: {
     title: '추천 작품',
@@ -57,6 +65,8 @@ registerTranslationNamespace('youMightLikeSection', {
     untitledStory: '제목 없는 스토리',
     nameBook: '제목 없는 책',
     recommended: '추천',
+    loadMore: '더 보기',
+    empty: '현재 추천 작품이 없습니다.',
   },
 })
 
@@ -134,7 +144,7 @@ function getRotationSlot() {
   return Math.floor(Date.now() / YOU_MIGHT_LIKE_ROTATION_MS)
 }
 
-const fallbackBooks = Array.from({ length: 12 }).map((_, index) => ({
+const fallbackBooks = Array.from({ length: PAGE_SIZE }).map((_, index) => ({
   id: 900 + index,
   title: '',
   titleKey: 'nameBook',
@@ -386,7 +396,7 @@ function LoadingGrid({ t }) {
         </div>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-3 lg:gap-y-6">
-          {Array.from({ length: 12 }).map((_, index) => (
+          {Array.from({ length: PAGE_SIZE }).map((_, index) => (
             <div key={index}>
               <div className="aspect-[2/3] animate-pulse rounded-[8px] bg-[var(--shadow-bg-soft)]" />
               <div className="mt-3 h-4 animate-pulse rounded-full bg-[var(--shadow-bg-soft)]" />
@@ -412,6 +422,8 @@ export default function YouMightLikeSection({
   const [scope] = useState(getDistributionScope)
   const [language, setLanguage] = useState(getStoryLanguageId)
   const [loadedScope, setLoadedScope] = useState(null)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const loadMoreRef = useRef(null)
 
   const normalizedStoryType = String(storyType || '')
     .trim()
@@ -449,14 +461,14 @@ export default function YouMightLikeSection({
           sort: 'updated',
           limit: YOU_MIGHT_LIKE_POOL_SIZE,
           story_type: normalizedStoryType || 'all',
-          schema: 5,
+          schema: 6,
         },
       })
 
       const cached = await loadHomeCache(cacheKey, {
         maxAgeMs: YOU_MIGHT_LIKE_CACHE_MAX_AGE_MS,
         allowExpired: true,
-      })
+      }).catch(() => null)
 
       const hasCachedBooks =
         Array.isArray(cached?.data) && cached.data.length > 0
@@ -503,6 +515,7 @@ export default function YouMightLikeSection({
 
         if (ignore) return
 
+        if (!nextBooks.length && hasCachedBooks) return
         setRealBooks(nextBooks)
         setLoadedScope(poolScope)
 
@@ -557,7 +570,7 @@ export default function YouMightLikeSection({
       scope,
       reserved: new Set(reservations.ids),
       limit: YOU_MIGHT_LIKE_DISPLAY_SIZE,
-    }).map(normalizeStory)
+    }).slice(0, YOU_MIGHT_LIKE_DISPLAY_SIZE).map(normalizeStory)
   } catch (error) {
     console.error(
       'YouMightLikeSection ranking error:',
@@ -585,12 +598,27 @@ export default function YouMightLikeSection({
   reservedStoryIds,
 ])
 
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [poolScope])
+
+  useEffect(() => {
+    const target = loadMoreRef.current
+    if (!target || loading || visibleCount >= AUTO_SHOW_MAX ||
+        visibleCount >= books.length || typeof IntersectionObserver === 'undefined') return
+    let active = true
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!active || !entry?.isIntersecting) return
+      active = false
+      observer.disconnect()
+      setVisibleCount(count => Math.min(count + PAGE_SIZE, AUTO_SHOW_MAX, books.length))
+    }, { rootMargin: '150px' })
+    observer.observe(target)
+    return () => { active = false; observer.disconnect() }
+  }, [visibleCount, books.length, loading, poolScope])
+
   if (loading || (realBooks.length > 0 && loadedScope !== poolScope)) {
     return <LoadingGrid t={t} />
-  }
-
-  if (!books.length) {
-    return null
   }
 
   return (
@@ -627,6 +655,22 @@ export default function YouMightLikeSection({
             />
           ))}
         </div>
+        {!books.length && (
+          <p className="py-5 text-center text-sm text-[var(--shadow-text-secondary)]">
+            {t('youMightLikeSection.empty')}
+          </p>
+        )}
+        {visibleCount < books.length && (
+          <div ref={loadMoreRef} className="mt-6 flex justify-center">
+            {(visibleCount >= AUTO_SHOW_MAX || typeof IntersectionObserver === 'undefined') ? (
+              <button type="button"
+                onClick={() => setVisibleCount(count => Math.min(count + PAGE_SIZE, books.length, YOU_MIGHT_LIKE_DISPLAY_SIZE))}
+                className="rounded-lg border border-[var(--shadow-border)] px-6 py-2 text-sm text-[var(--shadow-text-primary)]">
+                {t('youMightLikeSection.loadMore')}
+              </button>
+            ) : <div className="h-2" aria-hidden="true" />}
+          </div>
+        )}
       </div>
     </section>
   )
