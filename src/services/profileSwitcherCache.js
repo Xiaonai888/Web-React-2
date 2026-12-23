@@ -104,6 +104,18 @@ export function rememberSwitcherAuthor(token,page){
   if(existing&&!existing.author&&fresh(existing.at,SUMMARY_TTL)&&page?.is_owner!==true)return
   patch(token,{summary:{savedAt:now(),at:0,reader:existing?.reader||reader(getActiveReaderUser()),author:next}})
 }
+// Reuse an existing authenticated Me response. Display-only cache, not permission.
+export function rememberSwitcherSummary(token,data){
+  const id=activeAccount(token)
+  if(!id||String(data?.user?.id||'').toLowerCase()!==id||typeof data.has_author_page!=='boolean')return false
+  const nextAuthor=data.has_author_page?author(data.author_page):null
+  if(data.has_author_page&&!nextAuthor)return false
+  return patch(token,{summary:{at:now(),savedAt:now(),reader:reader(data.user),author:nextAuthor}})
+}
+export function rememberSwitcherFrame(token,data){
+  if(!activeAccount(token)||!data||data.ok===false)return false
+  return patch(token,{frame:{at:now(),url:image(data.frame?.image_url)}})
+}
 export function rememberSwitcherReaderCount(token,value){
   if(count(value)!==null)patch(token,{readerCount:{at:now(),value}})
 }
@@ -159,14 +171,11 @@ function fetchOnce(kind,baseUrl,token,ttl,accept){
 }
 export function refreshSwitcherSummary(baseUrl,token){
   return fetchOnce('summary',baseUrl,token,SUMMARY_TTL,(data,id)=>{
-    if(String(data.user?.id||'').toLowerCase()!==id||typeof data.has_author_page!=='boolean')return
-    const next=data.has_author_page?author(data.author_page):null
-    if(data.has_author_page&&!next)return
-    patch(token,{summary:{at:now(),savedAt:now(),reader:reader(data.user),author:next}})
+    if(id===activeAccount(token))rememberSwitcherSummary(token,data)
   })
 }
 export function refreshSwitcherFrame(baseUrl,token){
   return fetchOnce('frame',baseUrl,token,FRAME_TTL,data=>{
-    patch(token,{frame:{at:now(),url:image(data.frame?.image_url)}})
+    rememberSwitcherFrame(token,data)
   })
 }
