@@ -491,3 +491,34 @@ Preserve all existing working features. A successful build alone does not prove 
 The owner should not need to repeatedly instruct AI to inspect Git history, compare old and new code, investigate the original design, or verify the actual root cause.
 
 This rule supplements the existing Mandatory Change Isolation & Regression Gate and Regression and Rollback Protection rules.
+
+
+## Mandatory Shadow App Feature Synchronization
+
+Shadow Web is the primary reference for native App feature parity.
+
+Before changing any feature:
+
+- Read feature-sync/AGENTS.md.
+- Inspect feature-sync/feature-changes.json.
+- Identify affected features and native App impact.
+
+After every functional change:
+
+- Append an accurate change record using the existing ledger schema.
+- Record stable feature IDs, affected paths and App impact.
+- Include changes to buttons, dialogs, navigation, permissions,
+  validation, API usage and business rules.
+- Record additions, removals, fixes and behavioral changes.
+- Preserve all historical change records.
+- Run the feature-sync validator.
+- Never declare App parity without verification.
+
+Web-only changes must include a clear reason.
+Uncertain impact must remain Needs Review.
+
+Do not modify Shadow-App automatically.
+Do not block ordinary Web releases merely because App is behind.
+Do not introduce production API or database traffic for synchronization.
+
+These rules apply to every AI chat and every future Web update.
