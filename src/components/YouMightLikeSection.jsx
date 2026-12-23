@@ -68,9 +68,10 @@ const API_BASE_URL =
 
 const YOU_MIGHT_LIKE_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1000
 const YOU_MIGHT_LIKE_ROTATION_MS = 60 * 60 * 1000
-const YOU_MIGHT_LIKE_POOL_SIZE = 72
-const YOU_MIGHT_LIKE_DISPLAY_SIZE = 12
-
+const YOU_MIGHT_LIKE_POOL_SIZE = 100
+const YOU_MIGHT_LIKE_DISPLAY_SIZE = 100
+const PAGE_SIZE = 9
+const AUTO_SHOW_MAX = 27
 function getFallbackCover(index = 0) {
   return `/assets/YouMightLike/YouMightLike ${(index % 6) + 1}.jpg`
 }
@@ -616,7 +617,7 @@ export default function YouMightLikeSection({
         </div>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-3 lg:gap-y-6">
-          {books.map((book) => (
+          {books.slice(0, visibleCount).map((book) => (
             <BookCard
               key={book.id}
               book={book}
