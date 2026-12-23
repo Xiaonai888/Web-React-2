@@ -99,10 +99,11 @@ function TrendingBookCard({ book, onOpen, t }) {
 
   return (
     <button
-      type="button"
-      onClick={onOpen}
-      className="group block w-full min-w-0 border-0 bg-transparent p-0 text-left"
-    >
+  type="button"
+  data-story-id={book.id}
+  onClick={onOpen}
+  className="group block w-full min-w-0 border-0 bg-transparent p-0 text-left"
+>
       <div className="relative aspect-[2/3] overflow-hidden rounded-[8px] bg-[#202124] shadow-sm">
         <RecoverableImage
   publicCover
