@@ -195,105 +195,106 @@ export default function YouMightLikePage() {
   const [books, setBooks] = useState([])
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
+  const [scope] = useState(getDistributionScope)
+  const [language, setLanguage] = useState(getStoryLanguageId)
+  const [loadedLanguage, setLoadedLanguage] = useState(null)
+  const [cycleId, setCycleId] = useState(() =>
+    String(Math.floor(Date.now() / 3600000))
+  )
+  const requestVersionRef = useRef(0)
+  const pendingRequestRef = useRef(null)
 
-  async function fetchBooks({
-    force = false,
-    signal,
-  } = {}) {
-    const cacheKey = getHomeCacheKey({
-      section: 'stories',
-      language: getStoryLanguageId(),
-      params: {
-        page: 'you-might-like',
-        sort: 'popular',
-        limit: 48,
-        schema: 3,
-      },
-    })
+  async function fetchBooks({ force = false } = {}) {
+    const requestLanguage = getStoryLanguageId()
+    if (pendingRequestRef.current?.language === requestLanguage) return
+
+    const requestVersion = ++requestVersionRef.current
+    pendingRequestRef.current = { language: requestLanguage, version: requestVersion }
+    const isCurrent = () =>
+      requestVersionRef.current === requestVersion &&
+      getStoryLanguageId() === requestLanguage
 
     let hasCachedBooks = false
-
-    if (!force) {
-      const cached = await loadHomeCache(cacheKey, {
-        maxAgeMs: YOU_MIGHT_LIKE_PAGE_CACHE_MAX_AGE_MS,
-        allowExpired: true,
-      })
-
-      if (signal?.aborted) return
-
-      hasCachedBooks = Array.isArray(cached?.data)
-
-      if (hasCachedBooks) {
-        setBooks(cached.data)
-        setLoading(false)
-      }
-
-      if (cached?.isFresh && hasCachedBooks) {
-        return
-      }
+    function applyPool(rows) {
+      if (!isCurrent()) return
+      setBooks(rankDistributionPool(rows, { scope, limit: 48 }).map(normalizeStory))
+      setLoadedLanguage(requestLanguage)
+      setCycleId(String(Math.floor(Date.now() / 3600000)))
     }
 
     try {
-      if (!hasCachedBooks) {
-        setLoading(true)
-      }
-
+      setLoading(true)
       setMessage('')
-
-      const data = {
-  stories: await fetchDistributionPool({
-    storyType: '',
-    limit: 72,
-  }),
-}
-
-if (signal?.aborted) return
-
-data.stories = rankDistributionPool(data.stories, {
-  limit: 48,
-})
-
-      const nextBooks = (
-        Array.isArray(data.stories) ? data.stories : []
-      ).map(normalizeStory)
-
-      if (signal?.aborted) return
-
-      setBooks(nextBooks)
-
-      await saveHomeCache(cacheKey, nextBooks, {
-        maxAgeMs: YOU_MIGHT_LIKE_PAGE_CACHE_MAX_AGE_MS,
+      const cacheKey = getHomeCacheKey({
+        section: 'stories',
+        language: requestLanguage,
+        params: {
+          page: 'you-might-like',
+          sort: 'popular',
+          limit: 72,
+          schema: 4,
+        },
       })
-    } catch (error) {
-      if (error?.name === 'AbortError') return
-
-      console.error('YouMightLikePage fetch error:', error)
-
-      if (!hasCachedBooks) {
-        setBooks([])
+      let cached = null
+      try {
+        cached = await loadHomeCache(cacheKey, {
+          maxAgeMs: YOU_MIGHT_LIKE_PAGE_CACHE_MAX_AGE_MS,
+          allowExpired: true,
+        })
+      } catch (error) {
+        console.warn('YouMightLikePage cache read error:', error)
       }
-
-      setMessage(
-        error.message || t('youMightLikePage.loadFailed')
-      )
-    } finally {
-      if (!signal?.aborted) {
+      if (!isCurrent()) return
+      hasCachedBooks = Array.isArray(cached?.data) && cached.data.length > 0
+      if (hasCachedBooks) {
+        applyPool(cached.data)
         setLoading(false)
       }
+      if (!force && cached?.isFresh && hasCachedBooks) return
+
+      const rows = await fetchDistributionPool({ storyType: '', limit: 72 })
+      if (!isCurrent()) return
+      const nextPool = rows.filter((story) => Boolean(story?.id))
+      applyPool(nextPool)
+      try {
+        await saveHomeCache(cacheKey, nextPool, {
+          maxAgeMs: YOU_MIGHT_LIKE_PAGE_CACHE_MAX_AGE_MS,
+        })
+      } catch (error) {
+        console.warn('YouMightLikePage cache write error:', error)
+      }
+    } catch (error) {
+      if (!isCurrent()) return
+      console.error('YouMightLikePage fetch error:', error)
+      if (!hasCachedBooks) {
+        setBooks([])
+        setLoadedLanguage(requestLanguage)
+      }
+      setMessage(error?.message || t('youMightLikePage.loadFailed'))
+    } finally {
+      if (pendingRequestRef.current?.version === requestVersion) {
+        pendingRequestRef.current = null
+      }
+      if (isCurrent()) setLoading(false)
     }
   }
 
   useEffect(() => {
-    const controller = new AbortController()
-
-    fetchBooks({
-      signal: controller.signal,
-    })
-
-    return () => {
-      controller.abort()
-    }
+    const updateLanguage = () => setLanguage(getStoryLanguageId())
+    window.addEventListener('shadow:story-language-initialized', updateLanguage)
+    return () => window.removeEventListener('shadow:story-language-initialized', updateLanguage)
   }, [])
+
+  useEffect(() => {
+    setBooks([])
+    setLoadedLanguage(null)
+    setLoading(true)
+    void fetchBooks()
+    return () => {
+      requestVersionRef.current += 1
+      pendingRequestRef.current = null
+    }
+  }, [language])
 
   return (
     <div className="app-page min-h-screen bg-white pb-24 dark:bg-[var(--shadow-bg-page)]">
@@ -333,12 +334,12 @@ data.stories = rankDistributionPool(data.stories, {
           </div>
         ) : null}
 
-        {loading ? (
+        {loading || loadedLanguage !== language ? (
           <LoadingGrid />
         ) : books.length ? (
           <div className="grid grid-cols-3 gap-x-4 gap-y-6 lg:grid-cols-6">
             {books.map((book) => (
-              <BookCard key={book.id} book={book} />
+              <BookCard key={book.id} book={book} scope={scope} cycleId={cycleId} />
             ))}
           </div>
         ) : (
