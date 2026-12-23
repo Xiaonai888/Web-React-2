@@ -152,10 +152,11 @@ function BookCard({ book, onClick, t }) {
 
   return (
     <button
-      type="button"
-      onClick={onClick}
-      className="group block h-full w-full shrink-0 text-left"
-    >
+  type="button"
+  data-story-id={book.id}
+  onClick={onClick}
+  className="group block h-full w-full shrink-0 text-left"
+>
       <div className="relative aspect-[2/3] w-full overflow-hidden rounded-[8px] bg-[var(--shadow-bg-soft)] shadow-sm">
         <img
           src={book.cover}
