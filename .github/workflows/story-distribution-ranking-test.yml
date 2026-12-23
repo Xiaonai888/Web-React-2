@@ -24,6 +24,6 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Test Smart Ranking
+      - name: Test Story Distribution
         run: |
-          node --test tests/storyDistributionRanking.test.mjs
+          node --test tests/storyDistribution*.test.mjs
