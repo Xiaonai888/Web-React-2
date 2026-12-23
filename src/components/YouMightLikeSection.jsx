@@ -14,6 +14,9 @@ import {
 } from '../utils/homeDataCache'
 import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
 import { rankDistributionPool } from '../services/smartDistribution/rankDistributionPool.js'
+import {
+  createDistributionReservations,
+} from '../services/smartDistribution/distributionReservations.js'
 
 registerTranslationNamespace('youMightLikeSection', {
   en: {
@@ -377,8 +380,11 @@ function LoadingGrid({ t }) {
   )
 }
 
+const EMPTY_RESERVED_STORY_IDS = Object.freeze([])
+
 export default function YouMightLikeSection({
   storyType = '',
+  reservedStoryIds = EMPTY_RESERVED_STORY_IDS,
 }) {
   const { t } = useDisplayTranslation()
   const [realBooks, setRealBooks] = useState([])
@@ -511,27 +517,58 @@ export default function YouMightLikeSection({
     if (loadedScope !== poolScope || !realBooks.length) return []
 
     // Rank the raw pool once; retain the old selector for ranking failures.
-    try {
-      return rankDistributionPool(realBooks, {
-        scope,
-        limit: YOU_MIGHT_LIKE_DISPLAY_SIZE,
-      }).map(normalizeStory)
-    } catch (error) {
-      console.error('YouMightLikeSection ranking error:', error)
-      return buildHourlySelection(
-        realBooks.map(normalizeStory),
-        rotationSlot,
-        normalizedStoryType
-      )
-    }
-  }, [
-    scope,
-    loadedScope,
-    poolScope,
-    normalizedStoryType,
-    realBooks,
-    rotationSlot,
-  ])
+    const books = useMemo(() => {
+  if (
+    loadedScope !== poolScope ||
+    !realBooks.length
+  ) return []
+
+  const reservations = createDistributionReservations(
+    reservedStoryIds
+  )
+
+  const availableBooks = realBooks.filter((story) => {
+    const id = String(
+      story?.id ?? story?.story_id ?? ''
+    )
+
+    return id && !reservations.ids.has(id)
+  })
+
+  if (!availableBooks.length) return []
+
+  try {
+    return rankDistributionPool(availableBooks, {
+      scope,
+      reserved: new Set(reservations.ids),
+      limit: YOU_MIGHT_LIKE_DISPLAY_SIZE,
+    }).map(normalizeStory)
+  } catch (error) {
+    console.error(
+      'YouMightLikeSection ranking error:',
+      error
+    )
+
+    const fallback = buildHourlySelection(
+      availableBooks.map(normalizeStory),
+      rotationSlot,
+      normalizedStoryType
+    )
+
+    return reservations.reserve(
+      fallback,
+      YOU_MIGHT_LIKE_DISPLAY_SIZE
+    )
+  }
+}, [
+  scope,
+  loadedScope,
+  poolScope,
+  normalizedStoryType,
+  realBooks,
+  rotationSlot,
+  reservedStoryIds,
+])
 
   if (loading || (realBooks.length > 0 && loadedScope !== poolScope)) {
     return <LoadingGrid t={t} />
