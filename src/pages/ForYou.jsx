@@ -402,6 +402,7 @@ export default function ForYou({
   const [pressedGenre, setPressedGenre] = useState('')
   const [genreTabs, setGenreTabs] = useState(fallbackGenreTabs)
   const [slides, setSlides] = useState([])
+  const [reservedStoryIds, setReservedStoryIds] = useState([])
   const [slidesLoading, setSlidesLoading] = useState(true)
   const [barsHidden, setBarsHidden] = useState(false)
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
@@ -428,6 +429,124 @@ export default function ForYou({
   const lastScrollYRef = useRef(0)
   const swipeStartRef = useRef(null)
   const restoringPositionRef = useRef(Boolean(homeReturnPosition))
+  useEffect(() => {
+  if (
+    activeTab !== 'novel' ||
+    titleOnlySections ||
+    contentGenre !== 'today'
+  ) {
+    setReservedStoryIds((previous) =>
+      previous.length ? [] : previous
+    )
+    return
+  }
+
+  const root = document.getElementById('tab-content-root')
+  if (!root) return
+
+  let timer = null
+
+  const collectStoryIds = () => {
+    const ids = new Set()
+
+    const sections = root.querySelectorAll(
+      '[data-home-section]:not([data-home-section="you-might-like"])'
+    )
+
+    for (const section of sections) {
+      const cards = section.querySelectorAll(
+        'a[href], [data-story-id]'
+      )
+
+      for (const card of cards) {
+        const directId = card.getAttribute('data-story-id')
+
+        if (directId) {
+          ids.add(directId)
+        } else if (card.tagName === 'A') {
+          try {
+            const url = new URL(
+              card.href,
+              window.location.origin
+            )
+
+            if (url.origin !== window.location.origin) continue
+
+            const match = url.pathname.match(
+              /^\/story\/([^/]+)\/?$/
+            )
+
+            if (match?.[1]) {
+              ids.add(decodeURIComponent(match[1]))
+            }
+          } catch {}
+        }
+
+        if (ids.size >= 1000) break
+      }
+
+      if (ids.size >= 1000) break
+    }
+
+    const nextIds = [...ids].sort()
+
+    setReservedStoryIds((previous) => {
+      if (
+        previous.length === nextIds.length &&
+        previous.every((id, index) => id === nextIds[index])
+      ) {
+        return previous
+      }
+
+      return nextIds
+    })
+  }
+
+  const scheduleCollection = () => {
+    if (timer !== null) return
+
+    timer = window.setTimeout(() => {
+      timer = null
+      collectStoryIds()
+    }, 300)
+  }
+
+  const observer = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const element =
+        record.target instanceof Element
+          ? record.target
+          : record.target.parentElement
+
+      return !element?.closest(
+        '[data-home-section="you-might-like"]'
+      )
+    })
+
+    if (relevant) scheduleCollection()
+  })
+
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['href', 'data-story-id'],
+  })
+
+  collectStoryIds()
+
+  return () => {
+    observer.disconnect()
+
+    if (timer !== null) {
+      window.clearTimeout(timer)
+    }
+  }
+}, [
+  activeTab,
+  contentGenre,
+  titleOnlySections,
+])
 
   function saveHomeReturnPosition() {
     if (restoringPositionRef.current) return
@@ -1524,8 +1643,10 @@ onClick={() => {
 </div>
 
             <div className="my-6" data-home-section="you-might-like">
-              <YouMightLikeSection />
-            </div>
+  <YouMightLikeSection
+    reservedStoryIds={reservedStoryIds}
+  />
+</div>
     
     
   </>
