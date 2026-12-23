@@ -11,6 +11,7 @@ const API_BASE_URL =
 const CACHE_TTL_MS = 20000
 const REQUEST_SPACING_MS = 2000
 const FAILURE_RETRY_MS = 30000
+const MAX_ACCOUNTS = 5
 const snapshots = new Map()
 const listeners = new Set()
 
@@ -24,7 +25,19 @@ function getSnapshot(token) {
       retryAfter: 0,
     })
   }
-  return snapshots.get(token)
+  const snapshot = snapshots.get(token)
+
+  snapshots.delete(token)
+  snapshots.set(token, snapshot)
+
+  for (const [key, entry] of snapshots) {
+    if (snapshots.size <= MAX_ACCOUNTS) break
+    if (key !== token && !entry.pending) {
+      snapshots.delete(key)
+    }
+  }
+
+  return snapshot
 }
 
 function notifyCachedCount() {
