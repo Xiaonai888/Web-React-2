@@ -283,12 +283,12 @@ export default function DiscoverCompletedStoriesSection() {
             ))
           : stories.map((story) => (
               <button
-                key={story.id}
-                type="button"
-                key={story.id}
-                data-story-id={story.id}
-                className="w-[106px] shrink-0 text-left active:scale-[0.98] sm:w-[112px]"
-              >
+  key={story.id}
+  type="button"
+  data-story-id={story.id}
+  onClick={() => openStory(story.id)}
+  className="w-[106px] shrink-0 text-left active:scale-[0.98] sm:w-[112px]"
+>
                 <div className="relative aspect-[2/3] overflow-hidden rounded-[8px] bg-gradient-to-br from-[#111827] via-[#14532d] to-[#16a34a]">
                   {story.coverUrl ? (
                     <img
