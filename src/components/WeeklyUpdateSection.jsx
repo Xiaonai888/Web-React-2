@@ -99,10 +99,11 @@ function WeeklyCard({ book, onOpen }) {
 
   return (
     <button
-      type="button"
-      onClick={onOpen}
-      className="block w-full select-none text-left"
-    >
+  type="button"
+  data-story-id={book.id}
+  onClick={onOpen}
+  className="block w-full select-none text-left"
+>
       <div className="relative aspect-[16/9] overflow-hidden rounded-[8px] bg-[#202124] shadow-sm">
         <img
           src={book.cover}
