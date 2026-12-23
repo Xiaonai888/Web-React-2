@@ -276,10 +276,11 @@ function RankingBookCard({ item, onOpen }) {
 
   return (
     <button
-      type="button"
-      onClick={onOpen}
-      className="group flex h-[120px] w-full items-center gap-3 text-left md:h-[116px]"
-    >
+  type="button"
+  data-story-id={item.isFallback ? undefined : item.id}
+  onClick={onOpen}
+  className="group flex h-[120px] w-full items-center gap-3 text-left md:h-[116px]"
+>
       <div className="relative h-[120px] w-[82px] shrink-0 overflow-hidden rounded-[8px] bg-[var(--shadow-bg-soft)] shadow-sm md:h-[116px] md:w-[80px]">
         <SafeBookCover src={item.image} title={item.title || t('topNovelSection.untitledStory')} rank={item.rank} />
         <RankBadge rank={item.rank} />
