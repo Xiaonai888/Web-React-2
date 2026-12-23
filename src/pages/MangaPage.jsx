@@ -238,11 +238,124 @@ export default function MangaPage() {
   const [pressedGenre, setPressedGenre] = useState('')
   const [genreTabs, setGenreTabs] = useState(fallbackGenreTabs)
   const [slides, setSlides] = useState([])
+  const [reservedStoryIds, setReservedStoryIds] = useState([])
   const [slidesLoading, setSlidesLoading] = useState(true)
   const [activeSlide, setActiveSlide] = useState(0)
   const [barsHidden, setBarsHidden] = useState(false)
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
   const [showNotificationPopup, setShowNotificationPopup] = useState(false)
+  useEffect(() => {
+  if (activeGenre !== 'today') {
+    setReservedStoryIds((previous) =>
+      previous.length ? [] : previous
+    )
+    return
+  }
+
+  const root = document.getElementById('tab-content-root')
+  if (!root) return
+
+  let timer = null
+
+  const collectStoryIds = () => {
+    const ids = new Set()
+
+    const cards = root.querySelectorAll(
+      'a[href], [data-story-id]'
+    )
+
+    for (const card of cards) {
+      if (
+        card.closest(
+          '[data-home-section="you-might-like"]'
+        )
+      ) continue
+
+      const directId = card.getAttribute('data-story-id')
+
+      if (directId) {
+        ids.add(directId)
+      } else if (card.tagName === 'A') {
+        try {
+          const url = new URL(
+            card.href,
+            window.location.origin
+          )
+
+          if (
+            url.origin !== window.location.origin
+          ) continue
+
+          const match = url.pathname.match(
+            /^\/story\/([^/]+)\/?$/
+          )
+
+          if (match?.[1]) {
+            ids.add(decodeURIComponent(match[1]))
+          }
+        } catch {}
+      }
+
+      if (ids.size >= 1000) break
+    }
+
+    const nextIds = [...ids].sort()
+
+    setReservedStoryIds((previous) => {
+      if (
+        previous.length === nextIds.length &&
+        previous.every(
+          (id, index) => id === nextIds[index]
+        )
+      ) {
+        return previous
+      }
+
+      return nextIds
+    })
+  }
+
+  const scheduleCollection = () => {
+    if (timer !== null) return
+
+    timer = window.setTimeout(() => {
+      timer = null
+      collectStoryIds()
+    }, 300)
+  }
+
+  const observer = new MutationObserver((records) => {
+    const relevant = records.some((record) => {
+      const element =
+        record.target instanceof Element
+          ? record.target
+          : record.target.parentElement
+
+      return !element?.closest(
+        '[data-home-section="you-might-like"]'
+      )
+    })
+
+    if (relevant) scheduleCollection()
+  })
+
+  observer.observe(root, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['href', 'data-story-id'],
+  })
+
+  collectStoryIds()
+
+  return () => {
+    observer.disconnect()
+
+    if (timer !== null) {
+      window.clearTimeout(timer)
+    }
+  }
+}, [activeGenre])
 
   async function refreshNotificationUnreadCount() {
     const token =
@@ -828,8 +941,14 @@ export default function MangaPage() {
   <ShortCompletedSection storyType="manga" />
 </div>
 
-<div className="my-6">
-  <YouMightLikeSection storyType="manga" />
+<div
+  className="my-6"
+  data-home-section="you-might-like"
+>
+  <YouMightLikeSection
+    storyType="manga"
+    reservedStoryIds={reservedStoryIds}
+  />
 </div>
           </>
         ) : (
