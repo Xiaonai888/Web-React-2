@@ -21,6 +21,7 @@ import { rankDistributionPool } from '../services/smartDistribution/rankDistribu
 import {
   createDistributionReservations,
 } from '../services/smartDistribution/distributionReservations.js'
+import { getActiveReaderToken, getReaderSessionIdentity } from '../utils/readerActiveAccount'
 
 registerTranslationNamespace('youMightLikeSection', {
   en: {
@@ -425,6 +426,35 @@ export default function YouMightLikeSection({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
   const loadMoreRef = useRef(null)
 
+const checkReaderLogin = () =>
+  Boolean(getReaderSessionIdentity(getActiveReaderToken()))
+
+const [isLoggedIn, setIsLoggedIn] = useState(checkReaderLogin)
+
+useEffect(() => {
+  const syncLogin = () => {
+    const loggedIn = checkReaderLogin()
+    setIsLoggedIn(loggedIn)
+
+    if (!loggedIn) {
+      setVisibleCount(count => Math.min(count, AUTO_SHOW_MAX))
+    }
+  }
+
+  window.addEventListener('storage', syncLogin)
+  window.addEventListener('focus', syncLogin)
+
+  const timer = window.setInterval(syncLogin, 2000)
+
+  return () => {
+    window.removeEventListener('storage', syncLogin)
+    window.removeEventListener('focus', syncLogin)
+    window.clearInterval(timer)
+  }
+}, [])
+
+const displayLimit = isLoggedIn ? 100 : 27
+
   const normalizedStoryType = String(storyType || '')
     .trim()
     .toLowerCase()
@@ -645,7 +675,7 @@ export default function YouMightLikeSection({
         </div>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-3 lg:gap-y-6">
-          {books.slice(0, visibleCount).map((book) => (
+          {books.slice(0, Math.min(visibleCount, displayLimit)).map((book) => (
             <BookCard
               key={book.id}
               book={book}
@@ -660,11 +690,17 @@ export default function YouMightLikeSection({
             {t('youMightLikeSection.empty')}
           </p>
         )}
-        {visibleCount < books.length && (
+        {visibleCount < Math.min(books.length, displayLimit) && (
           <div ref={loadMoreRef} className="mt-6 flex justify-center">
-            {(visibleCount >= AUTO_SHOW_MAX || typeof IntersectionObserver === 'undefined') ? (
+            {(isLoggedIn && (visibleCount >= AUTO_SHOW_MAX || typeof IntersectionObserver === 'undefined')) ? (
               <button type="button"
-                onClick={() => setVisibleCount(count => Math.min(count + PAGE_SIZE, books.length, YOU_MIGHT_LIKE_DISPLAY_SIZE))}
+                onClick={() => {
+  if (!checkReaderLogin()) return
+
+  setVisibleCount(count =>
+    Math.min(count + PAGE_SIZE, books.length, 100)
+  )
+}}
                 className="rounded-lg border border-[var(--shadow-border)] px-6 py-2 text-sm text-[var(--shadow-text-primary)]">
                 {t('youMightLikeSection.loadMore')}
               </button>
