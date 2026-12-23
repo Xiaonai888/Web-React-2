@@ -12,6 +12,7 @@ import StoryLanguageOnboardingModal from '../../components/StoryLanguageOnboardi
 import { getCountryFeature, loadCountrySettings } from '../../utils/countrySettings'
 import MenuRow from '../../components/Me/MeMenuRow'
 import ProfileSwitcherSheet from '../../components/shared/ProfileSwitcherSheet'
+import { readProfileSwitcherCache, rememberSwitcherSummary, rememberSwitcherFrame } from '../../services/profileSwitcherCache.js'
 import { useSellerStore } from '../../providers/SellerStoreProvider.jsx'
 import { sellerStorePath } from '../../utils/sellerNavigation.js'
 import { applyTheme, getStoredTheme } from '../../utils/meTheme'
@@ -410,6 +411,7 @@ const finishStoryOnboarding = (reason) => {
 )
   const [authorLoading, setAuthorLoading] = useState(false)
   const [authorPage, setAuthorPage] = useState(null)
+  const [profileDisplay, setProfileDisplay] = useState(() => readProfileSwitcherCache(getReaderToken()))
   const [checkingAuthorPage, setCheckingAuthorPage] = useState(Boolean(getReaderToken()))
   const [switchingProfile, setSwitchingProfile] = useState(false)
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0)
@@ -431,7 +433,10 @@ const finishStoryOnboarding = (reason) => {
   const [libraryUnreadCount, setLibraryUnreadCount] = useState(0)
   const [diamondCreditNotice, setDiamondCreditNotice] = useState(null)
   const diamondCreditNoticeAckRef = useRef(null)
-  const [activeProfileFrame, setActiveProfileFrame] = useState(null)
+  const [activeProfileFrame, setActiveProfileFrame] = useState(() => {
+    const url = readProfileSwitcherCache(getReaderToken()).frameUrl
+    return url ? { image_url: url } : null
+  })
 
   useEffect(() => {
     const currentUser = getStoredReaderUser()
@@ -452,6 +457,8 @@ const finishStoryOnboarding = (reason) => {
     if (!isChanged) return
     setAccountVersion((version) => version + 1)
     setAuthorPage(null)
+    const cachedProfile = readProfileSwitcherCache(nextToken)
+    setProfileDisplay(cachedProfile)
     setInboxUnreadCount(0)
     setWalletBalance({ diamonds: 0, gems: 0, vouchers: 0 })
     setCheckingUser(Boolean(nextToken && !nextUser))
@@ -460,7 +467,7 @@ const finishStoryOnboarding = (reason) => {
     setLibraryUnreadCount(0)
     setAuthorCommentUnreadCount(0)
     setDiamondCreditNotice(null)
-    setActiveProfileFrame(null)
+    setActiveProfileFrame(cachedProfile.frameUrl ? { image_url: cachedProfile.frameUrl } : null)
     setStoryOnboardingId(getPendingStoryOnboardingId())
     setAccountChooserOpen(false)
     setProfileSwitcherOpen(false)
@@ -487,9 +494,11 @@ useEffect(() => {
       cache: 'no-store',
       signal: controller.signal,
     }).then(response => response.ok ? response.json() : null).then(data => {
-      if (!controller.signal.aborted && isReaderAccountResponseCurrent(token)) setActiveProfileFrame(data?.ok === true ? data.frame || null : null)
+      if (controller.signal.aborted || !isReaderAccountResponseCurrent(token) || data?.ok !== true) return
+      rememberSwitcherFrame(token, data)
+      setActiveProfileFrame(data.frame || null)
     }).catch(() => {
-      if (!controller.signal.aborted && isReaderAccountResponseCurrent(token)) setActiveProfileFrame(null)
+      // Preserve the known display frame during temporary network failure.
     })
     return () => controller.abort()
   }, [token])
@@ -578,9 +587,10 @@ useEffect(() => {
   const isLoggedIn = Boolean(token)
   const isPremium = false
 
-  const displayName = storedUser?.name || (isLoggedIn ? tx('mePage.reader') : tx('clickToLogin'))
-  const avatarUrl = storedUser?.avatar_url || storedUser?.avatarUrl || ''
-  const avatarLetter = storedUser?.name?.charAt(0)?.toUpperCase() || 'S'
+  const displayReader = storedUser || (isLoggedIn ? profileDisplay.summary?.reader : null)
+  const displayName = displayReader?.name || (isLoggedIn ? tx('mePage.reader') : tx('clickToLogin'))
+  const avatarUrl = displayReader?.avatar_url || displayReader?.avatarUrl || ''
+  const avatarLetter = displayReader?.name?.charAt(0)?.toUpperCase() || 'S'
   const profileFrameUrl = (() => {
     try {
       const url = new URL(activeProfileFrame?.image_url)
@@ -597,7 +607,8 @@ const hasSellerStore =
   sellerContext?.status === 'ready' &&
   sellerContext?.store?.status === 'active'
 
-const canSwitchProfile = hasAuthorPage || hasSellerStore
+const displayAuthorPage = authorPage || (!meSummaryLoaded && isLoggedIn ? profileDisplay.summary?.author : null)
+const canSwitchProfile = hasAuthorPage || hasSellerStore || Boolean(displayAuthorPage?.page_username)
 
 const fromSellerSwitcher = Boolean(
   hasSellerStore &&
@@ -634,6 +645,7 @@ const fromSellerSwitcher = Boolean(
         if (!ignore) {
           setStoredUser(null)
           setAuthorPage(null)
+          setProfileDisplay({})
           setInboxUnreadCount(0)
           setWalletBalance({ diamonds: 0, gems: 0, vouchers: 0 })
           setCheckingUser(false)
@@ -660,6 +672,8 @@ const fromSellerSwitcher = Boolean(
         if (isReaderAuthFailure(response, data)) {
           if (getReaderToken() !== currentToken) return
           clearReaderSession()
+          setProfileDisplay({})
+          setActiveProfileFrame(null)
           activeTokenRef.current = ''
           setAccountVersion((version) => version + 1)
           setStoredUser(null)
@@ -673,6 +687,8 @@ const fromSellerSwitcher = Boolean(
         if (!response.ok || data.ok === false || !data.user ||
             !isReaderAccountResponseCurrent(currentToken, data.user.id)) return
 
+        rememberSwitcherSummary(currentToken, data)
+        setProfileDisplay(readProfileSwitcherCache(currentToken))
         saveReaderUser(data.user, currentToken)
         if (localStorage.getItem('shadow_reader_token') === getReaderToken()) {
           rememberReaderAccount(data.user)
@@ -875,7 +891,10 @@ const handleOpenProfileSwitcher = (event) => {
 }
 
   const handleViewAuthorPage = () => {
-  if (!authorPage?.page_username) return
+  if (!authorPage?.page_username) {
+    // A cached profile is a display hint, not an authorization decision.
+    return
+  }
 
   setProfileSwitcherOpen(false)
   setSwitchingProfile(true)
@@ -990,7 +1009,7 @@ const handleOpenProfileSwitcher = (event) => {
       <ProfileSwitcherSheet
   open={profileSwitcherOpen}
   activeProfile={fromSellerSwitcher ? 'seller' : 'reader'}
-showAuthorPage={hasAuthorPage}
+showAuthorPage={Boolean(displayAuthorPage?.page_username)}
 onClose={(reason) => {
   setProfileSwitcherOpen(false)
 
@@ -1014,7 +1033,7 @@ onClose={(reason) => {
         avatarUrl={avatarUrl}
         avatarLetter={avatarLetter}
         frameUrl={profileFrameUrl}
-        authorPage={authorPage}
+        authorPage={displayAuthorPage}
         authorNotificationCount={authorPageNotificationCount}
         onOwnAccount={handleOwnAccount}
         onAuthorPage={handleViewAuthorPage}
@@ -1081,7 +1100,7 @@ onClose={(reason) => {
       <h1 className="line-clamp-1 text-[21px] font-extrabold tracking-tight text-[#111827] dark:text-white">
         {isLoggedIn ? (
           <>
-            {checkingUser ? tx('loadingAccount') : displayName}
+            {checkingUser && !displayReader?.name ? tx('loadingAccount') : displayName}
             {isPremium ? (
               <span className="ml-2 inline-flex translate-y-[-1px] items-center justify-center text-[#f6b800]">
                 <i className="fa-solid fa-crown text-[15px]" />
@@ -1098,7 +1117,7 @@ onClose={(reason) => {
   <p className="mt-1 line-clamp-1 text-[12px] text-[#8d94a1] dark:text-white/50">
     {tx('loginToSave')}
   </p>
-) : checkingAuthorPage ? (
+) : checkingAuthorPage && !profileDisplay.summary && !canSwitchProfile ? (
   <div className="mt-2 h-3 w-24 rounded-full bg-[#eef0f4] dark:bg-white/10" />
 ) : canSwitchProfile ? (
   <button
