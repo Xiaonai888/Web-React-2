@@ -532,10 +532,6 @@ export default function YouMightLikeSection({
   }, [normalizedStoryType, language, poolScope])
 
   const books = useMemo(() => {
-    if (loadedScope !== poolScope || !realBooks.length) return []
-
-    // Rank the raw pool once; retain the old selector for ranking failures.
-    const books = useMemo(() => {
   if (
     loadedScope !== poolScope ||
     !realBooks.length
