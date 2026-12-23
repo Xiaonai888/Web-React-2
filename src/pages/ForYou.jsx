@@ -1,6 +1,5 @@
 import StoriesHeader from '../components/common/StoriesHeader'
 import RecoverableImage from '../components/common/RecoverableImage'
-import PublicPolicyLinks from '../components/common/PublicPolicyLinks'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import ShadowSpotlight from '../components/ShadowSpotlight'
@@ -1656,7 +1655,6 @@ onClick={() => {
 )}
           </div>
         )}
-        <PublicPolicyLinks />
       </div>
 
       {showNotificationPopup ? (
