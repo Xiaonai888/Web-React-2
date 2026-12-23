@@ -1,9 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { addStoryLanguageParam, getStoryLanguageId } from '../../utils/storyLanguage'
 import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../../utils/homeDataCache'
 import { fetchDistributionPool } from '../../services/smartDistribution/distributionApi.js'
 import { rankDistributionPool } from '../../services/smartDistribution/rankDistributionPool.js'
+import { getDistributionScope } from '../../services/smartDistribution/distributionScope.js'
+import { bindStoryExposure } from '../../services/smartDistribution/exposureBinding.js'
+import {
+  trackDistributionExposure,
+  trackDistributionClick,
+} from '../../services/smartDistribution/distributionTrackingAdapter.js'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL ||
@@ -45,7 +51,11 @@ function StorySkeleton() {
   )
 }
 
-export default function DiscoverYouMightLikeSection() {
+const EMPTY_RESERVED_IDS = Object.freeze([])
+
+export default function DiscoverYouMightLikeSection({
+  reservedStoryIds = EMPTY_RESERVED_IDS,
+}) {
   const navigate = useNavigate()
   const scrollRef = useRef(null)
   const dragRef = useRef({
@@ -55,8 +65,35 @@ export default function DiscoverYouMightLikeSection() {
     moved: false,
   })
   const suppressClickRef = useRef(false)
-  const [stories, setStories] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [rawStories, setRawStories] = useState([])
+const [loading, setLoading] = useState(true)
+const [scope] = useState(getDistributionScope)
+const [language, setLanguage] = useState(getStoryLanguageId)
+const [loadedLanguage, setLoadedLanguage] = useState(null)
+
+const [cycleId] = useState(() =>
+  String(Math.floor(Date.now() / 3600000))
+)
+
+const stories = useMemo(() => {
+  if (loadedLanguage !== language) return []
+
+  return rankDistributionPool(rawStories, {
+    scope,
+    reserved: new Set(
+      Array.from(reservedStoryIds, String)
+    ),
+    limit: 10,
+  })
+    .map(normalizeStory)
+    .filter((story) => story.id)
+}, [
+  rawStories,
+  scope,
+  reservedStoryIds,
+  language,
+  loadedLanguage,
+])
 
   useEffect(() => {
   let alive = true
@@ -196,10 +233,22 @@ if (!alive || controller.signal.aborted) return
   }
 
   function openStory(storyId) {
-    if (suppressClickRef.current) return
+  if (suppressClickRef.current) return
 
-    navigate(`/story/${storyId}`)
-  }
+  try {
+    trackDistributionClick({
+      storyId,
+      cycleId,
+      section: 'you_might_like',
+    })
+  } catch {}
+
+  navigate(`/story/${storyId}`, {
+    state: {
+      sectionRank: 'you_might_like',
+    },
+  })
+}
 
   if (!loading && !stories.length) return null
 
@@ -239,9 +288,10 @@ if (!alive || controller.signal.aborted) return
             ))
           : stories.map((story) => (
               <button
-                key={story.id}
-                type="button"
-                onClick={() => openStory(story.id)}
+  key={story.id}
+  type="button"
+  data-distribution-story-id={story.id}
+  onClick={() => openStory(story.id)}
                 className="w-[106px] shrink-0 text-left active:scale-[0.98] sm:w-[112px]"
               >
                 <div className="relative aspect-[2/3] overflow-hidden rounded-[8px] bg-gradient-to-br from-[#111827] via-[#4c1d95] to-[#7c3aed]">
