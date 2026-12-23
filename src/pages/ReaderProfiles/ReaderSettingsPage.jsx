@@ -4,6 +4,7 @@ import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/display
 import { logoutActiveReader, readerLogoutErrorMessage } from '../../utils/readerLogout'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
 import { getFastReaderToken } from '../../services/fastNotInterestedApi'
+import ReaderLegalPoliciesPage from './ReaderLegalPoliciesPage'
 
 registerTranslationNamespace('readerSettings', {
   "en": {
@@ -730,6 +731,12 @@ const SETTINGS_GROUPS = [
         icon: 'fa-regular fa-paper-plane',
         route: '/feedback',
       },
+           {
+        key: 'legal-policies',
+        title: 'Legal & Policies',
+        subtitle: 'Terms of Service and Privacy Policy.',
+        icon: 'fa-solid fa-shield-halved',
+      },
       {
         key: 'about-shadow',
         title: 'About Shadow',
@@ -986,6 +993,7 @@ export default function ReaderSettingsPage() {
   const { t } = useDisplayTranslation()
   const query = new URLSearchParams(location.search)
   const shadowAccountOpen = query.get('account') === 'shadow'
+  const legalPoliciesOpen = query.get('panel') === 'legal-policies'
   const fromMeSettings = query.get('from') === 'me-settings'
   const fromMeSwitcher = query.get('from') === 'me-switcher'
   const fromAuthorSwitcher = query.get('from') === 'author-switcher'
@@ -1011,14 +1019,14 @@ export default function ReaderSettingsPage() {
         : '/profile/settings'
 
       useLayoutEffect(() => {
-    if (shadowAccountOpen) return
+    if (shadowAccountOpen || legalPoliciesOpen) return
     const saved = sessionStorage.getItem('readerSettingsScroll')
     if (saved === null) return
     sessionStorage.removeItem('readerSettingsScroll')
     requestAnimationFrame(() => {
       window.scrollTo({ top: Number(saved), behavior: 'instant' })
     })
-  }, [shadowAccountOpen])
+  }, [shadowAccountOpen, legalPoliciesOpen])
   const [message, setMessage] = useState('')
   const [fastResetOpen, setFastResetOpen] = useState(false)
   const [fastResetBusy, setFastResetBusy] = useState(false)
@@ -1059,7 +1067,14 @@ const filteredGroups = groups.map((group, index) => ({
     }
 
     if (!shadowAccountOpen) sessionStorage.setItem('readerSettingsScroll', String(window.scrollY))
-  if (item.key === 'messages-replies') {
+  if (item.key === 'legal-policies') {
+  const params = new URLSearchParams(location.search)
+  params.set('panel', 'legal-policies')
+  navigate(`${location.pathname}?${params.toString()}`)
+  return
+}
+
+if (item.key === 'messages-replies') {
     navigate(`/profile/settings/messages-replies${fromMeSettings ? '?from=me-settings' : ''}`)
     return
   }
