@@ -312,10 +312,15 @@ export default function EditorWeeklyPicksSection() {
           displayItems.map((item, index) => (
             <div key={item.id} className="mr-3 w-[88%] shrink-0 snap-start">
               <button
-                type="button"
-                onClick={(event) => handleCardClick(event, item.link)}
-                className="group block w-full border-0 bg-transparent p-0 text-left"
-              >
+  type="button"
+  data-story-id={
+    String(item.link || '').match(
+      /^\/story\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?(?:[?#].*)?$/i
+    )?.[1]
+  }
+  onClick={(event) => handleCardClick(event, item.link)}
+  className="group block w-full border-0 bg-transparent p-0 text-left"
+>
                 <div className="relative aspect-[3/1] w-full overflow-hidden rounded-2xl border border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] shadow-sm">
                   <img
                     src={item.image}
