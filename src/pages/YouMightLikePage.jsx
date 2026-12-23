@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { addStoryLanguageParam, getStoryLanguageId } from '../utils/storyLanguage'
 import { getHomeCacheKey, loadHomeCache, saveHomeCache } from '../utils/homeDataCache'
@@ -6,6 +10,12 @@ import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import { fetchDistributionPool } from '../services/smartDistribution/distributionApi.js'
 import { rankDistributionPool } from '../services/smartDistribution/rankDistributionPool.js'
+import { getDistributionScope } from '../services/smartDistribution/distributionScope.js'
+import { bindStoryExposure } from '../services/smartDistribution/exposureBinding.js'
+import {
+  trackDistributionExposure,
+  trackDistributionClick,
+} from '../services/smartDistribution/distributionTrackingAdapter.js'
 
 registerTranslationNamespace('youMightLikePage', {
   en: {
@@ -86,8 +96,24 @@ function getEpisodeCount(value) {
   return match ? Number(match[0]) : 0
 }
 
-function BookCard({ book }) {
+function BookCard({ book, scope, cycleId }) {
   const { t } = useDisplayTranslation()
+  const exposureRef = useRef(null)
+
+  useEffect(() => {
+    return bindStoryExposure(exposureRef.current, {
+      scope,
+      storyId: book.id,
+      cycleId,
+      onExposure: ({ storyId, exposureId }) => {
+        trackDistributionExposure({
+          storyId,
+          exposureId,
+          section: 'you_might_like',
+        })
+      },
+    })
+  }, [scope, book.id, cycleId])
   const title =
     book.title === 'Untitled Story' || !book.title
       ? t('youMightLikePage.untitledStory')
@@ -95,8 +121,24 @@ function BookCard({ book }) {
   const episodeCount = getEpisodeCount(book.episodes)
 
   return (
-    <Link to={`/story/${book.id}`} className="group block">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-gray-100 shadow-sm dark:bg-[var(--shadow-bg-elevated)]">
+    <Link
+  to={`/story/${book.id}`}
+  state={{ sectionRank: 'you_might_like' }}
+  className="group block"
+  onClick={() => {
+    try {
+      trackDistributionClick({
+        storyId: book.id,
+        cycleId,
+        section: 'you_might_like',
+      })
+    } catch {}
+  }}
+>
+  <div
+    ref={exposureRef}
+    className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-gray-100 shadow-sm dark:bg-[var(--shadow-bg-elevated)]"
+  >
         <img
           src={book.cover}
           alt={title}
