@@ -2,6 +2,7 @@ import { getDistributionScope } from './distributionScope.js';
 import { recordDistributionEvent } from './distributionEventBuffer.js';
 import { acceptQualifiedInterest } from './qualifiedInterestBridge.js';
 import { flushDistributionEvents } from './distributionDelivery.js';
+import { deliveryIdentity } from './distributionDeliveryIdentity.js';
 
 function recordAndDeliver(event) {
   const scope = getDistributionScope();
@@ -11,8 +12,17 @@ function recordAndDeliver(event) {
     event
   );
 
-  if (recorded) {
-    void flushDistributionEvents().catch(() => {});
+  const identity = deliveryIdentity();
+
+  if (identity) {
+    recordDistributionEvent(
+      identity.scope,
+      event
+    );
+
+    void flushDistributionEvents(
+      identity.scope
+    ).catch(() => {});
   }
 
   return recorded;
