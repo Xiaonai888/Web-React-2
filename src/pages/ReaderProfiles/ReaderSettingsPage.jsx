@@ -91,6 +91,10 @@ registerTranslationNamespace('readerSettings', {
         "title": "Feedback & Support",
         "subtitle": "Send feedback or request help."
       },
+      "legal-policies": {
+        "title": "Legal & Policies",
+        "subtitle": "Terms of Service and Privacy Policy."
+      },
       "about-shadow": {
         "title": "About Shadow",
         "subtitle": "Learn more about Shadow and its purpose."
@@ -180,6 +184,10 @@ registerTranslationNamespace('readerSettings', {
       "feedback-support": {
         "title": "មតិកែលម្អ និងជំនួយ",
         "subtitle": "ផ្ញើមតិកែលម្អ ឬស្នើសុំជំនួយ។"
+      },
+      "legal-policies": {
+        "title": "ច្បាប់ និងគោលការណ៍",
+        "subtitle": "លក្ខខណ្ឌនៃការប្រើប្រាស់ និងគោលការណ៍ឯកជនភាព។"
       },
       "about-shadow": {
         "title": "អំពី Shadow",
@@ -271,6 +279,10 @@ registerTranslationNamespace('readerSettings', {
         "title": "反馈与支持",
         "subtitle": "发送反馈或请求帮助。"
       },
+      "legal-policies": {
+        "title": "法律与政策",
+        "subtitle": "服务条款和隐私政策。"
+      },
       "about-shadow": {
         "title": "关于 Shadow",
         "subtitle": "进一步了解 Shadow 及其用途。"
@@ -361,6 +373,10 @@ registerTranslationNamespace('readerSettings', {
         "title": "フィードバックとサポート",
         "subtitle": "フィードバックを送るか、サポートを依頼します。"
       },
+      "legal-policies": {
+        "title": "法律とポリシー",
+        "subtitle": "利用規約とプライバシーポリシー。"
+      },
       "about-shadow": {
         "title": "Shadow について",
         "subtitle": "Shadow とその目的について詳しく知ることができます。"
@@ -450,6 +466,10 @@ registerTranslationNamespace('readerSettings', {
       "feedback-support": {
         "title": "피드백 및 지원",
         "subtitle": "피드백을 보내거나 도움을 요청합니다."
+      },
+      "legal-policies": {
+        "title": "법률 및 정책",
+        "subtitle": "서비스 약관 및 개인정보 처리방침."
       },
       "about-shadow": {
         "title": "Shadow 정보",
@@ -785,6 +805,7 @@ function ReaderSettingsIcon({ name }) {
         </svg>
       )
 
+    case 'legal-policies':
     case 'shadow-account':
     case 'account-security':
       return (
@@ -993,7 +1014,7 @@ export default function ReaderSettingsPage() {
   const { t } = useDisplayTranslation()
   const query = new URLSearchParams(location.search)
   const shadowAccountOpen = query.get('account') === 'shadow'
-  const legalPoliciesOpen = query.get('panel') === 'legal-policies'
+  const legalPoliciesOpen = !shadowAccountOpen && query.get('panel') === 'legal-policies'
   const fromMeSettings = query.get('from') === 'me-settings'
   const fromMeSwitcher = query.get('from') === 'me-switcher'
   const fromAuthorSwitcher = query.get('from') === 'author-switcher'
@@ -1069,6 +1090,7 @@ const filteredGroups = groups.map((group, index) => ({
     if (!shadowAccountOpen) sessionStorage.setItem('readerSettingsScroll', String(window.scrollY))
   if (item.key === 'legal-policies') {
   const params = new URLSearchParams(location.search)
+  params.delete('account')
   params.set('panel', 'legal-policies')
   navigate(`${location.pathname}?${params.toString()}`)
   return
@@ -1198,6 +1220,10 @@ async function confirmResetFast() {
   }
 }
 
+
+  if (legalPoliciesOpen) {
+    return <ReaderLegalPoliciesPage onBack={() => navigate(settingsPath, { replace: true })} />
+  }
 
   return (
     <main className="app-page min-h-screen pb-[calc(28px+env(safe-area-inset-bottom))] text-[var(--shadow-text-primary)]" style={{ background: 'var(--shadow-bg-surface)' }}>
