@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { bindStoryExposure } from '../services/smartDistribution/exposureBinding.js'
+import {
+  trackDistributionExposure,
+  trackDistributionClick,
+} from '../services/smartDistribution/distributionTrackingAdapter.js'
 import { Link } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
@@ -286,11 +290,18 @@ function getDistributionScope() {
 function BookCard({ book, t, scope, cycleId }) {
   const exposureRef = useRef(null)
 
-  useEffect(() => {
+    useEffect(() => {
     return bindStoryExposure(exposureRef.current, {
       scope,
       storyId: book.id,
       cycleId,
+      onExposure: ({ storyId, exposureId }) => {
+        trackDistributionExposure({
+          storyId,
+          exposureId,
+          section: 'you_might_like',
+        })
+      },
     })
   }, [scope, book.id, cycleId])
   const displayTitle =
@@ -306,11 +317,18 @@ function BookCard({ book, t, scope, cycleId }) {
     fallbackGenre
 
   return (
-   <Link
-  to={`/story/${book.id}`}
-  state={{ sectionRank: 'you_might_like' }}
-  className="group block min-w-0"
->
+      <Link
+      to={`/story/${book.id}`}
+      state={{ sectionRank: 'you_might_like' }}
+      onClick={() => {
+        trackDistributionClick({
+          storyId: book.id,
+          cycleId,
+          section: 'you_might_like',
+        })
+      }}
+      className="group block min-w-0"
+    >
       <div
   ref={exposureRef}
   className="overflow-hidden rounded-[8px] bg-[var(--shadow-bg-soft)] shadow-sm"
