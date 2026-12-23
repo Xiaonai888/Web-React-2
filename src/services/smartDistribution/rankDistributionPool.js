@@ -1,6 +1,7 @@
 import { selectStories } from './ranking.js'
 import { readProfile } from './profileStore.js'
 import { loadSeen } from './seenList.js'
+import { readDistributionAudience } from './distributionAudience.js'
 
 const VALID_STATES = new Set([
   'testing',
@@ -41,6 +42,9 @@ export function rankDistributionPool(
         Math.min(10, Number(state.performance) || 0)
       ),
       nextTestAt: Number(state.nextTestAt) || null,
+      previousAudience: /^v1:[0-7]$/.test(state.previousAudience)
+  ? state.previousAudience
+  : null,
     }
   }
 
@@ -53,7 +57,8 @@ export function rankDistributionPool(
       ...states,
     },
     reserved,
-    limit,
-    now,
+limit,
+audience: readDistributionAudience(),
+now,
   })
 }
