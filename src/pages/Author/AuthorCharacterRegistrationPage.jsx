@@ -391,7 +391,7 @@ function AuthenticatedAuthorCharacterRegistration() {
   } : undefined}
 >
     <div className={`mx-auto space-y-4 px-4 pb-8 ${detail ? 'max-w-[800px]' : 'max-w-[480px]'}`}>
-    <header className="relative -ml-3 flex min-h-14 items-center gap-2">
+    <header className="sticky top-0 z-30 -mx-4 flex min-h-14 items-center gap-2 bg-white px-1">
       <button type="button" className={headerIcon} aria-label={text('back')} onClick={handleBack}><ChevronLeft size={26} strokeWidth={2.2}/></button>
       {searchOpen && !detail ? (
         <div className={`${card} flex min-h-11 min-w-0 flex-1 items-center gap-2.5 py-2 focus-within:border-[#AF8AF4]`}>
