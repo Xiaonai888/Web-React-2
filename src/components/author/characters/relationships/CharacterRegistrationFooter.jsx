@@ -1,6 +1,8 @@
 import { NavLink } from 'react-router-dom'
 import { useDisplayTranslation, getDisplayLanguageId } from '../../../../utils/displayLanguage'
 import { CR_ROOT, CR_PATH, crText } from '../../../../utils/characterRelationshipRules'
+import { Menu } from 'lucide-react'
+import { characterMenuPath } from '../../../../services/characterTrashNavigation.mjs'
 
 // Match the main reader Footer: yellow active fill, dark outline, unchanged label color.
 function CharactersIcon({ active }) {
@@ -30,9 +32,20 @@ function RelationshipsIcon({ active }) {
   )
 }
 
+function MenuIcon({ active }) {
+  return (
+    <Menu
+      size={21}
+      strokeWidth={1.9}
+      color={active ? 'var(--shadow-accent)' : 'currentColor'}
+    />
+  )
+}
+
 const NAV = [
   { to: CR_ROOT, key: 'characters', Icon: CharactersIcon },
   { to: CR_PATH, key: 'relationships', Icon: RelationshipsIcon },
+  { to: characterMenuPath, key: 'menu', Icon: MenuIcon },
 ]
 
 // Keep the registration footer below editor/purchase dialogs, not the main footer's z-index.
@@ -57,7 +70,7 @@ export default function CharacterRegistrationFooter() {
         maxWidth: '480px', margin: '0 auto', padding: '0 8px',
       }}>
         {NAV.map(({ to, key, Icon }) => (
-          <NavLink key={to} to={to} end style={{
+          <NavLink key={to} to={to} end={key !== 'menu'} style={{
             display: 'flex', flexDirection: 'column', alignItems: 'center',
             justifyContent: 'center', width: '56px', minHeight: '40px',
             textDecoration: 'none', gap: '2px', color: 'var(--shadow-icon)',
@@ -69,7 +82,9 @@ export default function CharacterRegistrationFooter() {
                   fontSize: '10px', lineHeight: 1.15,
                   fontWeight: isActive ? 500 : 400,
                   color: 'var(--shadow-text-primary)', whiteSpace: 'nowrap',
-                }}>{text(key)}</span>
+                }}>{key === 'menu'
+  ? (['km', 'kh'].includes(getDisplayLanguageId()) ? 'ម៉ឺនុយ' : 'Menu')
+  : text(key)}</span>
               </>
             )}
           </NavLink>
