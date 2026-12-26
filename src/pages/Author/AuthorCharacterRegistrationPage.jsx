@@ -4,6 +4,8 @@ import { ChevronLeft, Plus, Users, Search, Gift, Trash2, Pencil, Sparkles, X } f
 import { useAuthorPageFooterVisibility } from '../../components/AuthorPageFooterShell'
 import { useAuthorMenuReturn } from '../../utils/authorMenuNavigation'
 import { getDisplayLanguageId, useDisplayTranslation } from '../../utils/displayLanguage'
+import { registerTranslationNamespace } from '../../i18n/registerTranslations'
+import { characterSaveFailure } from '../../utils/characterSaveDiagnostics.mjs'
 import { getAuthToken } from '../../config/api'
 import { getReaderSessionIdentity, isActiveReaderSession } from '../../utils/readerActiveAccount'
 import { startCharacterQueue, listCharacterJobs, subscribeCharacterJobs, retryCharacterJob, recoverCharacterJob } from '../../utils/authorCharacterSaveQueue'
@@ -16,6 +18,60 @@ import AuthorCharacterForm from '../../components/author/characters/AuthorCharac
 import CharacterRegistrationFooter from '../../components/author/characters/relationships/CharacterRegistrationFooter'
 import OwnerCharacterImage from '../../components/author/characters/OwnerCharacterImage'
 import { CharacterAccountNotice, useCharacterSessionKey } from '../../components/events/CharacterAccountGate'
+
+registerTranslationNamespace('characterSaveDiagnostics', {
+  en: { report:'Save report', copy:'Copy report', copied:'Copied', manual:'Select and copy the report manually.', refresh:'Refresh report', unavailable:'Could not refresh the report.' },
+  km: { report:'របាយការណ៍រក្សាទុក', copy:'ចម្លងរបាយការណ៍', copied:'បានចម្លង', manual:'សូមជ្រើសអត្ថបទ និងចម្លងរបាយការណ៍ដោយខ្លួនឯង។', refresh:'អាប់ដេតរបាយការណ៍', unavailable:'មិនអាចអាប់ដេតរបាយការណ៍បានទេ។' },
+  zh: { report:'保存报告', copy:'复制报告', copied:'已复制', manual:'请手动选择并复制报告。', refresh:'刷新报告', unavailable:'无法刷新报告。' },
+  ja: { report:'保存レポート', copy:'レポートをコピー', copied:'コピーしました', manual:'レポートを選択して手動でコピーしてください。', refresh:'レポートを更新', unavailable:'レポートを更新できませんでした。' },
+  ko: { report:'저장 보고서', copy:'보고서 복사', copied:'복사됨', manual:'보고서를 선택하여 직접 복사하세요.', refresh:'보고서 새로 고침', unavailable:'보고서를 새로 고칠 수 없습니다.' },
+})
+
+function CharacterSaveReport({ job, token }) {
+  const { t } = useDisplayTranslation()
+  const words = key => t(`characterSaveDiagnostics.${key}`)
+  const [report,setReport] = useState(job.report)
+  const [message,setMessage] = useState('')
+  const [refreshing,setRefreshing] = useState(false)
+  const area=useRef(null)
+  const request=useRef(0)
+  useEffect(()=>{request.current++;setReport(job.report);setMessage('');setRefreshing(false)},[job.report])
+  useEffect(()=>()=>{request.current++},[])
+  const refresh=async()=>{
+    const current=++request.current
+    setRefreshing(true);setMessage('')
+    try {
+      const rows=await listCharacterJobs(token)
+      if(current!==request.current || !isActiveReaderSession(token))return
+      const updated=rows.find(row=>row.id===job.id)
+      if(updated)setReport(updated.report)
+      else setMessage(words('unavailable'))
+    } catch {if(current===request.current)setMessage(words('unavailable'))}
+    finally {if(current===request.current)setRefreshing(false)}
+  }
+  const copy=async()=>{
+    if(!isActiveReaderSession(token))return
+    try {
+      if(!navigator.clipboard?.writeText)throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(report)
+      if(isActiveReaderSession(token))setMessage(words('copied'))
+    } catch {
+      area.current?.focus();area.current?.select()
+      setMessage(words('manual'))
+    }
+  }
+  return <details className="min-w-0 border-t border-[var(--shadow-border)] pt-2" onToggle={event=>{if(event.currentTarget.open)void refresh()}}>
+    <summary className="cursor-pointer text-xs font-semibold text-[var(--shadow-text-secondary)]">{words('report')}</summary>
+    <div className="mt-2 space-y-2">
+      <textarea ref={area} readOnly value={report || ''} aria-label={words('report')} rows={8} className="block w-full resize-y rounded-lg border border-[var(--shadow-border)] bg-[var(--shadow-bg-soft)] p-2 font-mono text-xs text-[var(--shadow-text-primary)]"/>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button} disabled={refreshing || !report} onClick={()=>void copy()}>{words('copy')}</button>
+        <button type="button" className={button} disabled={refreshing} onClick={()=>void refresh()}>{words('refresh')}</button>
+      </div>
+      {message && <p role="status" className="text-xs text-[var(--shadow-text-secondary)]">{message}</p>}
+    </div>
+  </details>
+}
 
 const card = 'rounded-2xl border border-[#EEEAF3] bg-white p-3 shadow-[0_3px_14px_rgba(53,31,96,0.045)]'
 const button = 'rounded-xl border border-[#E6E0EF] bg-white px-3 py-2 text-sm font-semibold text-[#35274F] disabled:opacity-50'
@@ -169,7 +225,7 @@ function AuthenticatedAuthorCharacterRegistration() {
     const reload=async()=>{
       const n=++sequence
       try{const rows=await listCharacterJobs(token);if(!closed && n===sequence){setSaveJobs(rows);setJobError('')}}
-      catch{if(!closed && n===sequence)setJobError(jobWords.unavailable)}
+      catch(err){if(!closed && n===sequence)setJobError(jobWords.unavailable+' · '+characterSaveFailure(err,'LOCAL_DRAFTS').code)}
       finally{if(!closed && n===sequence)setJobsReady(true)}
     }
     const unsubscribe=subscribeCharacterJobs(event=>{
@@ -177,7 +233,9 @@ function AuthenticatedAuthorCharacterRegistration() {
       void reload()
       if(event.type==='saved'){invalidateRegistrationCache(token,['characters','structures','draft-details','image']);setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
     })
-    void reload();startCharacterQueue(token)
+    void reload()
+    try {startCharacterQueue(token)}
+    catch(err){setJobError(jobWords.unavailable+' · '+characterSaveFailure(err,'QUEUE_START').code)}
     return()=>{closed=true;unsubscribe()}
   },[token])
   const handleJob=async(job,recover=false)=>{
@@ -188,7 +246,7 @@ function AuthenticatedAuthorCharacterRegistration() {
         const restored=await recoverCharacterJob(token,job.id)
         if(isActiveReaderSession(token) && restored)setEditor(restored.target?{id:restored.target}:{})
       }else await retryCharacterJob(token,job.id)
-    }catch{if(isActiveReaderSession(token))setJobError(text('failed'))}
+    }catch(err){if(isActiveReaderSession(token))setJobError(text('failed')+' · '+characterSaveFailure(err,'QUEUE_RETRY').code)}
     finally{if(isActiveReaderSession(token))setJobAction(false)}
   }
   const refresh = () => {invalidateRegistrationCache(token,['characters']);setPage(1);setSearchRequest(old=>({...old,page:1}));setRevision(v=>v+1)}
@@ -358,11 +416,11 @@ function AuthenticatedAuthorCharacterRegistration() {
     {!searchOpen && jobError && <p role="alert" className="text-sm text-amber-700">{jobError}</p>}
     {!searchOpen && saveJobs.length>0 && <section className="space-y-2" aria-label={jobWords.title}>
       <h2 className="text-sm font-semibold text-[#746B86]">{jobWords.title}</h2>
-      {saveJobs.map(job=><article key={job.id} className={`${card} flex items-center gap-3`}>
+      {saveJobs.map(job=><article key={job.id} className={`${card} space-y-2`}><div className="flex items-center gap-3">
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#F1E9FF] text-[#7945E7]"><Users size={22}/></div>
         <div className="min-w-0 flex-1"><p className="truncate font-semibold">{job.name}</p><p role="status" className={`text-xs ${job.status==='failed'?'text-red-600':'text-[#746B86]'}`}>{job.status==='failed'?jobWords.failed:job.status==='saving'?text('saving'):jobWords.waiting}</p><p className="text-[11px] text-[#746B86]">{jobWords.backup}</p></div>
         {['failed','queued'].includes(job.status) && <div className="flex shrink-0 flex-col gap-1"><button type="button" disabled={jobAction} className={button} onClick={()=>void handleJob(job)}>{jobWords.retry}</button>{job.canEdit && <button type="button" disabled={jobAction} className="text-xs text-[#7945E7] underline" onClick={()=>void handleJob(job,true)}>{jobWords.recover}</button>}</div>}
-      </article>)}
+      </div><CharacterSaveReport job={job} token={token}/></article>)}
     </section>}
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{visibleItems.map(item=><article key={item.id} className="overflow-hidden rounded-xl border border-[#EEEAF3] bg-white"><button
   type="button"
@@ -393,3 +451,4 @@ function AuthenticatedAuthorCharacterRegistration() {
 
   </main>
 }
+
