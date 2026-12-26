@@ -3300,7 +3300,7 @@ const initialSettingsView = ['categories', 'delivery', 'sales-reports', 'telegra
       </div>
     </div>
 
-    <i className="fa-solid fa-chevron-right shrink-0 text-[13px] text-[var(--shadow-text-tertiary)]" />
+    
   </div>
 </section>
 
@@ -4059,16 +4059,6 @@ const initialSettingsView = ['categories', 'delivery', 'sales-reports', 'telegra
           <h2 className="text-[18px] font-black text-[var(--shadow-text-primary)]">{storeText('orderHistory')}</h2>
           <p className="mt-1 text-[12px] font-semibold leading-5 text-[var(--shadow-text-secondary)]">{storeText('orderHistoryHelp')}</p>
         </div>
-        <button
-          type="button"
-          onClick={onRefreshOrders}
-          disabled={orderLoading}
-          aria-label={storeText('refreshOrders')}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-[var(--shadow-bg-surface)] px-3 text-[12px] font-bold text-[var(--shadow-text-primary)] ring-1 ring-[var(--shadow-border)] transition active:scale-[0.97] disabled:opacity-50"
-        >
-          <i className="fa-solid fa-rotate-right text-[12px]" aria-hidden="true" />
-          <span className="hidden sm:inline">{storeText('refreshOrders')}</span>
-        </button>
       </div>
 
       <form
