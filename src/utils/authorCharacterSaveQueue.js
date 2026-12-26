@@ -7,6 +7,7 @@ import { profileRelationshipDraftFields } from './authorCharacterProfileRelation
 import { uploadCharacterImage } from './authorCharacterMedia'
 import { requestUploadStoragePersistence } from './uploadQueueDB'
 import { saveAuthorCharacter } from '../services/authorCharacter.service'
+import { characterSaveFailure, characterQueueReport } from './characterSaveDiagnostics.mjs'
 
 // Character save is a transaction spanning several image uploads and the existing
 // character API. Keep a single durable snapshot, not separate unlinked media tasks.
@@ -121,7 +122,14 @@ export async function listCharacterJobs(token) {
   const owner = activeOwner(token)
   const jobs = await all(owner)
   activeOwner(token)
-  return jobs.map(j => ({ id: j.id, target: j.target, name: j.fields.name, status: j.status, retryAt: j.retryAt, canEdit: j.status === 'failed' && !j.saveAttempted, createdAt: j.createdAt })).sort((a,b) => b.createdAt-a.createdAt)
+  const current = runner?.owner === owner ? runner : null
+  return jobs.map(j => {
+    const live = current?.currentJob?.id === j.id ? current.currentJob : null
+    return { id: j.id, target: j.target, name: j.fields.name, status: j.status, retryAt: j.retryAt,
+      canEdit: j.status === 'failed' && !j.saveAttempted, createdAt: j.createdAt,
+      report: characterQueueReport(j, { online: online(), started: Boolean(current?.started), activeJob: Boolean(live),
+        stage: live?.stage, photo: live?.photo, fault: current?.lastFault }) }
+  }).sort((a,b) => b.createdAt-a.createdAt)
 }
 export async function enqueueCharacterJob(token, job) {
   const owner = activeOwner(token)
@@ -185,7 +193,9 @@ async function withSaveTimeout(job, token, signal, payload) {
   finally { clearTimeout(timer); signal?.removeEventListener('abort',abort) }
 }
 // At most two image uploads, always using the existing direct R2 pipeline.
-export async function runCharacterSaveJob(job, token, signal, checkpoint = async () => {}) {
+export async function runCharacterSaveJob(job, token, signal, checkpoint = async () => {}, reportStage = () => {}) {
+  // Progress is in memory; only a bounded failure record is stored with the existing job.
+  reportStage('SESSION_CHECK', 'CHARACTER')
   ensureActive(token, signal)
   const saveState = async () => { ensureActive(token,signal); await checkpoint(); ensureActive(token,signal) }
   if (!job.saveAttempted) {
@@ -203,24 +213,34 @@ export async function runCharacterSaveJob(job, token, signal, checkpoint = async
       try {
         ensureActive(token,signal)
         diag(photo,stage,'RUNNING')
+        reportStage(stage,photo)
         const result = await uploadCharacterImage(image.file,i===0?'profile':'gallery',{ token,signal,prepared:image.prepared,onProgress:(_,step)=>{
           const phase = stepNames[step]
-          if (phase && phase !== stage) { diag(photo,stage,'PASS'); stage=phase; diag(photo,stage,'RUNNING') }
+          if (phase && phase !== stage) { diag(photo,stage,'PASS'); stage=phase; reportStage(stage,photo); diag(photo,stage,'RUNNING') }
         } })
         diag(photo,stage,'PASS')
         image.uploadedRef = result.ref; image.uploadedAt=Date.now()
+        stage = 'QUEUE_CHECKPOINT'
+        reportStage(stage,photo)
         await saveState()
-      } catch (err) { diag(photo,stage,'FAIL',err); if (!failure) failure = err; return }
+      } catch (err) {
+        diag(photo,stage,'FAIL',err)
+        if (!failure) { failure = err; job.lastFailure = characterSaveFailure(err,stage,photo) }
+        return
+      }
     }
   }
   await Promise.all([worker(),worker()])
   if (failure) throw failure
   ensureActive(token,signal)
   const urls=job.images.map(image=>image.uploadedRef || image.url)
+  reportStage('VALIDATE_DRAFT','CHARACTER')
   if (urls.some(url=>!url)) throw errorWith('CHARACTER_INVALID_DRAFT',400)
   const previousSaveAttempt=job.saveAttempted
   job.saveAttempted=true
+  reportStage('QUEUE_CHECKPOINT','CHARACTER')
   await saveState()
+  reportStage('SAVE_CHARACTER','CHARACTER')
   diag('CHARACTER','SAVE_CHARACTER','RUNNING')
   try {
     const result=await withSaveTimeout(job,token,signal,{...job.fields,profile_url:urls[0],gallery_urls:urls.slice(1)})
@@ -228,13 +248,14 @@ export async function runCharacterSaveJob(job, token, signal, checkpoint = async
     return result
   } catch(err) {
     diag('CHARACTER','SAVE_CHARACTER','FAIL',err)
+    job.lastFailure=characterSaveFailure(err,'SAVE_CHARACTER')
     // A retried create first uses the same request ID and refs. Only an explicit
     // media rejection plus an old staged file allows refreshing the media once.
     if (codeOf(err)==='CHARACTER_INVALID_MEDIA' && !job.refreshedMedia && job.images.some(i=>i.file && i.uploadedRef && Date.now()-i.uploadedAt>=STALE)) {
       job.refreshedMedia=true; job.saveAttempted=false
       for (const i of job.images) if (i.file && i.uploadedRef && Date.now()-i.uploadedAt>=STALE) { i.uploadedRef=''; i.uploadedAt=0 }
       await saveState()
-      return runCharacterSaveJob(job,token,signal,checkpoint)
+      return runCharacterSaveJob(job,token,signal,checkpoint,reportStage)
     }
     // A first, explicitly rejected save can safely return to an editable draft.
     const definitive = ['CHARACTER_INVALID_PAYLOAD','CHARACTER_QUOTA_FULL','CHARACTER_AUTHOR_REQUIRED','CHARACTER_INVALID_MEDIA','CHARACTER_NOT_FOUND','CHARACTER_INVALID_REQUEST_ID','CHARACTER_INVALID_RELATED_STORY','CHARACTER_SEO_CONSENT_INVALID','CHARACTER_SEO_CONSENT_STALE','CHARACTER_SEO_PROFILE_NOT_READY'].includes(codeOf(err))
@@ -253,37 +274,62 @@ async function tick(state) {
   if (!isActiveReaderSession(state.token)) { stop(state); return }
   state.running=true
   const startingGeneration=state.generation
-  let job, heartbeat, controller
-  const leaseId=crypto.randomUUID()
+  let job, heartbeat, controller, leaseId, previousFailure
+  let stage='QUEUE_CLAIM', photo='CHARACTER'
   try {
+    leaseId=crypto.randomUUID()
     job=await claim(state.owner,leaseId)
+    if(job && state.lastFault){state.lastFault=null;notify(state.owner,'change')}
     if (!job) {
       const generation=state.generation
       const waiting=await all(state.owner)
       if(runner===state && state.generation===generation && !waiting.some(j=>j.status!=='failed'))stop(state)
       return
     }
+    previousFailure=job.lastFailure
+    state.currentJob={id:job.id,stage:'QUEUE_CLAIM',photo:'CHARACTER'}
     notify(state.owner,'change')
     controller=new AbortController(); state.controller=controller
     if (runner!==state || !isActiveReaderSession(state.token)) controller.abort()
     heartbeat=setInterval(()=>{fenced(job,leaseId,'renew').then(ok=>{if(!ok)controller.abort()}).catch(()=>controller.abort())},15000)
     await runCharacterSaveJob(job,state.token,controller.signal,async()=>{
       if(!await fenced(job,leaseId)) throw errorWith('CHARACTER_QUEUE_LEASE_LOST')
+    },(nextStage,nextPhoto)=>{
+      stage=nextStage;photo=nextPhoto
+      state.currentJob={id:job.id,stage,photo}
     })
+    stage='QUEUE_COMPLETE';photo='CHARACTER'
     if(await fenced(job,leaseId,'delete')) notify(state.owner,'saved')
+    else {
+      state.lastFault=characterSaveFailure(errorWith('CHARACTER_QUEUE_LEASE_LOST'),'QUEUE_COMPLETE')
+      notify(state.owner,'change')
+    }
   } catch(err) {
     if(job){
+      if(job.lastFailure===previousFailure) job.lastFailure=characterSaveFailure(err,stage,photo)
       const interrupted=controller?.signal.aborted || runner!==state || !isActiveReaderSession(state.token)
       const retry=interrupted || (retryable(err) && (job.attempts<6 || !online() || /NETWORK/.test(codeOf(err))))
       job.status=retry?'queued':'failed'
       job.retryAt=interrupted?0:retry?Date.now()+Math.min(60000,3000*2**Math.min(5,job.attempts-1)):0
       job.leaseId=''; job.leaseUntil=0
-      try { await fenced(job,leaseId); notify(state.owner,'change') } catch { /* lease expires; persisted snapshot remains */ }
+      try {
+        if(!await fenced(job,leaseId)) state.lastFault=characterSaveFailure(errorWith('CHARACTER_QUEUE_LEASE_LOST'),'QUEUE_CHECKPOINT')
+        notify(state.owner,'change')
+      } catch (persistError) {
+        // The old job remains durable; show the local persistence fault without changing retry policy.
+        state.lastFault=characterSaveFailure(persistError,'QUEUE_CHECKPOINT')
+        notify(state.owner,'change')
+      }
+    } else {
+      const fault=characterSaveFailure(err,stage,photo)
+      const changed=state.lastFault?.code!==fault.code || state.lastFault?.stage!==fault.stage
+      state.lastFault=fault
+      if(changed)notify(state.owner,'change')
     }
     diag('CHARACTER','QUEUE','FAIL',err)
   } finally {
     if(heartbeat)clearInterval(heartbeat)
-    state.controller=null;state.running=false
+    state.controller=null;state.running=false;state.currentJob=null
     if(runner===state && (job || state.generation!==startingGeneration)) queueMicrotask(()=>void tick(state))
   }
 }
@@ -298,15 +344,23 @@ export function startCharacterQueue(token=getAuthToken()) {
   let owner
   try { owner=activeOwner(token) } catch { return }
   initChannel()
-  if (runner && isActiveReaderSession(runner.token) && runner.owner===owner) { runner.generation++; void tick(runner); return }
+  if (runner?.started && isActiveReaderSession(runner.token) && runner.owner===owner) { runner.generation++; void tick(runner); return }
   if(runner)stop(runner)
-  const state={owner,token,running:false,controller:null,generation:0}
+  const state={owner,token,running:false,controller:null,generation:0,started:false}
   runner=state
-  state.wake=()=>void tick(state)
-  state.unsubscribe=subscribeReaderAccountChanges(()=>{if(!isActiveReaderSession(state.token))stop(state)})
-  window.addEventListener('online',state.wake)
-  document.addEventListener('visibilitychange',state.wake)
-  state.timer=setInterval(state.wake,5000)
+  state.wake=()=>{if(state.started)void tick(state)}
+  try {
+    state.unsubscribe=subscribeReaderAccountChanges(()=>{if(!isActiveReaderSession(state.token))stop(state)})
+    window.addEventListener('online',state.wake)
+    document.addEventListener('visibilitychange',state.wake)
+    state.timer=setInterval(state.wake,5000)
+    state.started=true
+  } catch(err) {
+    state.lastFault=characterSaveFailure(err,'QUEUE_START')
+    notify(owner,'change')
+    return
+  }
+  notify(owner,'change')
   void tick(state)
 }
 export async function retryCharacterJob(token,id) {
@@ -332,3 +386,4 @@ export async function recoverCharacterJob(token,id) {
   })
   notify(owner,'change');return result
 }
+
