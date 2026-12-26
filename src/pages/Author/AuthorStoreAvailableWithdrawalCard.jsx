@@ -88,7 +88,19 @@ export default function AuthorStoreAvailableWithdrawalCard({ StatCard, formatMon
 
   return (
     <button type="button" onClick={() => navigate('/author/page/store/withdrawal-details')} className="block w-full min-w-0 text-left">
-      <StatCard label={`${t('authorStoreAvailableWithdrawal.available')} >`} value={balance === null ? '—' : formatMoney(balance)} icon="fa-wallet" />
+      <StatCard
+  label={
+    <>
+      {t('authorStoreAvailableWithdrawal.available')}{' '}
+      <i
+        className="fa-solid fa-chevron-right text-[10px] text-[var(--shadow-text-tertiary)]"
+        aria-hidden="true"
+      />
+    </>
+  }
+  value={balance === null ? '—' : formatMoney(balance)}
+  icon="fa-wallet"
+/>
     </button>
   )
 }
