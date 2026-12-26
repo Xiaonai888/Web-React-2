@@ -181,6 +181,7 @@ const GLGenrePage = lazy(() => import('./pages/Genre/GLGenrePage'))
 const AuthorStoreManagerPage = lazy(() => import('./pages/Author/AuthorStoreManagerPage'))
 const AuthorPreOrderPage = lazy(() => import('./pages/Author/AuthorPreOrderPage'))
 const AuthorCharacterRegistrationPage = lazy(() => import('./pages/Author/AuthorCharacterRegistrationPage'))
+const CharacterRegistrationMenuPage = lazy(() => import('./pages/Author/CharacterRegistrationMenuPage'))
 const CharacterDetailPage = lazy(() => import('./pages/Event/CharacterDetailPage'))
 const CharacterRelationshipsPage = lazy(() => import('./pages/Author/CharacterRelationshipsPage'))
 const CharacterStructureEditorPage = lazy(() => import('./pages/Author/CharacterStructureEditorPage'))
@@ -1312,6 +1313,16 @@ const shouldShowOpeningAds =
 <Route
   path="/author/page/character-registration"
   element={<LazyPage><AuthorCharacterRegistrationPage /></LazyPage>}
+/>
+
+<Route
+  path="/author/page/character-registration/menu"
+  element={<LazyPage><CharacterRegistrationMenuPage /></LazyPage>}
+/>
+
+<Route
+  path="/author/page/character-registration/menu/trash"
+  element={<LazyPage><CharacterRegistrationMenuPage /></LazyPage>}
 />
 
           <Route
