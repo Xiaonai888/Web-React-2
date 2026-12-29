@@ -535,3 +535,51 @@ These rules apply to every AI chat and every future Web update.
 - Use bounded retries, rate limits, and short diagnostic retention periods.
 - Fix the root cause instead of hiding symptoms.
 - Never report an issue as resolved without successful verification.
+
+## Mandatory Permanent Back Icon Standard
+
+This rule is permanent and mandatory for all AI-assisted development, new pages, existing page updates, and UI refactoring.
+
+### Back Icon Appearance
+
+- Always use a real SVG ChevronLeft icon.
+- Never use the literal less-than character (<), HTML entities, or Unicode characters as a Back Icon.
+- Never use ArrowLeft or any arrow with a horizontal shaft for Back Navigation.
+- Standard icon size: 20px.
+- Standard stroke width: 2.
+- Use currentColor and the existing theme colors.
+- Support both Light Mode and Dark Mode.
+- No visible button shape.
+- No circle, rounded container, border, background, or shadow.
+- No background on hover, active, or pressed states.
+- Preserve keyboard accessibility and an adequate invisible click target.
+
+### Shared Component Requirement
+
+- Always reuse the repository's shared BackIcon component.
+- Never create page-local Back Icon components or duplicate SVG implementations.
+- Never override the shared BackIcon size or visual style.
+- Inspect existing shared components before creating any new component.
+- Preserve existing navigation callbacks, routes, history behavior, accessibility labels, and fallback logic.
+- Do not change business logic or unrelated UI.
+
+### Mandatory AI Verification
+
+Before completing any page creation or modification:
+
+1. Inspect all Back Navigation controls in the affected files.
+2. Replace non-standard Back Icons with the shared BackIcon.
+3. Verify that no visible button shape or decorative background exists.
+4. Run the Back Icon Standard automated checker.
+5. Verify that the original navigation behavior remains unchanged.
+
+### Automated Regression Protection
+
+- GitHub Actions must detect Back Icon standard violations.
+- Report the exact file path and line number of each violation.
+- Do not bypass, disable, or weaken the Back Icon checker.
+- Do not introduce exceptions merely to make tests pass.
+- Do not modify unrelated icons, including pagination, carousel controls, media controls, editor controls, and keyboard navigation.
+
+This standard applies to all future AI sessions and all existing and future Shadow pages.
+
