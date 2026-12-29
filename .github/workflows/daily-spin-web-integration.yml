@@ -1,0 +1,31 @@
+name: Daily Spin Web Integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integrate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Apply and verify integration
+        run: |
+          node scripts/applyDailySpinTaskCenter.mjs
+          node scripts/applyDailySpinTaskCenter.mjs --check
+          node --test tests/dailySpinTaskCenter.test.mjs tests/dailySpinWebFinal.test.mjs
+          git diff --check
+      - name: Export replacement files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Daily-Spin-Web-Replace
+          path: |
+            src/pages/TaskCenterPage.jsx
+            feature-sync/feature-changes.json
+          if-no-files-found: error
+      - name: Verify web build
+        run: |
+          npm ci
+          npm run build
