@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { API_BASE_URL, getAuthToken } from '../../config/api'
 import { useDisplayTranslation } from '../../utils/displayLanguage'
 import { registerTranslationNamespace } from '../../i18n/registerTranslations'
-import DailySpinWheel from './DailySpinWheel'
+import DailySpinWheel, { hasPendingDailySpinRequest } from './DailySpinWheel'
 import DailySpinRewardPopup from './DailySpinRewardPopup'
 import { rewards } from './rewards'
 import './dailySpin.css'
@@ -115,9 +115,14 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
   const [showWheel, setShowWheel] = useState(false)
   const [win, setWin] = useState(null)
   const [notice, setNotice] = useState('')
+  const [spinning, setSpinning] = useState(false)
+  const spinBusy = useRef(false)
   const lastLoadedAt = useRef(0)
   const noticeTimeout = useRef(null)
   const statusBusy = useRef(false)
+  const loadedToken = useRef('')
+  const mutationVersion = useRef(0)
+  const midnightTimer = useRef(null)
 
   const notify = useCallback((message) => {
     setNotice(message)
@@ -128,20 +133,26 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
   const loadStatus = useCallback(async (force = false) => {
     const token = getAuthToken()
     if (!token) { setStatus(null); setLoading(false); return }
-    if (statusBusy.current || (!force && Date.now() - lastLoadedAt.current < MAX_STATUS_AGE)) return
+    const changedAccount = loadedToken.current !== token
+    if (changedAccount) { setStatus(null); setLoading(true); lastLoadedAt.current = 0 }
+    if (statusBusy.current || (!force && !changedAccount && Date.now() - lastLoadedAt.current < MAX_STATUS_AGE)) return
     statusBusy.current = true
+    loadedToken.current = token
+    const version = mutationVersion.current
     try {
       const response = await fetch(`${API_BASE_URL}/api/tasks/spin/status`, {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store',
       })
       const data = await response.json().catch(() => ({}))
       if (!response.ok || data?.code) throw new Error(String(data.code || 'STATUS_FAILED'))
+      if (version !== mutationVersion.current || token !== getAuthToken()) return
       setStatus(normalizeDailySpinStatus(data))
       setLoadError(false)
       lastLoadedAt.current = Date.now()
     } catch (error) {
       console.warn('DAILY_SPIN_STATUS_FAILED', { code: error.message })
       setLoadError(true)
+      lastLoadedAt.current = 0
     } finally { statusBusy.current = false; setLoading(false) }
   }, [])
 
@@ -154,8 +165,19 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
       window.removeEventListener('focus', onFocus)
       document.removeEventListener('visibilitychange', onFocus)
       if (noticeTimeout.current) clearTimeout(noticeTimeout.current)
+      if (midnightTimer.current) clearTimeout(midnightTimer.current)
     }
   }, [loadStatus])
+
+  useEffect(() => {
+    if (midnightTimer.current) clearTimeout(midnightTimer.current)
+    const resetAt = Date.parse(status?.nextResetAt || '')
+    if (Number.isFinite(resetAt) && resetAt > Date.now()) {
+      midnightTimer.current = setTimeout(() => void loadStatus(true),
+        Math.min(2_147_483_647, Math.max(1000, resetAt - Date.now() + 800)))
+    }
+    return () => { if (midnightTimer.current) clearTimeout(midnightTimer.current) }
+  }, [status?.nextResetAt, loadStatus])
 
   const claim = useCallback(async (requestId) => {
     const token = getAuthToken()
@@ -174,6 +196,8 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
       throw new Error(String(result?.code || 'CLAIM_FAILED'))
     }
     const reward = toReward(result)
+    mutationVersion.current += 1
+    setLoadError(false)
     setStatus(old => ({
       ...old, ...normalizeDailySpinStatus(result.status), enabled: old?.enabled === true,
     }))
@@ -184,14 +208,21 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
 
   const openWheel = () => {
     if (status?.enabled !== true) { notify(t('dailySpin.disabled')); return }
-    if (status.available <= 0) {
+    if (status.available <= 0 && !hasPendingDailySpinRequest()) {
       notify(t(status.used >= 6 ? 'dailySpin.tomorrow' : 'dailySpin.noSpins'))
       return
     }
     setWin(null)
     setShowWheel(true)
   }
-  const dismiss = () => { setWin(null); setShowWheel(false) }
+  const dismiss = () => {
+    if (spinBusy.current) return
+    setWin(null); setShowWheel(false)
+  }
+  const onBusyChange = (next) => {
+    spinBusy.current = next
+    setSpinning(next)
+  }
 
   return (
     <>
@@ -211,7 +242,7 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
         </div>
         <button type="button" className="ds-button" disabled={loading || (!loadError && !status?.enabled)}
           onClick={loadError ? () => void loadStatus(true) : openWheel}>
-          {loadError ? t('dailySpin.retry') : t(status?.available > 0 ? 'dailySpin.spin' : 'dailySpin.view')}
+          {loadError ? t('dailySpin.retry') : t(status?.available > 0 || hasPendingDailySpinRequest() ? 'dailySpin.spin' : 'dailySpin.view')}
         </button>
       </section>
       <p className="app-muted px-2 pb-2 text-[11px]">{t('dailySpin.today')}</p>
@@ -224,10 +255,10 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
               <p className="app-muted">{t('dailySpin.available', { count: status.available })}</p>
               <DailySpinWheel rewards={rewards} status={status} requestSpin={claim}
                 onReward={result => setWin(result.reward)}
-                onNotice={code => notify(t(code))} t={t} />
+                onNotice={code => notify(t(code))} onBusyChange={onBusyChange} t={t} />
               <p className="app-muted text-center text-xs">{t('dailySpin.secure')}</p>
             </div>
-            <button type="button" className="ds-close" aria-label={t('dailySpin.back')} onClick={dismiss}>
+            <button type="button" className="ds-close" disabled={spinning} aria-label={t('dailySpin.back')} onClick={dismiss}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </button>
           </div>
@@ -237,7 +268,7 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
         onClose={dismiss}
         onAgain={() => { setWin(null); setShowWheel(true) }}
         onRead={() => { dismiss(); onContinueReading?.() }} t={t} />
-      {notice && <div className="fixed left-1/2 top-1/2 z-[10002] w-[min(90vw,340px)] -translate-x-1/2 -translate-y-1/2 rounded-[18px] bg-[var(--shadow-bg-elevated)] px-5 py-4 text-center text-sm font-semibold text-[var(--shadow-text-primary)] shadow-xl ring-1 ring-[var(--shadow-border)]" role="status">{notice}</div>}
+      {notice && <div className="ds-toast fixed left-1/2 top-1/2 z-[10002] w-[min(90vw,340px)] -translate-x-1/2 -translate-y-1/2 rounded-[18px] bg-[var(--shadow-bg-elevated)] px-5 py-4 text-center text-sm font-semibold text-[var(--shadow-text-primary)] shadow-xl ring-1 ring-[var(--shadow-border)]" role="status">{notice}</div>}
     </>
   )
 }

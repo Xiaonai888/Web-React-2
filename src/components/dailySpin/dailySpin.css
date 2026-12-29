@@ -1,1 +1,31 @@
-.ds-task{display:flex;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #eee;color:inherit}.ds-task-icon{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#fff5d6;color:#b88300;font-size:24px}.ds-task-body{flex:1;display:grid;gap:4px;min-width:0}.ds-task-body small{color:#777}.ds-task-body progress{width:100%;height:5px;accent-color:#ffd43b}.ds-button{border:0;border-radius:999px;background:#ffd43b;color:#222;font-weight:700;padding:12px 24px;cursor:pointer}.ds-overlay{position:fixed;inset:0;background:#0009;z-index:9999;display:grid;place-items:center;padding:20px}.ds-modal-wrap{width:min(100%,380px);display:grid;justify-items:center;gap:16px}.ds-modal{width:100%;box-sizing:border-box;background:white;color:#222;border-radius:24px;padding:28px 24px;text-align:center;display:grid;justify-items:center;gap:12px}.ds-modal h2,.ds-modal p{margin:0}.ds-modal p{color:#777;font-size:14px;line-height:1.6}.ds-modal .ds-button{width:100%}.ds-reward-icon{width:64px;height:64px;object-fit:contain}.ds-amount{font-size:26px;color:#a97500}.ds-close{width:42px;height:42px;border:1px solid #ffffff80;border-radius:50%;background:transparent;color:white;font-size:26px}.ds-wheel-wrap{position:relative;width:min(86vw,360px);aspect-ratio:1;margin:24px auto}.ds-wheel{position:absolute;inset:0;border-radius:50%;border:4px solid #e5b52b;overflow:hidden;touch-action:none;transition-property:transform;transition-timing-function:cubic-bezier(.12,.65,.15,1)}.ds-segment{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:7%;pointer-events:none;font-size:10px;font-weight:700;color:#332500}.ds-segment img{width:26px;height:26px;object-fit:contain}.ds-hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:62px;height:62px;border:3px solid white;border-radius:50%;background:#ffd43b;color:#222;font-weight:800}.ds-pointer{position:absolute;z-index:1;top:-8px;left:50%;transform:translateX(-50%);border-left:12px solid transparent;border-right:12px solid transparent;border-top:28px solid #805600}
+/* Shadow Daily Spin only. Never change app-wide theme or existing Mine Spin. */
+.ds-task{display:flex;align-items:center;gap:12px;padding:16px;border:1px solid var(--shadow-border);border-radius:18px;background:var(--shadow-bg-surface);color:var(--shadow-text-primary);margin:8px 16px 0}
+.ds-task-icon{display:grid;place-items:center;flex-shrink:0;width:42px;height:42px;border-radius:50%;background:#fff5d6;color:#ac7900;font-size:22px}
+.ds-task-body{flex:1;display:grid;gap:4px;min-width:0}
+.ds-task-body small{color:var(--shadow-text-secondary);line-height:1.4}
+.ds-task-body progress{width:100%;height:5px;accent-color:#ffd43b}
+.ds-button{border:0;border-radius:999px;background:#ffd43b;color:#222;font-weight:800;padding:12px 19px;cursor:pointer;touch-action:manipulation}
+.ds-button:focus-visible,.ds-hub:focus-visible,.ds-close:focus-visible{outline:3px solid #ad8100;outline-offset:3px}
+.ds-button:disabled,.ds-hub:disabled{opacity:.5;cursor:not-allowed}
+.ds-overlay{position:fixed;inset:0;background:var(--shadow-overlay,rgba(0,0,0,.6));z-index:9999;display:grid;place-items:center;padding:20px;overflow:auto}
+.ds-modal-wrap{width:min(100%,380px);display:grid;justify-items:center;gap:16px}
+.ds-modal{width:100%;box-sizing:border-box;background:var(--shadow-bg-elevated);color:var(--shadow-text-primary);border:1px solid var(--shadow-border);border-radius:24px;padding:28px 24px;text-align:center;display:grid;justify-items:center;gap:12px;box-shadow:0 22px 60px rgba(0,0,0,.2)}
+.ds-modal h2,.ds-modal p{margin:0}
+.ds-modal p{color:var(--shadow-text-secondary);font-size:14px;line-height:1.6}
+.ds-modal .ds-button{width:100%}
+.ds-reward-icon{width:64px;height:64px;object-fit:contain}
+.ds-amount{font-size:26px;color:#b78300}
+.ds-close{width:42px;height:42px;border:1px solid #ffffff80;border-radius:50%;background:transparent;color:#fff;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
+.ds-wheel-wrap{position:relative;width:min(75vw,310px);aspect-ratio:1;margin:16px auto}
+.ds-wheel{position:absolute;inset:0;border-radius:50%;border:4px solid #e5b52b;overflow:hidden;touch-action:none;transition-property:transform;transition-timing-function:cubic-bezier(.12,.65,.15,1);will-change:transform}
+.ds-segment{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:7%;pointer-events:none;font-size:10px;font-weight:700;color:#332500;gap:3px}
+.ds-segment img{width:25px;height:25px;object-fit:contain}
+.ds-hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border:3px solid white;border-radius:50%;background:#ffd43b;color:#222;font-size:12px;font-weight:900;cursor:pointer;touch-action:manipulation;box-shadow:0 3px 12px rgba(0,0,0,.17)}
+.ds-pointer{position:absolute;z-index:1;top:-8px;left:50%;transform:translateX(-50%);border-left:12px solid transparent;border-right:12px solid transparent;border-top:28px solid #805600}
+.ds-wheel-dialog{max-width:380px}
+.ds-wheel-surface{max-height:min(82vh,740px);overflow:auto;overscroll-behavior:contain}
+.ds-win-overlay{z-index:10001}
+.ds-toast{animation:ds-toast-fade 2.5s ease both;pointer-events:none}
+@keyframes ds-toast-fade{0%{opacity:0}12%{opacity:1}84%{opacity:1}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.ds-toast{animation:none}.ds-wheel{transition-duration:0s!important}}
+@media(max-width:390px){.ds-task{gap:9px;margin:8px 10px 0;padding:12px}.ds-task-icon{width:38px;height:38px}.ds-button{padding:11px 14px}.ds-modal{padding:20px 16px}.ds-wheel-wrap{width:min(75vw,270px)}}
