@@ -226,26 +226,44 @@ export default function DailySpinTaskPanel({ onWalletUpdate, onContinueReading }
 
   return (
     <>
-      <section className="ds-task app-card" aria-label={t('dailySpin.title')}>
-        <span className="ds-task-icon" aria-hidden="true">✦</span>
-        <div className="ds-task-body">
-          <strong className="app-title">{t('dailySpin.title')}</strong>
-          <small className="app-muted">{t('dailySpin.subtitle')}</small>
-          {loading ? <small className="app-muted">{t('dailySpin.loading')}</small>
-            : loadError ? <small className="app-muted">{t('dailySpin.error')}</small>
-              : status?.enabled ? (
-                <>
-                  <small className="app-muted">{t('dailySpin.available', { count: status.available })} · {t('dailySpin.used', { count: status.used })}</small>
-                  <progress max={6} value={status.used} aria-label={t('dailySpin.used', { count: status.used })} />
-                </>
-              ) : <small className="app-muted">{t('dailySpin.disabled')}</small>}
+      <section className="flex gap-3 border-b border-[var(--shadow-border)] py-4" aria-label={t('dailySpin.title')}>
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#fff3df] text-[#d97706] ring-1 ring-[#ff9f1c]/15 dark:bg-orange-500/10 dark:text-orange-300">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <circle cx="16" cy="17" r="12" fill="#F6B800" stroke="currentColor" strokeWidth="1.2" />
+            {[0, 60, 120, 180, 240, 300].map((angle, index) => (
+              <path key={angle} d="M16 17 L10 6.608 A12 12 0 0 1 22 6.608 Z"
+                fill={index % 2 === 0 ? '#FFE89C' : '#F5B400'} stroke="currentColor" strokeWidth="0.6"
+                transform={`rotate(${angle} 16 17)`} />
+            ))}
+            <circle cx="16" cy="17" r="3" fill="#fff" stroke="currentColor" />
+            <path d="M12 2 H20 L16 10 Z" fill="currentColor" stroke="#fff" strokeWidth="0.8" />
+          </svg>
         </div>
-        <button type="button" className="ds-button" disabled={loading || (!loadError && !status?.enabled)}
-          onClick={loadError ? () => void loadStatus(true) : openWheel}>
-          {loadError ? t('dailySpin.retry') : t(status?.available > 0 || hasPendingDailySpinRequest() ? 'dailySpin.spin' : 'dailySpin.view')}
-        </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-[14px] font-black leading-5 text-[var(--shadow-text-primary)]">{t('dailySpin.title')}</h3>
+              <p className="mt-1 text-[11px] font-semibold leading-4 text-[var(--shadow-text-secondary)]">{t('dailySpin.subtitle')}</p>
+              <p className="mt-1 text-[11px] font-semibold leading-4 text-[var(--shadow-text-secondary)]">{t('dailySpin.today')}</p>
+            </div>
+            <button type="button" className={`min-w-[96px] shrink-0 whitespace-nowrap h-10 rounded-full px-5 text-[12px] font-black leading-none shadow-sm active:scale-[0.98] disabled:cursor-not-allowed ${loading || (!loadError && !status?.enabled) ? 'bg-[var(--shadow-bg-soft)] text-[var(--shadow-text-tertiary)]' : 'bg-[#ff3f62] text-white'}`}
+              disabled={loading || (!loadError && !status?.enabled)}
+              onClick={loadError ? () => void loadStatus(true) : openWheel}>
+              {loadError ? t('dailySpin.retry') : t(!status?.enabled || status?.available > 0 || hasPendingDailySpinRequest() ? 'dailySpin.spin' : 'dailySpin.view')}
+            </button>
+          </div>
+          {loading ? <p className="mt-2 text-[11px] text-[var(--shadow-text-secondary)]">{t('dailySpin.loading')}</p>
+            : loadError ? <p className="mt-2 text-[11px] text-[var(--shadow-text-secondary)]">{t('dailySpin.error')}</p>
+              : status?.enabled ? (
+                <div className="mt-3">
+                  <div className="h-1.5 overflow-hidden rounded-full bg-[var(--shadow-bg-soft)]">
+                    <div className="h-full rounded-full bg-[#F6B800]" style={{ width: `${Math.min(100, Math.max(0, status.used / 6 * 100))}%` }} />
+                  </div>
+                  <p className="mt-1 text-[10px] font-semibold text-[var(--shadow-text-tertiary)]">{t('dailySpin.available', { count: status.available })} · {t('dailySpin.used', { count: status.used })}</p>
+                </div>
+              ) : null}
+        </div>
       </section>
-      <p className="app-muted px-2 pb-2 text-[11px]">{t('dailySpin.today')}</p>
       {showWheel && status && (
         <div className="ds-overlay" role="presentation" onClick={dismiss}>
           <div className="ds-modal-wrap ds-wheel-dialog" role="dialog" aria-modal="true"
