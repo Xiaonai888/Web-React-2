@@ -625,6 +625,7 @@ const finishShadowSplash = useCallback(() => setShowShadowSplash(false), [])
     '/you-might-like',
     '/short-completed',
     '/tasks',
+    '/tasks/spin',
     '/tasks/history',
     '/author/trash',
     '/comments',
