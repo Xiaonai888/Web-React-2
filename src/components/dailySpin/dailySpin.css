@@ -55,3 +55,16 @@
 .ds-game-toast{position:fixed;left:50%;top:50%;z-index:10003;max-width:340px;width:88vw;transform:translate(-50%,-50%);padding:16px 20px;text-align:center;background:var(--shadow-bg-elevated);color:var(--shadow-text-primary);border:1px solid var(--shadow-border);border-radius:18px;box-shadow:0 15px 35px #10042233;font-weight:700;font-size:13px}
 @media(max-width:390px){.ds-own-page .ds-wheel-wrap{width:min(89vw,350px)}.ds-game-content{padding-left:12px;padding-right:12px}.ds-game-action{min-height:52px}}
 @media(prefers-reduced-motion:reduce){.ds-own-page .ds-wheel{transition-duration:0s!important}}
+
+/* Dedicated game presentation only. */
+.ds-own-page .ds-game-screen{min-height:100dvh;background:radial-gradient(circle at 50% 35%,#a64ee5 0%,#7826b9 48%,#5100cb 100%)}
+.ds-own-page .ds-game-content{position:relative;padding-top:48px}
+.ds-game-exit{position:absolute;top:12px;left:16px;width:34px;height:34px;border:0;border-radius:50%;display:grid;place-items:center;background:#f4e9ff;color:#39264d;cursor:pointer;z-index:4}
+.ds-game-exit:disabled{opacity:.5;cursor:not-allowed}
+.ds-game-exit:focus-visible{outline:2px solid white;outline-offset:3px}
+.ds-game-banner{width:min(100%,380px);margin:0 auto;line-height:0}
+.ds-game-banner svg{width:100%;height:auto;overflow:visible}
+.ds-arc-title{font-size:29px;font-weight:1000;fill:white;stroke:#43116b;stroke-width:5px;paint-order:stroke;stroke-linejoin:round}
+.ds-arc-sub{font-size:16px;font-weight:900;fill:white}
+.ds-own-page .ds-game-action{width:60%;max-width:240px;min-height:40px;padding:8px 12px;font-size:14px;line-height:1.25;justify-self:center;box-shadow:0 3px 0 #ad7c07,0 5px 12px #33004b66}
+.ds-own-page .ds-game-action:disabled{box-shadow:none}

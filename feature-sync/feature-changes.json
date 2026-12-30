@@ -48,6 +48,20 @@
         "feature-sync/feature-changes.json"
       ],
       "tests": "Static JSX parse and source structure checks; full Vite build, authenticated live claim, navigation and native parity remain unverified"
+    },
+    {
+      "changeId": "daily-spin-fullscreen-banner-20261230",
+      "featureId": "TASK_CENTER_DAILY_SPIN",
+      "kind": "feature",
+      "appImpact": "required",
+      "summary": "Daily Spin fullscreen curved title and subtitle, compact action, close icon and Task Center used count with Go. Native parity unverified.",
+      "paths": [
+        "src/pages/DailySpinPage.jsx",
+        "src/components/dailySpin/dailySpin.css",
+        "src/components/dailySpin/DailySpinTaskPanel.jsx",
+        "src/App.jsx"
+      ],
+      "tests": "Source checks; full build and live verification pending."
     }
   ]
 }

@@ -236,21 +236,21 @@ export default function DailySpinPage() {
 
   return (
     <PageShell className="ds-own-page">
-      <header className="app-nav sticky top-0 z-40 border-b border-[var(--shadow-border)]">
-        <div className="mx-auto flex h-14 max-w-[960px] items-center gap-3 px-4">
-          <button type="button" aria-label={t('dailySpin.back')} onClick={() => navigate('/tasks')}
-            className="flex h-10 w-10 shrink-0 items-center justify-center text-[var(--shadow-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
-          </button>
-          <h1 className="app-title text-[17px] font-black">{t('dailySpin.title')}</h1>
-        </div>
-      </header>
       <main className="ds-game-screen mx-auto w-full max-w-[960px]">
         <section className="ds-game-content mx-auto w-full max-w-[530px] px-4 pb-10 pt-7">
-          <div className="ds-game-heading text-center">
-            <h2 className="ds-game-title">✦ {t('dailySpin.heading')} ✦</h2>
-            <p className="ds-game-subtitle">{t('dailySpin.tagline')}</p>
-          </div>
+          <button type="button" className="ds-game-exit" aria-label={t('dailySpin.close')} disabled={busy} onClick={() => navigate('/tasks')}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <h1 className="ds-game-banner" aria-label={`${t('dailySpin.heading')} ${t('dailySpin.tagline')}`}>
+            <svg viewBox="0 0 340 145" aria-hidden="true">
+              <defs><path id="ds-title-arc" d="M35 83 Q170 20 305 83"/><path id="ds-sub-arc" d="M75 115 Q170 75 265 115"/></defs>
+              <path d="M65 99 Q170 56 275 99 L262 118 L274 139 Q170 100 66 139 L78 118 Z" fill="#4920c4" stroke="#351080" strokeWidth="2"/>
+              <path d="M85 91 Q170 56 255 91 L255 127 Q170 92 85 127 Z" fill="#7546fa"/>
+              <text className="ds-arc-title" textAnchor="middle"><textPath href="#ds-title-arc" startOffset="50%">{t('dailySpin.heading')}</textPath></text>
+              <text className="ds-arc-sub" textAnchor="middle"><textPath href="#ds-sub-arc" startOffset="50%">{t('dailySpin.tagline')}</textPath></text>
+              <text x="48" y="48" fill="#ffd43b" fontSize="19">★</text><text x="275" y="48" fill="#ffd43b" fontSize="19">★</text>
+            </svg>
+          </h1>
           <DailySpinWheel ref={wheelRef} rewards={rewards}
             status={status || { available: 0, used: 0 }} requestSpin={claim}
             onReward={value => setReward(value.reward)}
