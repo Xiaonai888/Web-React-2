@@ -117,6 +117,7 @@ const PicToArtPage = lazy(() => import('./pages/PicToArt/PicToArtPage'))
 const QRBarcodePage = lazy(() => import('./pages/QR/QRBarcodePage'))
 const ShadowDocsWorkspace = lazy(() => import('./pages/Docs/ShadowDocsWorkspace'))
 const SpinPage = lazy(() => import('./pages/Me/SpinPage'))
+const DailySpinPage = lazy(() => import('./pages/DailySpinPage'))
 const TopNovelPage = lazy(() => import('./pages/TopNovelPage'))
 const ShadowMallProductDetailPage = lazy(() => import('./pages/Shop/ShadowMallProductDetailPage'))
 const ShadowMallCartPage = lazy(() => import('./pages/Shop/ShadowMallCartPage'))
@@ -2122,7 +2123,11 @@ const shouldShowOpeningAds =
         <Route path="/author/page" element={<AuthorPublicPage />} />
         <Route path="/ranking" element={<RankingPage />} />
         <Route path="/tasks" element={<TaskCenterPage />} />
-        <Route path="/tasks/history" element={<TaskHistoryPage />} />
+<Route
+  path="/tasks/spin"
+  element={<LazyPage><DailySpinPage /></LazyPage>}
+/>
+<Route path="/tasks/history" element={<TaskHistoryPage />} />
         <Route path="/author/trash" element={<AuthorTrashPage />} />
         <Route path="/author/comment-protection" element={<AuthorCommentProtectionPage />} />
         <Route path="/author/comment-protection/hidden-comments" element={<AuthorHiddenCommentsPage />} />
