@@ -238,7 +238,13 @@ export default function DailySpinPage() {
     <PageShell className="ds-own-page">
       <main className="ds-game-screen mx-auto w-full max-w-[960px]">
         <section className="ds-game-content mx-auto w-full max-w-[530px] px-4 pb-10 pt-7">
-          <button type="button" className="ds-game-exit" aria-label={t('dailySpin.close')} disabled={busy} onClick={() => navigate('/tasks')}>
+          <button type="button" className="ds-game-exit" aria-label={t('dailySpin.close')} 
+            disabled={busy}
+onClick={(event) => {
+  event.preventDefault()
+  event.stopPropagation()
+  navigate('/tasks', { replace: true })
+}}
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
           <h1 className="ds-game-banner" aria-label={`${t('dailySpin.heading')} ${t('dailySpin.tagline')}`}>
