@@ -29,3 +29,29 @@
 @keyframes ds-toast-fade{0%{opacity:0}12%{opacity:1}84%{opacity:1}100%{opacity:0}}
 @media(prefers-reduced-motion:reduce){.ds-toast{animation:none}.ds-wheel{transition-duration:0s!important}}
 @media(max-width:390px){.ds-task{gap:9px;margin:8px 10px 0;padding:12px}.ds-task-icon{width:38px;height:38px}.ds-button{padding:11px 14px}.ds-modal{padding:20px 16px}.ds-wheel-wrap{width:min(75vw,270px)}}
+
+/* Full-page reward wheel. Scoped to /tasks/spin; legacy /game/spin is untouched. */
+.ds-own-page{background:var(--shadow-bg-page)}
+.ds-game-screen{min-height:calc(100dvh - 56px);background:radial-gradient(circle at 50% 20%,#a64ee5 0%,#7b28bd 42%,#52139c 100%);color:#fff}
+.ds-game-content{display:grid;justify-items:stretch;gap:14px}
+.ds-game-title{font-size:clamp(25px,7vw,37px);font-weight:1000;line-height:1.1;letter-spacing:.01em;text-shadow:0 3px 0 #3f126f,0 6px 12px #28004d}
+.ds-game-subtitle{display:inline-block;margin-top:10px;background:#5620c6;border-radius:8px;padding:7px 22px;transform:skew(-6deg);color:#fff;font-weight:900;letter-spacing:.06em;box-shadow:0 5px 10px #3200616e}
+.ds-own-page .ds-wheel-wrap{width:min(92vw,430px);margin:6px auto 0;filter:drop-shadow(0 14px 16px #33045a77)}
+.ds-own-page .ds-wheel{border:12px solid #ec6f91;box-shadow:inset 0 0 0 5px #f9acc3,0 0 0 5px #ce3a81;background-clip:padding-box}
+.ds-own-page .ds-segment{padding-top:8%;font-size:clamp(9px,2.4vw,13px);color:#502434;font-weight:900;gap:4px}
+.ds-own-page .ds-segment img{width:clamp(22px,6vw,36px);height:clamp(22px,6vw,36px)}
+.ds-own-page .ds-pointer{top:-10px;border-left-width:17px;border-right-width:17px;border-top:39px;border-top-color:#ff3f62;filter:drop-shadow(0 2px 2px #5c0b31);z-index:3}
+.ds-own-page .ds-hub-decor{display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#fff29a,#ffc443 70%,#d78124);border:4px solid #fff1bf;box-shadow:0 1px 8px #59321599;pointer-events:none}
+.ds-own-page .ds-hub-decor:after{content:'✦';font-size:22px;color:#9a4c12}
+.ds-game-remaining{text-align:center;color:#fff;font-size:19px;font-weight:700}
+.ds-game-action{width:100%;min-height:56px;padding:12px 20px;border:2px solid #ffed8f;border-radius:999px;background:linear-gradient(#ffe344,#ffce0d);box-shadow:0 5px 0 #ad7c07,0 9px 20px #33004b66;color:#573500;font-size:19px;font-weight:1000;cursor:pointer;touch-action:manipulation}
+.ds-game-action:disabled{background:#d7c5e5;border-color:#c4b3d4;box-shadow:none;color:#695477;cursor:not-allowed}
+.ds-game-action:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.ds-game-hint{text-align:center;color:#f4e8ff;font-size:12px;line-height:1.6}
+.ds-game-rules{margin-top:25px;border-radius:14px;background:#481189bf;padding:20px 22px;color:#efe4fc;font-size:12px;line-height:1.65;display:grid;gap:7px}
+.ds-game-rules h3{font-size:16px;font-weight:900;color:#fff;margin-bottom:4px}
+.ds-game-rules p{margin:0}
+.ds-game-disclosure{margin-top:10px!important;opacity:.8}
+.ds-game-toast{position:fixed;left:50%;top:50%;z-index:10003;max-width:340px;width:88vw;transform:translate(-50%,-50%);padding:16px 20px;text-align:center;background:var(--shadow-bg-elevated);color:var(--shadow-text-primary);border:1px solid var(--shadow-border);border-radius:18px;box-shadow:0 15px 35px #10042233;font-weight:700;font-size:13px}
+@media(max-width:390px){.ds-own-page .ds-wheel-wrap{width:min(89vw,350px)}.ds-game-content{padding-left:12px;padding-right:12px}.ds-game-action{min-height:52px}}
+@media(prefers-reduced-motion:reduce){.ds-own-page .ds-wheel{transition-duration:0s!important}}

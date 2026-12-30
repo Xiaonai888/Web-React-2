@@ -32,6 +32,22 @@
         "tests/dailySpinWebFinal.test.mjs"
       ],
       "tests": "Node integration/unit tests; full Vite build and live reward testing must run before deployment"
+    },
+    {
+      "changeId": "daily-spin-dedicated-page-navigation-20261230",
+      "featureId": "TASK_CENTER_DAILY_SPIN",
+      "kind": "feature",
+      "appImpact": "required",
+      "summary": "Task Center Daily Spin View navigates to dedicated /tasks/spin own page, which shows wheel independently of eligibility. Spin Now claims server-authoritative rewards and reuses existing winner popup; after allowance exhausted Unlock Now visits the real / Stories/Home feed rather than /discover. Mine /game/spin remains unchanged. Native parity unverified.",
+      "paths": [
+        "src/pages/DailySpinPage.jsx",
+        "src/components/dailySpin/DailySpinTaskPanel.jsx",
+        "src/components/dailySpin/DailySpinWheel.jsx",
+        "src/components/dailySpin/dailySpin.css",
+        "src/App.jsx",
+        "feature-sync/feature-changes.json"
+      ],
+      "tests": "Static JSX parse and source structure checks; full Vite build, authenticated live claim, navigation and native parity remain unverified"
     }
   ]
 }

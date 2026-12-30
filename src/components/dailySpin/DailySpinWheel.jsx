@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { getAuthToken } from '../../config/api'
 import { icons } from './rewards'
 
@@ -56,9 +56,9 @@ function makeRequestId() {
   return globalThis.crypto.randomUUID()
 }
 
-export default function DailySpinWheel({
-  rewards, status, requestSpin, onReward, onNotice, onBusyChange, t,
-}) {
+const DailySpinWheel = forwardRef(function DailySpinWheel({
+  rewards, status, requestSpin, onReward, onNotice, onBusyChange, t, showHubButton = true,
+}, ref) {
   const [rotation, setRotation] = useState(0)
   const [duration, setDuration] = useState(4)
   const [busy, setBusy] = useState(false)
@@ -140,6 +140,8 @@ export default function DailySpinWheel({
     }
   }
 
+  useImperativeHandle(ref, () => ({ spin: () => spin() }))
+
   const step = 360 / rewards.length
   const gradient = `conic-gradient(from ${-step / 2}deg,${rewards.map((_, index) =>
     `${index % 2 ? '#fff4cf' : '#ffd43b'} ${index * step}deg ${(index + 1) * step}deg`).join(',')})`
@@ -151,7 +153,7 @@ export default function DailySpinWheel({
         transform: `rotate(${rotation}deg)`, transitionDuration: `${duration}s`, background: gradient,
       }}
         onPointerDown={(event) => {
-          if (locked.current) return
+          if (locked.current || (!hasPendingDailySpinRequest() && Number(status?.available || 0) < 1)) return
           gesture.current = { x: event.clientX, y: event.clientY, time: performance.now() }
           event.currentTarget.setPointerCapture?.(event.pointerId)
         }}
@@ -171,11 +173,15 @@ export default function DailySpinWheel({
           </div>
         ))}
       </div>
-      <button className="ds-hub" type="button" disabled={busy}
-        aria-label={t(busy ? 'dailySpin.spinning' : 'dailySpin.spin')}
-        onClick={() => void spin()}>
-        {t(busy ? 'dailySpin.spinning' : 'dailySpin.spin')}
-      </button>
+      {showHubButton ? (
+        <button className="ds-hub" type="button" disabled={busy}
+          aria-label={t(busy ? 'dailySpin.spinning' : 'dailySpin.spin')}
+          onClick={() => void spin()}>
+          {t(busy ? 'dailySpin.spinning' : 'dailySpin.spin')}
+        </button>
+      ) : <span className="ds-hub ds-hub-decor" aria-hidden="true" />}
     </div>
   )
-}
+})
+
+export default DailySpinWheel
