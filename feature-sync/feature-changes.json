@@ -15,6 +15,23 @@
         "tests/characterSaveDiagnostics.test.mjs"
       ],
       "tests": "node --test tests/characterSaveDiagnostics.test.mjs; manually verify existing pending job, Retry, report copy on mobile and normal Author Post upload; full build and live verification pending"
+    },
+    {
+      "changeId": "task-center-daily-spin-api-20261229",
+      "featureId": "TASK_CENTER_DAILY_SPIN",
+      "kind": "feature",
+      "appImpact": "required",
+      "summary": "Task Center Daily Spin after Daily Check-in; authenticated server reward, 1 free daily and at most 5 Diamond unlock spins. Existing Mine Spin unchanged. Shadow App parity is not yet verified.",
+      "paths": [
+        "src/pages/TaskCenterPage.jsx",
+        "src/components/dailySpin/DailySpinTaskPanel.jsx",
+        "src/components/dailySpin/DailySpinWheel.jsx",
+        "src/components/dailySpin/DailySpinRewardPopup.jsx",
+        "src/components/dailySpin/dailySpin.css",
+        "scripts/applyDailySpinTaskCenter.mjs",
+        "tests/dailySpinWebFinal.test.mjs"
+      ],
+      "tests": "Node integration/unit tests; full Vite build and live reward testing must run before deployment"
     }
   ]
 }

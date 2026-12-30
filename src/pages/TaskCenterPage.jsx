@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useDisplayTranslation } from '../utils/displayLanguage'
 import { registerTranslationNamespace } from '../i18n/registerTranslations'
 import DailyGiftRewardPopup from '../components/DailyGiftRewardPopup'
+import DailySpinTaskPanel from '../components/dailySpin/DailySpinTaskPanel'
 
 registerTranslationNamespace('taskCenterPage', {
   "en": {
@@ -2837,6 +2838,23 @@ navigate(targetPath, {
             ))}
           </div>
         </section>
+
+        <DailySpinTaskPanel
+          onWalletUpdate={(walletData) => {
+            setWallet((current) => ({
+              coins: Number(walletData.coin_balance ?? walletData.gem_balance ?? current.coins),
+              diamonds: Number(walletData.diamond_balance ?? current.diamonds),
+              vouchers: Number(walletData.voucher_balance ?? current.vouchers),
+            }))
+            const key = String(storedUser?.id || storedUser?.user_id || 'reader-session')
+            const state = window.__shadowTaskCenterOverviewState?.get?.(key)
+            if (state) {
+              state.lastSuccessAt = 0
+              state.lastData = null
+            }
+          }}
+          onContinueReading={() => navigate('/discover')}
+        />
 
         <section className="mt-1.5 bg-[var(--shadow-bg-surface)] p-5">
           <div className="flex items-center justify-between gap-3">
