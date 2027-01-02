@@ -54,7 +54,7 @@ function viewportBounds() {
 
 function popupTop(anchor, mode) {
   const bounds = viewportBounds()
-  const estimatedHeight = mode === 'compact' ? 150 : 182
+  const estimatedHeight = 128
   const fallback = Math.max(bounds.top + 12, Math.min(bounds.bottom - estimatedHeight - 12, bounds.top + 120))
   if (!anchor) return fallback
 
@@ -101,23 +101,25 @@ export default function ShadowDocsSelectionPopup({
       .sd-selection-popup{
         position:fixed;
         left:50%;
-        width:min(calc(100vw - 24px),490px);
+        width:min(calc(100vw - 24px),268px);
         transform:translateX(-50%);
         overflow:hidden;
-        border:1px solid #3a3a3a;
-        border-radius:14px;
-        background:#303030;
+        border:0;
+        border-radius:8px;
+        background:#303033;
         color:#f1f1f1;
         box-shadow:0 10px 28px #0005;
         pointer-events:auto;
       }
       .sd-selection-popup-row{
-        min-height:78px;
-        display:grid;
-        align-items:stretch;
-        gap:0;
-        padding:7px 8px;
-      }
+      box-sizing:border-box;
+      min-height:64px;
+      display:grid;
+      align-items:stretch;
+      justify-content:center;
+      gap:3px;
+      padding:6px 8px;
+    }
       .sd-selection-popup-row.is-compact{
         grid-template-columns:repeat(3,minmax(0,1fr));
       }
@@ -125,42 +127,51 @@ export default function ShadowDocsSelectionPopup({
         grid-template-columns:repeat(5,minmax(0,1fr));
       }
       .sd-selection-popup-bottom{
-        min-height:60px;
-        display:grid;
-        grid-template-columns:repeat(3,minmax(0,1fr)) 34px;
-        align-items:stretch;
-        border-top:1px solid #414141;
-        padding:5px 6px;
-      }
+      box-sizing:border-box;
+      min-height:64px;
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr)) 24px;
+      align-items:stretch;
+      gap:3px;
+      border-top:1px solid #414141;
+      padding:6px 8px;
+    }
       .sd-selection-popup-bottom.is-compact{
         grid-template-columns:repeat(3,minmax(0,1fr));
       }
       .sd-selection-popup-tool{
-        min-width:0;
-        border:0;
-        border-radius:10px;
-        background:transparent;
-        color:#f0f0f0;
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        flex-direction:column;
-        gap:5px;
-        padding:6px 3px;
-        font:inherit;
-        font-size:10px;
-        line-height:1.1;
-        text-align:center;
-      }
+      min-width:0;
+      border:0;
+      border-radius:6px;
+      background:transparent;
+      color:#ffffff;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      flex-direction:column;
+      gap:4px;
+      padding:6px 0;
+      font:inherit;
+      font-size:9px;
+      font-weight:400;
+      line-height:1.5;
+      text-align:center;
+    }
+    .sd-selection-popup-row .sd-selection-popup-tool{
+      width:100%;
+      max-width:48px;
+      justify-self:center;
+    }
       .sd-selection-popup-tool:active{
         background:#424242;
       }
       .sd-selection-popup-tool svg{
-        width:22px;
-        height:22px;
-        stroke-width:1.65;
-        color:#dedede;
-      }
+      width:19px;
+      height:19px;
+      flex-shrink:0;
+      stroke-width:1.7;
+      color:#ffffff;
+    }
       .sd-selection-popup-tool[data-action="highlight"] svg{
         color:#f6dc38;
       }
@@ -176,7 +187,7 @@ export default function ShadowDocsSelectionPopup({
         white-space:nowrap;
       }
       .sd-selection-popup-page{
-        width:34px;
+        width:24px;
         border:0;
         border-radius:9px;
         background:transparent;
